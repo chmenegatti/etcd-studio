@@ -10,6 +10,8 @@ vi.mock("@bindings/service/settingsservice", () => ({
     theme: "system",
     animations: true,
     layout: { sidebarSize: 22, sidebarCollapsed: false, panelSize: 24, panelCollapsed: true },
+    autoRefresh: true,
+    treeSort: "type",
   }),
   Save: (st: Settings) => new Promise<Settings>((resolve) => pending.push({ st, resolve })),
   Defaults: async () => ({}),

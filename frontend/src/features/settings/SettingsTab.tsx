@@ -65,6 +65,23 @@ export function SettingsTab() {
         </Row>
       </Section>
 
+      <Section title={t("settings.explorer")}>
+        <Row label={t("settings.autoRefresh")} hint={t("settings.autoRefresh.hint")}>
+          <Switch label={t("settings.autoRefresh")} checked={settings.autoRefresh} onCheckedChange={(autoRefresh) => update({ autoRefresh })} />
+        </Row>
+        <Row label={t("settings.treeSort")}>
+          <Segmented<"type" | "name">
+            label={t("settings.treeSort")}
+            value={settings.treeSort as "type" | "name"}
+            onChange={(treeSort) => update({ treeSort })}
+            options={[
+              { value: "type", label: t("tree.sortType") },
+              { value: "name", label: t("tree.sortName") },
+            ]}
+          />
+        </Row>
+      </Section>
+
       <Section title={t("settings.layout")}>
         <Row label={t("settings.layout")} hint={t("settings.layout.hint")}>
           <Button onClick={resetLayout}>

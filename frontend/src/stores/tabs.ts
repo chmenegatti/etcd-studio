@@ -1,37 +1,56 @@
 import { create } from "zustand";
 
-/** Tipos de aba. Cada etapa acrescenta os seus (chave, diretório, diff…). */
-export type TabKind = "welcome" | "settings" | "connection";
+/** Tipos de aba. Cada etapa acrescenta os seus. */
+export type TabKind = "welcome" | "settings" | "connection" | "key" | "dir";
 
 export interface Tab {
   id: string;
   kind: TabKind;
   /** Conexão dona da aba (abas por conexão). */
   connId?: string;
+  /** Chave (aba "key") ou prefixo (aba "dir") — ID de chave. */
+  ref?: string;
+  /** Histórico de navegação da aba de diretório. */
+  back?: string[];
+  forward?: string[];
 }
 
 interface TabsState {
   tabs: Tab[];
   activeId: string | null;
-  /** Abre (ou ativa, se já aberta) a aba. Abas por conexão são únicas por conexão. */
-  open: (kind: TabKind, connId?: string) => void;
+  /** Abre (ou ativa, se já aberta) a aba. */
+  open: (kind: TabKind, connId?: string, ref?: string) => void;
   close: (id: string) => void;
   /** Fecha todas as abas de uma conexão (ex.: conexão excluída). */
   closeConnection: (connId: string) => void;
   activate: (id: string) => void;
+  /** Navega uma aba de diretório para outro prefixo (empilha no histórico). */
+  navigate: (id: string, ref: string) => void;
+  back: (id: string) => void;
+  forward: (id: string) => void;
 }
 
-export function tabId(kind: TabKind, connId?: string) {
+export function tabId(kind: TabKind, connId?: string, ref?: string) {
+  if (ref !== undefined) return `${kind}:${connId}:${ref}`;
   return connId ? `${kind}:${connId}` : kind;
 }
+
+const MAX_HISTORY = 50;
 
 export const useTabs = create<TabsState>((set, get) => ({
   tabs: [{ id: "welcome", kind: "welcome" }],
   activeId: "welcome",
-  open: (kind, connId) => {
-    const id = tabId(kind, connId);
-    if (get().tabs.some((t) => t.id === id)) return set({ activeId: id });
-    set((s) => ({ tabs: [...s.tabs, { id, kind, connId }], activeId: id }));
+  open: (kind, connId, ref) => {
+    // Aba de diretório que já mostra esse prefixo (mesmo tendo navegado até ele).
+    const showing = get().tabs.find((t) => t.kind === kind && t.connId === connId && t.ref === ref);
+    if (showing) return set({ activeId: showing.id });
+    const id = tabId(kind, connId, ref);
+    const existing = get().tabs.find((t) => t.id === id);
+    if (existing) {
+      if (kind === "dir" && ref !== undefined) get().navigate(id, ref);
+      return set({ activeId: id });
+    }
+    set((s) => ({ tabs: [...s.tabs, { id, kind, connId, ref, back: [], forward: [] }], activeId: id }));
   },
   close: (id) =>
     set((s) => {
@@ -45,4 +64,29 @@ export const useTabs = create<TabsState>((set, get) => ({
     for (const t of get().tabs.filter((t) => t.connId === connId)) get().close(t.id);
   },
   activate: (id) => set({ activeId: id }),
+  navigate: (id, ref) =>
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.id === id && t.ref !== ref
+          ? { ...t, ref, back: [...(t.back ?? []), t.ref ?? ""].slice(-MAX_HISTORY), forward: [] }
+          : t,
+      ),
+    })),
+  back: (id) =>
+    set((s) => ({
+      tabs: s.tabs.map((t) => {
+        if (t.id !== id || !t.back?.length) return t;
+        const back = [...t.back];
+        const ref = back.pop()!;
+        return { ...t, ref, back, forward: [t.ref ?? "", ...(t.forward ?? [])] };
+      }),
+    })),
+  forward: (id) =>
+    set((s) => ({
+      tabs: s.tabs.map((t) => {
+        if (t.id !== id || !t.forward?.length) return t;
+        const [ref, ...forward] = t.forward;
+        return { ...t, ref, forward, back: [...(t.back ?? []), t.ref ?? ""] };
+      }),
+    })),
 }));

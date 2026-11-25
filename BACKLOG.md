@@ -36,35 +36,35 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 2. Explorador de chaves — Key Explorer
 
-- [ ] **2.1** Visualização hierárquica de chaves. `E3`
-- [ ] **2.2** Representação de prefixos como pastas. `E3`
-- [ ] **2.3** Expansão e recolhimento de diretórios. `E3`
-- [ ] **2.4** Carregamento sob demanda. `E3`
-- [ ] **2.5** Virtualização para grandes volumes de chaves. `E3`
-- [ ] **2.6** Navegação por diretórios. `E3`
-- [ ] **2.7** Breadcrumb com caminho completo. `E3`
+- [x] **2.1** Visualização hierárquica de chaves. `E3`
+- [x] **2.2** Representação de prefixos como pastas. `E3`
+- [x] **2.3** Expansão e recolhimento de diretórios. `E3`
+- [x] **2.4** Carregamento sob demanda. `E3`
+- [x] **2.5** Virtualização para grandes volumes de chaves. `E3`
+- [x] **2.6** Navegação por diretórios. `E3`
+- [x] **2.7** Breadcrumb com caminho completo. `E3`
 - [ ] **2.8** Criar novas chaves. `E4`
 - [ ] **2.9** Criar novos prefixos. `E4`
 - [ ] **2.10** Editar chaves existentes. `E4`
 - [ ] **2.11** Excluir chaves. `E4`
 - [ ] **2.12** Exclusão em lote. `E5`
 - [ ] **2.13** Duplicar chaves. `E4`
-- [ ] **2.14** Copiar caminho. `E3`
-- [ ] **2.15** Copiar valor. `E3`
+- [x] **2.14** Copiar caminho. `E3`
+- [x] **2.15** Copiar valor. `E3`
 - [ ] **2.16** Mover chaves entre prefixos. `E5`
 - [ ] **2.17** Drag and drop. `E5`
 - [ ] **2.18** Renomear chaves através de operação controlada de cópia e exclusão. `E5`
-- [ ] **2.19** Menu contextual com botão direito. `E3`
-- [ ] **2.20** Seleção múltipla. `E3`
+- [x] **2.19** Menu contextual com botão direito. `E3`
+- [x] **2.20** Seleção múltipla. `E3`
 - [ ] **2.21** Seleção de diretórios completos. `E5`
-- [ ] **2.22** Atualização manual da árvore. `E3`
-- [ ] **2.23** Atualização automática configurável. `E3`
-- [ ] **2.24** Ordenação por nome. `E3`
-- [ ] **2.25** Ordenação por tipo. `E3`
-- [ ] **2.26** Favoritos. `E3`
-- [ ] **2.27** Chaves fixadas. `E3`
-- [ ] **2.28** Histórico de navegação. `E3`
-- [ ] **2.29** Abas para diferentes diretórios. `E3`
+- [x] **2.22** Atualização manual da árvore. `E3`
+- [x] **2.23** Atualização automática configurável. `E3`
+- [x] **2.24** Ordenação por nome. `E3`
+- [x] **2.25** Ordenação por tipo. `E3` — pastas primeiro (o formato só é conhecido ao abrir a chave; a listagem não traz valores).
+- [x] **2.26** Favoritos. `E3`
+- [x] **2.27** Chaves fixadas. `E3` — aparecem antes das demais dentro da própria pasta (favoritos são a lista de acesso rápido).
+- [x] **2.28** Histórico de navegação. `E3`
+- [x] **2.29** Abas para diferentes diretórios. `E3`
 
 ## 3. Editor de valores
 
@@ -91,8 +91,8 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **3.21** Histórico local de alterações. `E4`
 - [ ] **3.22** Comparação entre valor original e editado. `E4`
 - [ ] **3.23** Detecção de conflitos por revisão. `E4`
-- [ ] **3.24** Visualização de valores binários. `E3`
-- [ ] **3.25** Exibição do tamanho do valor. `E3`
+- [x] **3.24** Visualização de valores binários. `E3`
+- [x] **3.25** Exibição do tamanho do valor. `E3`
 - [ ] **3.26** Salvamento com confirmação. `E4`
 - [ ] **3.27** Atalhos de teclado. `E4`
 
@@ -161,9 +161,9 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **6.5** Comparar revisões. `E11`
 - [ ] **6.6** Visualizar alterações entre versões. `E11`
 - [ ] **6.7** Restaurar valores anteriores. `E11`
-- [ ] **6.8** Identificar revision de criação. `E3`
-- [ ] **6.9** Identificar revision de modificação. `E3`
-- [ ] **6.10** Exibir informações de versionamento. `E3`
+- [x] **6.8** Identificar revision de criação. `E3`
+- [x] **6.9** Identificar revision de modificação. `E3`
+- [x] **6.10** Exibir informações de versionamento. `E3`
 - [ ] **6.11** Navegar pelo histórico de uma chave. `E11`
 - [ ] **6.12** Exportar versões anteriores. `E11`
 > Observação: o histórico disponível depende da retenção MVCC e das operações de compactação do cluster.
@@ -271,15 +271,15 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **12.1** Command Palette (Ctrl+Shift+P). `E8`
 - [ ] **12.2** Atalhos de teclado. `E8`
 - [ ] **12.3** Busca rápida de comandos. `E8`
-- [ ] **12.4** Favoritos de chaves. `E3`
+- [x] **12.4** Favoritos de chaves. `E3`
 - [x] **12.5** Favoritos de conexões. `E1`
 - [ ] **12.6** Histórico de operações. `E5`
-- [ ] **12.7** Histórico de navegação. `E3`
+- [x] **12.7** Histórico de navegação. `E3`
 - [ ] **12.8** Abas persistentes. `E8`
 - [ ] **12.9** Reabertura de sessões anteriores. `E8`
-- [ ] **12.10** Ações rápidas no menu contextual. `E3`
-- [ ] **12.11** Copiar caminho com um clique. `E3`
-- [ ] **12.12** Abrir chave por caminho. `E3`
+- [x] **12.10** Ações rápidas no menu contextual. `E3`
+- [x] **12.11** Copiar caminho com um clique. `E3`
+- [x] **12.12** Abrir chave por caminho. `E3`
 - [x] **12.13** Alternar rapidamente entre conexões. `E1`
 - [x] **12.14** Alternar entre ambientes. `E1`
 - [x] **12.15** Tela inicial com conexões recentes. `E1`

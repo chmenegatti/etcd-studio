@@ -124,3 +124,37 @@ func TestParseProfilesRejects(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyPrefs(t *testing.T) {
+	s := NewKeyPrefs(filepath.Join(t.TempDir(), "kp.json"))
+	p, err := s.Get("c1")
+	if err != nil || len(p.Favorites) != 0 || p.Pinned == nil {
+		t.Fatalf("%+v %v", p, err)
+	}
+	b := Bookmark{ID: "L2E", Path: "/a", IsDir: false}
+	if p, _ = s.Toggle("c1", BookmarkFavorite, b); len(p.Favorites) != 1 {
+		t.Fatal("favorito não entrou")
+	}
+	if p, _ = s.Toggle("c1", BookmarkPinned, b); len(p.Pinned) != 1 {
+		t.Fatal("fixada não entrou")
+	}
+	// Mesma chave como pasta é outra marcação.
+	if p, _ = s.Toggle("c1", BookmarkFavorite, Bookmark{ID: "L2E", Path: "/a/", IsDir: true}); len(p.Favorites) != 2 {
+		t.Fatalf("favoritos %+v", p.Favorites)
+	}
+	if p, _ = s.Toggle("c1", BookmarkFavorite, b); len(p.Favorites) != 1 || !p.Favorites[0].IsDir {
+		t.Fatalf("desmarcar: %+v", p.Favorites)
+	}
+	if other, _ := s.Get("c2"); len(other.Favorites) != 0 {
+		t.Fatal("marcações vazaram entre conexões")
+	}
+	if _, err := s.Toggle("c1", "lixo", b); domain.CodeOf(err) != domain.CodeInvalidArgument {
+		t.Fatal(err)
+	}
+	if err := s.DeleteConnection("c1"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ = s.Get("c1"); len(p.Favorites)+len(p.Pinned) != 0 {
+		t.Fatal("marcações sobraram após excluir a conexão")
+	}
+}

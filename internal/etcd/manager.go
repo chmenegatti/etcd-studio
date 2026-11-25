@@ -59,6 +59,18 @@ func (s *Session) Watch(ctx context.Context, key string, opts ...clientv3.OpOpti
 	return s.client.Watch(ctx, key, opts...)
 }
 
+// LeaseTTL devolve os segundos restantes de um lease (somente leitura).
+func (s *Session) LeaseTTL(ctx context.Context, lease int64) (int64, error) {
+	r, err := s.client.TimeToLive(ctx, clientv3.LeaseID(lease))
+	if err != nil {
+		return 0, err
+	}
+	return r.TTL, nil
+}
+
+// Done fecha quando a sessão é encerrada (desconectar, editar a conexão).
+func (s *Session) Done() <-chan struct{} { return s.done }
+
 // Status devolve o último estado conhecido.
 func (s *Session) Status() StatusEvent {
 	s.mu.Lock()

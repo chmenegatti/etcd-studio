@@ -22,6 +22,7 @@ import (
 
 func init() {
 	application.RegisterEvent[etcd.StatusEvent](service.EventConnectionStatus)
+	application.RegisterEvent[service.KeysChanged](service.EventKeysChanged)
 }
 
 // healthInterval: frequência da checagem de saúde das sessões abertas.
@@ -69,6 +70,17 @@ func run() error {
 	connSvc := service.NewConnectionService(store.NewConnections(paths.ConnectionsFile()), vault, sessions,
 		discovery.Sockets(os.Getenv), log)
 	service.ConfigureSSH(connSvc, hostKeys, sshtunnel.DefaultConfigPath())
+	keyPrefs := store.NewKeyPrefs(paths.KeyPrefsFile())
+	keysSvc := service.NewKeysService(sessions, keyPrefs, func(ev service.KeysChanged) {
+		if app != nil {
+			app.Event.Emit(service.EventKeysChanged, ev)
+		}
+	}, log)
+	service.ConfigureOnDelete(connSvc, func(id string) {
+		if err := keyPrefs.DeleteConnection(id); err != nil {
+			log.Warn("apagar marcações", "conn", id, "err", err)
+		}
+	})
 	appSvc := service.NewAppService(service.AppInfo{
 		Name:      "ETCD Studio",
 		Version:   version,
@@ -84,6 +96,7 @@ func run() error {
 			application.NewServiceWithOptions(settingsSvc, serviceOpts),
 			application.NewServiceWithOptions(appSvc, serviceOpts),
 			application.NewServiceWithOptions(connSvc, serviceOpts),
+			application.NewServiceWithOptions(keysSvc, serviceOpts),
 		},
 		OnShutdown:   sessions.CloseAll,
 		MarshalError: domain.MarshalError,

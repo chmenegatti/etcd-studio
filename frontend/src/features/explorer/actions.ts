@@ -1,0 +1,67 @@
+import { Clipboard } from "@wailsio/runtime";
+import * as KeysService from "@bindings/service/keysservice";
+import type { Node } from "@bindings/explorer/models";
+import type { MenuItem } from "@/components/ui/menu";
+import { displayOf } from "@/lib/keys";
+import { errorDetail, errorKey } from "@/lib/errors";
+import { useActivity } from "@/stores/activity";
+import { bookmarkOf, isMarked, useExplorer } from "@/stores/explorer";
+import { useTabs } from "@/stores/tabs";
+import { t } from "@/stores/settings";
+
+export const openKey = (connId: string, id: string) => useTabs.getState().open("key", connId, id);
+export const openDir = (connId: string, prefixId: string) => useTabs.getState().open("dir", connId, prefixId);
+
+/** Caminho completo exibível de um nó. */
+export function nodePath(n: Node): string {
+  return displayOf(n.isDir ? n.prefixId : n.id);
+}
+
+export async function copyText(text: string, label = t("common.copied")) {
+  await Clipboard.SetText(text);
+  useActivity.getState().notify("success", label, text.length > 120 ? text.slice(0, 120) + "…" : text);
+}
+
+/** Copia o valor: texto como está; binário como base64 (avisando). */
+export async function copyValue(connId: string, id: string) {
+  try {
+    const kv = await KeysService.GetKey(connId, id);
+    if (kv.truncated) {
+      useActivity.getState().notify("error", t("viewer.copyTruncated"));
+      return;
+    }
+    if (kv.base64) await copyText(kv.base64, t("viewer.copiedBase64"));
+    else await copyText(kv.text, t("viewer.copiedValue"));
+  } catch (err) {
+    useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err));
+  }
+}
+
+/** Menu de contexto de um nó (árvore e tabela de diretório). */
+export function nodeMenu(connId: string, n: Node, icons: Record<string, React.ReactNode>): MenuItem[] {
+  const ex = useExplorer.getState();
+  const prefs = ex.tree(connId).prefs;
+  const path = nodePath(n);
+  const items: MenuItem[] = [];
+  if (n.hasValue) items.push({ label: t("tree.open"), icon: icons.open, onSelect: () => openKey(connId, n.id) });
+  if (n.isDir) {
+    items.push({ label: t("tree.openDir"), icon: icons.dir, onSelect: () => openDir(connId, n.prefixId) });
+    items.push({ label: t("tree.refresh"), icon: icons.refresh, onSelect: () => void ex.loadDir(connId, n.prefixId) });
+  }
+  items.push({ label: t("tree.copyPath"), icon: icons.copy, separatorBefore: true, shortcut: "Ctrl+C", onSelect: () => void copyText(path) });
+  if (n.hasValue) items.push({ label: t("tree.copyValue"), icon: icons.copy, onSelect: () => void copyValue(connId, n.id) });
+  items.push(
+    {
+      label: isMarked(prefs.favorites, n) ? t("tree.unfavorite") : t("tree.favorite"),
+      icon: icons.star,
+      separatorBefore: true,
+      onSelect: () => void ex.toggleBookmark(connId, "favorite", bookmarkOf(n, path)),
+    },
+    {
+      label: isMarked(prefs.pinned, n) ? t("tree.unpin") : t("tree.pin"),
+      icon: icons.pin,
+      onSelect: () => void ex.toggleBookmark(connId, "pinned", bookmarkOf(n, path)),
+    },
+  );
+  return items;
+}

@@ -16,6 +16,7 @@ import (
 var (
 	Languages = []string{"system", "pt-BR", "en"}
 	Themes    = []string{"system", "studio-dark", "studio-light"}
+	TreeSorts = []string{"type", "name"}
 )
 
 // Layout guarda tamanhos (em % da janela) e estado dos painéis.
@@ -32,6 +33,10 @@ type Settings struct {
 	Theme      string `json:"theme"`
 	Animations bool   `json:"animations"`
 	Layout     Layout `json:"layout"`
+	// AutoRefresh: árvore e visualizador acompanham mudanças feitas fora do app.
+	AutoRefresh bool `json:"autoRefresh"`
+	// TreeSort: "type" (pastas primeiro) ou "name".
+	TreeSort string `json:"treeSort"`
 }
 
 // DefaultLayout é o layout de "restaurar padrão".
@@ -41,7 +46,7 @@ func DefaultLayout() Layout {
 
 // Defaults são as preferências de uma instalação nova.
 func Defaults() Settings {
-	return Settings{Language: "system", Theme: "system", Animations: true, Layout: DefaultLayout()}
+	return Settings{Language: "system", Theme: "system", Animations: true, Layout: DefaultLayout(), AutoRefresh: true, TreeSort: "type"}
 }
 
 // Normalize corrige valores fora do aceito, campo a campo.
@@ -52,6 +57,9 @@ func (s Settings) Normalize() Settings {
 	}
 	if !contains(Themes, s.Theme) {
 		s.Theme = d.Theme
+	}
+	if !contains(TreeSorts, s.TreeSort) {
+		s.TreeSort = d.TreeSort
 	}
 	if s.Layout.SidebarSize < 10 || s.Layout.SidebarSize > 60 {
 		s.Layout.SidebarSize = d.Layout.SidebarSize

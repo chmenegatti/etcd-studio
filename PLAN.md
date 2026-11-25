@@ -224,6 +224,8 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 
 **Pronto quando:** benchmark de 10 mil filhos atende a meta; casos de borda de §3.1 testados; mudança externa aparece sozinha com atualização automática ligada.
 
+**Concluída em 2026-11-25.** 10 mil filhos: primeira página em ~2 ms no etcd embutido (meta 300 ms). Skip-scan provado por contagem de leituras. Mudança externa aparece em ~1 s na árvore e no visualizador. Decisões em `docs/adr/0005`.
+
 #### E4 — Editor e escrita
 - CodeMirror 6: JSON/YAML/XML/TOML/texto, detecção automática e seleção manual, realce, numeração, indentação configurável, buscar e **substituir**, desfazer/refazer, copiar/colar, atalhos.
 - Validar/formatar/minificar no backend, sempre com diff antes de aplicar; bruto ↔ formatado.

@@ -1,5 +1,8 @@
-import { Database, Home, Settings, X } from "lucide-react";
-import { useTabs, type TabKind } from "@/stores/tabs";
+import { Database, File, Folder, Home, Settings, X } from "lucide-react";
+import { useTabs, type Tab, type TabKind } from "@/stores/tabs";
+import { breadcrumb, displayOf } from "@/lib/keys";
+import { KeyViewer } from "@/features/explorer/KeyViewer";
+import { DirView } from "@/features/explorer/DirView";
 import { useT } from "@/stores/settings";
 import { cn } from "@/lib/utils";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -14,7 +17,20 @@ const meta: Record<TabKind, { icon: typeof Home; title: MessageKey }> = {
   welcome: { icon: Home, title: "tabs.welcome" },
   settings: { icon: Settings, title: "tabs.settings" },
   connection: { icon: Database, title: "tabs.connection" },
+  key: { icon: File, title: "tabs.key" },
+  dir: { icon: Folder, title: "tree.root" },
 };
+
+/** Título da aba: conexão, último segmento da chave ou da pasta. */
+function tabTitle(tab: Tab, connName: string | undefined, fallback: string, sep?: string): string {
+  if (tab.kind === "connection") return connName ?? fallback;
+  if ((tab.kind === "key" || tab.kind === "dir") && tab.ref !== undefined) {
+    if (tab.ref === "") return fallback;
+    const segs = breadcrumb(tab.ref, sep ?? "/");
+    return segs[segs.length - 1]?.label || fallback;
+  }
+  return fallback;
+}
 
 /** Área central: barra de abas + conteúdo da aba ativa. */
 export function Workspace() {
@@ -49,7 +65,9 @@ export function Workspace() {
               )}
             >
               <Icon className={cn("h-3.5 w-3.5", selected ? "text-accent" : "text-faint")} />
-              <span>{tab.connId ? (connections.find((c) => c.id === tab.connId)?.name ?? t(title)) : t(title)}</span>
+              <span className="max-w-48 truncate" title={tab.ref !== undefined ? displayOf(tab.ref) : undefined}>
+                {tabTitle(tab, connections.find((c) => c.id === tab.connId)?.name, t(title), connections.find((c) => c.id === tab.connId)?.separator)}
+              </span>
               {tab.connId && <EnvBadge env={connections.find((c) => c.id === tab.connId)?.environment ?? ""} />}
               <button
                 aria-label={t("tabs.close")}
@@ -74,6 +92,10 @@ export function Workspace() {
             {active.kind === "welcome" && <WelcomeTab />}
             {active.kind === "settings" && <SettingsTab />}
             {active.kind === "connection" && active.connId && <ConnectionOverview connId={active.connId} />}
+            {active.kind === "key" && active.connId && active.ref !== undefined && <KeyViewer connId={active.connId} keyId={active.ref} />}
+            {active.kind === "dir" && active.connId && active.ref !== undefined && (
+              <DirView tabId={active.id} connId={active.connId} prefixId={active.ref} />
+            )}
           </ErrorBoundary>
         ) : (
           <div className="grid h-full place-items-center">

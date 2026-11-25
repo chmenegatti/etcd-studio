@@ -43,7 +43,7 @@ export function ConnectionList() {
   }, [visible, groups, t]);
 
   return (
-    <aside className="flex h-full flex-col bg-bg/40">
+    <aside className="flex h-full flex-col">
       <div className="flex h-9 shrink-0 items-center gap-1 pr-1.5 pl-3">
         <span className="flex-1 text-[11px] font-semibold tracking-wider text-faint uppercase">{t("sidebar.connections")}</span>
         <Button variant="ghost" size="icon" title={t("conn.new")} aria-label={t("conn.new")} onClick={() => openEditor(null)}>

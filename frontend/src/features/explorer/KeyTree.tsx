@@ -1,0 +1,404 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  ArrowDownAZ, ChevronRight, Copy, File, FileWarning, Folder, FolderOpen, FolderTree, ListCollapse, Pin, Plug,
+  RefreshCw, Search, Star, Timer, TimerOff,
+} from "lucide-react";
+import * as KeysService from "@bindings/service/keysservice";
+import { Button } from "@/components/ui/button";
+import { ContextMenu } from "@/components/ui/menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import { ROOT_ID, ancestorPrefixes, displayOf } from "@/lib/keys";
+import { errorDetail, errorKey } from "@/lib/errors";
+import { connState, useConnections } from "@/stores/connections";
+import { bookmarkKey, useExplorer } from "@/stores/explorer";
+import { useActivity } from "@/stores/activity";
+import { useSettings, useT } from "@/stores/settings";
+import { buildRows, nodeKey, type Row } from "./rows";
+import { copyText, nodeMenu, nodePath, openDir, openKey } from "./actions";
+import { treeIcons } from "./icons";
+
+const ROW = 26;
+
+/** Árvore de chaves da conexão ativa (barra lateral). */
+export function KeyTree() {
+  const t = useT();
+  const conn = useConnections((s) => s.connections.find((c) => c.id === s.activeId));
+  const state = useConnections((s) => connState(s.activeId ? s.statuses[s.activeId] : undefined));
+  const connect = useConnections((s) => s.connect);
+  if (!conn) return <Placeholder text={t("tree.noConnection")} />;
+  if (state !== "connected" && state !== "reconnecting")
+    return (
+      <Placeholder text={t("tree.notConnected", { name: conn.name })}>
+        <Button size="sm" variant="selected" onClick={() => void connect(conn.id).catch(() => {})}>
+          <Plug className="h-3.5 w-3.5" />
+          {t("conn.connect")}
+        </Button>
+      </Placeholder>
+    );
+  return <Tree key={conn.id} connId={conn.id} name={conn.name} sep={conn.separator || "/"} />;
+}
+
+function Placeholder({ text, children }: { text: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-xs text-muted">
+      <FolderTree className="h-5 w-5 text-faint" />
+      <p>{text}</p>
+      {children}
+    </div>
+  );
+}
+
+function Tree({ connId, name, sep }: { connId: string; name: string; sep: string }) {
+  const t = useT();
+  const ex = useExplorer();
+  const tree = useExplorer((s) => s.trees[connId]);
+  const autoRefresh = useSettings((s) => s.settings?.autoRefresh ?? true);
+  const sort = useSettings((s) => (s.settings?.treeSort ?? "type") as "type" | "name");
+  const update = useSettings((s) => s.update);
+  const notify = useActivity((s) => s.notify);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [path, setPath] = useState("");
+  const [showFav, setShowFav] = useState(true);
+
+  useEffect(() => {
+    // Montar de novo (ex.: reconectou) recarrega o que estava aberto.
+    if (useExplorer.getState().tree(connId).dirs[ROOT_ID]?.loaded) void ex.refresh(connId);
+    else void ex.expand(connId, ROOT_ID);
+    void ex.loadPrefs(connId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connId]);
+
+  useEffect(() => {
+    KeysService.SetAutoRefresh(connId, autoRefresh).catch(() => {});
+  }, [connId, autoRefresh]);
+
+  const pinned = useMemo(() => new Set((tree?.prefs.pinned ?? []).map(bookmarkKey)), [tree?.prefs.pinned]);
+  const favorites = useMemo(() => new Set((tree?.prefs.favorites ?? []).map(bookmarkKey)), [tree?.prefs.favorites]);
+  const rows = useMemo(
+    () => (tree ? buildRows(tree.dirs, tree.expanded, ROOT_ID, sort, pinned) : []),
+    [tree, sort, pinned],
+  );
+  const selected = useMemo(() => new Set(tree?.selected ?? []), [tree?.selected]);
+
+  const v = useVirtualizer({ count: rows.length, getScrollElement: () => scrollRef.current, estimateSize: () => ROW, overscan: 12 });
+
+  // Rola até a linha em foco quando ela muda por fora (abrir por caminho, favoritos).
+  useEffect(() => {
+    const idx = rows.findIndex((r) => r.key === tree?.anchor);
+    if (idx >= 0) v.scrollToIndex(idx, { align: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tree?.anchor, rows.length]);
+
+  /** Revela e seleciona um item (chave ou pasta) na árvore. */
+  const revealAndSelect = async (id: string, isDir: boolean) => {
+    await ex.reveal(connId, id, sep);
+    const anc = ancestorPrefixes(id, sep);
+    const rowKey = `${anc[anc.length - 1] ?? ROOT_ID}|${isDir ? "d" : "k"}:${id}`;
+    ex.select(connId, [rowKey], rowKey);
+  };
+
+  const nodeRows = rows.filter((r): r is Extract<Row, { kind: "node" }> => r.kind === "node");
+  const focusIndex = nodeRows.findIndex((r) => r.key === tree?.anchor);
+
+  const activate = (r: Extract<Row, { kind: "node" }>) => {
+    if (r.node.isDir) ex.toggle(connId, r.node.prefixId);
+    if (r.node.hasValue && !r.node.isDir) openKey(connId, r.node.id);
+  };
+
+  const onRowClick = (e: React.MouseEvent, r: Extract<Row, { kind: "node" }>) => {
+    // Estado atual do store, não o da última renderização: cliques rápidos
+    // seguidos não podem perder seleção.
+    const cur = useExplorer.getState().tree(connId);
+    if (e.ctrlKey || e.metaKey) {
+      const next = new Set(cur.selected);
+      if (next.has(r.key)) next.delete(r.key);
+      else next.add(r.key);
+      ex.select(connId, [...next], r.key);
+      return;
+    }
+    if (e.shiftKey && cur.anchor) {
+      const a = nodeRows.findIndex((x) => x.key === cur.anchor);
+      const b = nodeRows.findIndex((x) => x.key === r.key);
+      if (a >= 0 && b >= 0) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        ex.select(connId, nodeRows.slice(lo, hi + 1).map((x) => x.key), cur.anchor);
+        return;
+      }
+    }
+    ex.select(connId, [r.key], r.key);
+    activate(r);
+  };
+
+  const move = (to: number) => {
+    const r = nodeRows[Math.max(0, Math.min(nodeRows.length - 1, to))];
+    if (!r) return;
+    ex.select(connId, [r.key], r.key);
+    v.scrollToIndex(rows.indexOf(r), { align: "auto" });
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    const cur = nodeRows[focusIndex];
+    switch (e.key) {
+      case "ArrowDown":
+        e.preventDefault();
+        move(focusIndex + 1);
+        break;
+      case "ArrowUp":
+        e.preventDefault();
+        move(focusIndex - 1);
+        break;
+      case "Home":
+        e.preventDefault();
+        move(0);
+        break;
+      case "End":
+        e.preventDefault();
+        move(nodeRows.length - 1);
+        break;
+      case "ArrowRight":
+        if (cur?.node.isDir && !tree?.expanded[cur.node.prefixId]) void ex.expand(connId, cur.node.prefixId);
+        else move(focusIndex + 1);
+        break;
+      case "ArrowLeft":
+        if (cur?.node.isDir && tree?.expanded[cur.node.prefixId]) ex.toggle(connId, cur.node.prefixId);
+        else if (cur) {
+          const parent = nodeRows.find((x) => x.node.isDir && x.node.prefixId === cur.parent);
+          if (parent) move(nodeRows.indexOf(parent));
+        }
+        break;
+      case "Enter":
+        if (cur) {
+          if (cur.node.hasValue) openKey(connId, cur.node.id);
+          else activate(cur);
+        }
+        break;
+      case "c":
+        if ((e.ctrlKey || e.metaKey) && selected.size) {
+          e.preventDefault();
+          void copyText(nodeRows.filter((r) => selected.has(r.key)).map((r) => nodePath(r.node)).join("\n"));
+        }
+        break;
+    }
+  };
+
+  const openPath = async () => {
+    const p = path.trim();
+    if (!p) return;
+    try {
+      const info = await KeysService.ResolvePath(connId, p);
+      if (info.exists) {
+        await revealAndSelect(info.id, false);
+        openKey(connId, info.id);
+      } else {
+        await revealAndSelect(info.prefixId, true);
+        await ex.expand(connId, info.prefixId);
+        openDir(connId, info.prefixId);
+      }
+      setPath("");
+    } catch (err) {
+      notify("error", t(errorKey(err)), errorDetail(err));
+    }
+  };
+
+  const favs = tree?.prefs.favorites ?? [];
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex h-8 shrink-0 items-center gap-0.5 pr-1.5 pl-3">
+        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wider text-faint uppercase" title={name}>
+          {t("tree.title")}
+        </span>
+        <Button variant="ghost" size="icon" title={t("tree.openRoot")} aria-label={t("tree.openRoot")} onClick={() => openDir(connId, ROOT_ID)}>
+          <FolderOpen className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          title={sort === "type" ? t("tree.sortType") : t("tree.sortName")}
+          aria-label={t("tree.sort")}
+          onClick={() => update({ treeSort: sort === "type" ? "name" : "type" }, { quiet: true })}
+        >
+          {sort === "type" ? <FolderTree className="h-3.5 w-3.5" /> : <ArrowDownAZ className="h-3.5 w-3.5" />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          title={autoRefresh ? t("tree.autoOn") : t("tree.autoOff")}
+          aria-label={t("tree.auto")}
+          aria-pressed={autoRefresh}
+          onClick={() => update({ autoRefresh: !autoRefresh }, { quiet: true })}
+          className={autoRefresh ? "text-accent" : undefined}
+        >
+          {autoRefresh ? <Timer className="h-3.5 w-3.5" /> : <TimerOff className="h-3.5 w-3.5" />}
+        </Button>
+        <Button variant="ghost" size="icon" title={t("tree.collapseAll")} aria-label={t("tree.collapseAll")} onClick={() => ex.collapseAll(connId)}>
+          <ListCollapse className="h-3.5 w-3.5" />
+        </Button>
+        <Button variant="ghost" size="icon" title={t("tree.refreshAll")} aria-label={t("tree.refreshAll")} onClick={() => void ex.refresh(connId)}>
+          <RefreshCw className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+
+      <form className="px-2 pb-2" onSubmit={(e) => { e.preventDefault(); void openPath(); }}>
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
+          <input
+            id="open-path"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            placeholder={t("tree.openPath")}
+            aria-label={t("tree.openPath")}
+            spellCheck={false}
+            className="h-7 w-full rounded-lg border border-line bg-bg/60 pr-2 pl-8 font-mono text-xs text-fg placeholder:font-sans placeholder:text-faint focus:border-accent-2 focus:outline-none"
+          />
+        </div>
+      </form>
+
+      {favs.length > 0 && (
+        <div className="shrink-0 border-b border-line pb-1">
+          <button onClick={() => setShowFav((x) => !x)} className="flex w-full items-center gap-1 px-2 py-1 text-[11px] font-semibold tracking-wide text-faint uppercase hover:text-muted">
+            <ChevronRight className={cn("h-3 w-3 transition-ui", showFav && "rotate-90")} />
+            <Star className="h-3 w-3 fill-warning text-warning" />
+            {t("tree.favorites")}
+            <span className="ml-auto font-normal">{favs.length}</span>
+          </button>
+          {showFav && (
+            <ul className="max-h-36 overflow-auto">
+              {favs.map((b) => (
+                <li key={bookmarkKey(b)}>
+                  <button
+                    onClick={async () => {
+                      if (b.isDir) {
+                        await revealAndSelect(b.id, true);
+                        await ex.expand(connId, b.id);
+                        openDir(connId, b.id);
+                      } else {
+                        openKey(connId, b.id);
+                        void revealAndSelect(b.id, false);
+                      }
+                    }}
+                    className="flex h-6 w-full items-center gap-1.5 px-6 text-left font-mono text-xs text-muted hover:bg-surface/70 hover:text-fg"
+                    title={b.path}
+                  >
+                    {b.isDir ? <Folder className="h-3.5 w-3.5 shrink-0 text-accent-2-light" /> : <File className="h-3.5 w-3.5 shrink-0 text-faint" />}
+                    <span className="truncate">{b.path}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <div
+        ref={scrollRef}
+        tabIndex={0}
+        role="tree"
+        aria-label={t("tree.title")}
+        aria-multiselectable
+        onKeyDown={onKey}
+        className="min-h-0 flex-1 overflow-auto pb-2 outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent-2)]"
+      >
+        {!tree?.dirs[ROOT_ID]?.loaded && !tree?.dirs[ROOT_ID]?.error ? (
+          <div className="flex flex-col gap-1.5 px-3 pt-1">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-5" />
+            ))}
+          </div>
+        ) : (
+          <div style={{ height: v.getTotalSize(), position: "relative" }}>
+            {v.getVirtualItems().map((vi) => {
+              const r = rows[vi.index];
+              return (
+                <div key={r.key} style={{ position: "absolute", top: 0, left: 0, right: 0, height: ROW, transform: `translateY(${vi.start}px)` }}>
+                  {r.kind === "node" ? (
+                    <NodeRow
+                      connId={connId}
+                      row={r}
+                      expanded={!!tree?.expanded[r.node.prefixId]}
+                      selected={selected.has(r.key)}
+                      pinned={pinned.has(nodeKey(r.node))}
+                      favorite={favorites.has(nodeKey(r.node))}
+                      onClick={onRowClick}
+                    />
+                  ) : (
+                    <AuxRow row={r} onMore={() => void ex.loadDir(connId, r.parent, true)} onRetry={() => void ex.loadDir(connId, r.parent)} />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {selected.size > 1 && (
+        <div className="flex h-8 shrink-0 items-center gap-2 border-t border-line px-3 text-xs text-muted">
+          {t("tree.selected", { count: selected.size })}
+          <div className="flex-1" />
+          <Button size="sm" variant="ghost" onClick={() => void copyText(nodeRows.filter((r) => selected.has(r.key)).map((r) => nodePath(r.node)).join("\n"))}>
+            <Copy className="h-3.5 w-3.5" />
+            {t("tree.copyPaths")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NodeRow({ connId, row, expanded, selected, pinned, favorite, onClick }: {
+  connId: string;
+  row: Extract<Row, { kind: "node" }>;
+  expanded: boolean;
+  selected: boolean;
+  pinned: boolean;
+  favorite: boolean;
+  onClick: (e: React.MouseEvent, r: Extract<Row, { kind: "node" }>) => void;
+}) {
+  const t = useT();
+  const n = row.node;
+  const Icon = n.isDir ? (expanded ? FolderOpen : Folder) : n.binary ? FileWarning : File;
+  return (
+    <ContextMenu items={nodeMenu(connId, n, treeIcons)}>
+      <div
+        role="treeitem"
+        aria-selected={selected}
+        aria-expanded={n.isDir ? expanded : undefined}
+        onClick={(e) => onClick(e, row)}
+        onDoubleClick={() => (n.isDir ? openDir(connId, n.prefixId) : undefined)}
+        title={displayOf(n.isDir ? n.prefixId : n.id)}
+        className={cn(
+          "mx-1 flex h-full cursor-default items-center gap-1 rounded-md pr-2 text-[13px] transition-ui",
+          selected ? "bg-accent-2/20 text-fg" : "text-muted hover:bg-surface/70 hover:text-fg",
+        )}
+        style={{ paddingLeft: 6 + row.depth * 14 }}
+      >
+        <ChevronRight className={cn("h-3.5 w-3.5 shrink-0 text-faint transition-ui", !n.isDir && "invisible", expanded && "rotate-90")} />
+        <Icon className={cn("h-3.5 w-3.5 shrink-0", n.isDir ? "text-accent-2-light" : n.binary ? "text-warning" : "text-faint")} />
+        <span className={cn("min-w-0 flex-1 truncate", n.name === "" && "italic text-faint")}>{n.name === "" ? t("tree.emptyName") : n.name}</span>
+        {n.isDir && n.hasValue && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title={t("tree.dirHasValue")} />}
+        {pinned && <Pin className="h-3 w-3 shrink-0 text-accent" aria-label={t("tree.pinned")} />}
+        {favorite && <Star className="h-3 w-3 shrink-0 fill-warning text-warning" aria-label={t("tree.favorite")} />}
+      </div>
+    </ContextMenu>
+  );
+}
+
+function AuxRow({ row, onMore, onRetry }: { row: Row; onMore: () => void; onRetry: () => void }) {
+  const t = useT();
+  const pad = { paddingLeft: 26 + row.depth * 14 };
+  if (row.kind === "loading") return <div className="flex h-full items-center text-xs text-faint" style={pad}><Skeleton className="h-3 w-24" /></div>;
+  if (row.kind === "empty") return <div className="flex h-full items-center text-xs text-faint italic" style={pad}>{t("tree.empty")}</div>;
+  if (row.kind === "more")
+    return (
+      <button className="flex h-full items-center text-xs text-accent hover:underline" style={pad} onClick={onMore}>
+        {t("tree.loadMore")}
+      </button>
+    );
+  return (
+    <button className="flex h-full w-full items-center truncate text-xs text-danger" style={pad} onClick={onRetry} title={row.kind === "error" ? row.message : undefined}>
+      {t("tree.loadFailed")}
+    </button>
+  );
+}

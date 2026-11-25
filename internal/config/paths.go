@@ -22,6 +22,9 @@ func (p Paths) LogFile() string         { return filepath.Join(p.LogDir, "etcd-s
 func (p Paths) ConnectionsFile() string { return filepath.Join(p.ConfigDir, "connections.json") }
 func (p Paths) KeysDir() string         { return filepath.Join(p.DataDir, "keys") }
 
+// KeyPrefsFile guarda favoritos e fixadas por conexão.
+func (p Paths) KeyPrefsFile() string { return filepath.Join(p.ConfigDir, "keyprefs.json") }
+
 // KnownHostsFile guarda as chaves de host SSH confirmadas no app.
 func (p Paths) KnownHostsFile() string { return filepath.Join(p.ConfigDir, "known_hosts") }
 

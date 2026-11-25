@@ -22,6 +22,27 @@ describe("tabs", () => {
     expect(useTabs.getState().tabs.map((t) => t.id)).toEqual(["welcome", "connection:b"]);
   });
 
+  it("aba de diretório navega com voltar/avançar e é reaproveitada", () => {
+    useTabs.getState().open("dir", "c", "");
+    const id = useTabs.getState().activeId!;
+    useTabs.getState().navigate(id, "L2Ev"); // "/a/"
+    useTabs.getState().navigate(id, "L2EvYi8"); // "/a/b/"
+    const tab = () => useTabs.getState().tabs.find((t) => t.id === id)!;
+    expect(tab().ref).toBe("L2EvYi8");
+    useTabs.getState().back(id);
+    expect(tab().ref).toBe("L2Ev");
+    useTabs.getState().forward(id);
+    expect(tab().ref).toBe("L2EvYi8");
+    useTabs.getState().back(id);
+    useTabs.getState().navigate(id, "eA"); // navegar após voltar descarta o "avançar"
+    expect(tab().forward).toEqual([]);
+    // Abrir um prefixo que uma aba já mostra ativa essa aba (não duplica).
+    useTabs.getState().activate("welcome");
+    useTabs.getState().open("dir", "c", "eA");
+    expect(useTabs.getState().activeId).toBe(id);
+    expect(useTabs.getState().tabs.filter((t) => t.kind === "dir")).toHaveLength(1);
+  });
+
   it("fechar a ativa ativa a vizinha; fechar todas deixa null", () => {
     useTabs.getState().open("settings");
     useTabs.getState().close("settings");

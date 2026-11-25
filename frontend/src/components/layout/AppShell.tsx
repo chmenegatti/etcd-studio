@@ -3,7 +3,7 @@ import { Group, Panel, Separator, usePanelRef, type PanelSize } from "react-resi
 import { useSettings } from "@/stores/settings";
 import { useLayout } from "@/stores/layout";
 import { TopBar } from "./TopBar";
-import { ConnectionList } from "@/features/connections/ConnectionList";
+import { Sidebar } from "./Sidebar";
 import { useConnections } from "@/stores/connections";
 import { envColor } from "@/lib/env";
 import { Workspace } from "./Workspace";
@@ -62,7 +62,7 @@ export function AppShell() {
           collapsible
           onResize={track("sidebarSize", "sidebarCollapsed")}
         >
-          <ConnectionList />
+          <Sidebar />
         </Panel>
         <Separator className={separator} />
         <Panel id="main" minSize="40">

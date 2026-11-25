@@ -14,6 +14,12 @@ interface Shortcut {
 /** Atalhos globais. A lista é a fonte da tela de boas-vindas. */
 export const shortcuts: Shortcut[] = [
   { combo: "Ctrl+N", key: "n", label: "shortcut.newConnection", run: () => useDialogs.getState().openEditor(null) },
+  {
+    combo: "Ctrl+L",
+    key: "l",
+    label: "shortcut.openPath",
+    run: () => document.getElementById("open-path")?.focus(),
+  },
   { combo: "Ctrl+B", key: "b", label: "shortcut.toggleSidebar", run: () => useLayout.getState().toggleSidebar() },
   { combo: "Ctrl+J", key: "j", label: "shortcut.togglePanel", run: () => useLayout.getState().togglePanel() },
   { combo: "Ctrl+,", key: ",", label: "shortcut.settings", run: () => useTabs.getState().open("settings") },

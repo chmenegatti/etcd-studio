@@ -71,12 +71,19 @@ type ConnectionService struct {
 	sockets  []string
 	hostKeys HostKeyTrust
 	sshCfg   string // caminho do ~/.ssh/config
+	onDelete []func(connID string)
 	log      *slog.Logger
 	now      func() time.Time
 }
 
 func NewConnectionService(st ConnectionStore, v Vault, s Sessions, sockets []string, log *slog.Logger) *ConnectionService {
 	return &ConnectionService{store: st, vault: v, sessions: s, sockets: sockets, log: log, now: time.Now}
+}
+
+// ConfigureOnDelete registra limpezas a fazer quando uma conexão é excluída
+// (marcações locais, watchers). Função de pacote: não vira binding.
+func ConfigureOnDelete(s *ConnectionService, fns ...func(connID string)) {
+	s.onDelete = append(s.onDelete, fns...)
 }
 
 // ConfigureSSH liga confiança de chaves de host e o ~/.ssh/config. É função
@@ -244,6 +251,9 @@ func (s *ConnectionService) Delete(ctx context.Context, id string) error {
 	}
 	if err := s.store.Delete(id); err != nil {
 		return err
+	}
+	for _, fn := range s.onDelete {
+		fn(id)
 	}
 	s.log.Info("conexão excluída", "conn", id)
 	return nil
