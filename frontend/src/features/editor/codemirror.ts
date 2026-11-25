@@ -43,6 +43,16 @@ export function editFormatOf(detected: string): EditFormat {
   return (EDIT_FORMATS as string[]).includes(detected) ? (detected as EditFormat) : "text";
 }
 
+/** Quebra de linha que o editor deve preservar: CRLF só se todas as quebras forem CRLF. */
+export function lineSeparatorOf(text: string): "\r\n" | undefined {
+  return text.includes("\r\n") && !/(^|[^\r])\n/.test(text) ? "\r\n" : undefined;
+}
+
+/** Mesma divisão de linhas que o CodeMirror faz (para comparar documentos). */
+export function splitLines(text: string, sep: string | undefined): string[] {
+  return text.split(sep ?? /\r\n?|\n/);
+}
+
 /** Indentação das preferências ("2" | "4" | "tab"). */
 export function indentOf(pref: string): { unit: string; size: number; backend: number } {
   if (pref === "tab") return { unit: "\t", size: 4, backend: 0 };

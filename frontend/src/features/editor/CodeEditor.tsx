@@ -5,13 +5,13 @@ import { openSearchPanel } from "@codemirror/search";
 import { redo, undo } from "@codemirror/commands";
 import { setDiagnostics } from "@codemirror/lint";
 import type { Issue } from "@bindings/format/models";
-import { baseExtensions, diagnosticsOf, languageOf, tabExtensions, type EditFormat } from "./codemirror";
+import { baseExtensions, diagnosticsOf, languageOf, lineSeparatorOf, splitLines, tabExtensions, type EditFormat } from "./codemirror";
 
 export interface CodeEditorHandle {
   getText: () => string;
   /** Substitui o texto como uma edição (desfazível com Ctrl+Z). */
   replaceAll: (text: string) => void;
-  /** Recomeça com outro texto, sem histórico de desfazer (recarregar). */
+  /** Recomeça com outro texto (a nova base de "alterado"), sem histórico de desfazer. */
   resetTo: (text: string) => void;
   focus: () => void;
   openSearch: () => void;
@@ -42,7 +42,10 @@ export function CodeEditor({ ref, initial, original, format, indent, readOnly, i
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const comp = useRef({ lang: new Compartment(), tabs: new Compartment(), ro: new Compartment(), keys: new Compartment() });
-  const originalDoc = useRef(Text.of(original.split("\n")));
+  // Valores com CRLF mantêm CRLF (sem isso o CodeMirror normaliza para LF:
+  // a aba abriria "não salva" e salvar trocaria as quebras em silêncio).
+  const lineSep = useRef(lineSeparatorOf(initial));
+  const originalDoc = useRef(Text.of(splitLines(original, lineSep.current)));
   const dirty = useRef(false);
   // Callbacks mais recentes, sem recriar o editor.
   const cb = useRef({ onDirtyChange, onDocChange });
@@ -56,10 +59,12 @@ export function CodeEditor({ ref, initial, original, format, indent, readOnly, i
     }
   };
 
-  const makeState = (text: string) =>
-    EditorState.create({
+  const makeState = (text: string) => {
+    lineSep.current = lineSeparatorOf(text);
+    return EditorState.create({
       doc: text,
       extensions: [
+        lineSep.current ? EditorState.lineSeparator.of(lineSep.current) : [],
         baseExtensions(),
         comp.current.lang.of(languageOf(format)),
         comp.current.tabs.of(tabExtensions(indent)),
@@ -72,6 +77,7 @@ export function CodeEditor({ ref, initial, original, format, indent, readOnly, i
         }),
       ],
     });
+  };
 
   useEffect(() => {
     const v = new EditorView({ state: makeState(initial), parent: host.current! });
@@ -98,7 +104,7 @@ export function CodeEditor({ ref, initial, original, format, indent, readOnly, i
     view.current?.dispatch({ effects: comp.current.keys.reconfigure(Prec.highest(keymap.of(keys ?? []))) });
   }, [keys]);
   useEffect(() => {
-    originalDoc.current = Text.of(original.split("\n"));
+    originalDoc.current = Text.of(splitLines(original, lineSep.current));
     if (view.current) checkDirty(view.current.state.doc);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [original]);
@@ -108,7 +114,7 @@ export function CodeEditor({ ref, initial, original, format, indent, readOnly, i
   }, [issues]);
 
   useImperativeHandle(ref, () => ({
-    getText: () => view.current?.state.doc.toString() ?? "",
+    getText: () => view.current?.state.sliceDoc() ?? "", // sliceDoc respeita o separador (CRLF)
     replaceAll: (text) => {
       const v = view.current;
       if (!v) return;
@@ -118,6 +124,7 @@ export function CodeEditor({ ref, initial, original, format, indent, readOnly, i
       const v = view.current;
       if (!v) return;
       v.setState(makeState(text));
+      originalDoc.current = Text.of(splitLines(text, lineSep.current)); // o texto recarregado é a nova base
       checkDirty(v.state.doc);
     },
     focus: () => view.current?.focus(),

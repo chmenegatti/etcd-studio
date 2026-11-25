@@ -60,7 +60,8 @@ func (s *EditService) Minify(f format.Format, text string) (string, error) {
 }
 
 // Save grava o texto se a chave ainda estiver na revisão carregada. Em
-// conflito devolve OK=false com o valor atual (não é erro).
+// conflito devolve OK=false com o valor atual (não é erro). Revisão 0
+// recria uma chave excluída (só se continuar inexistente).
 func (s *EditService) Save(ctx context.Context, connID, keyID, text string, expectModRevision int64) (explorer.WriteResult, error) {
 	sess, key, err := s.target(connID, keyID)
 	if err != nil {
@@ -70,7 +71,11 @@ func (s *EditService) Save(ctx context.Context, connID, keyID, text string, expe
 	if err != nil {
 		return res, wrapRead(err)
 	}
-	s.record(ctx, connID, history.ActionSave, expectModRevision, res)
+	action := history.ActionSave
+	if expectModRevision == 0 {
+		action = history.ActionCreate // recriou chave excluída durante a edição
+	}
+	s.record(ctx, connID, action, expectModRevision, res)
 	return res, nil
 }
 

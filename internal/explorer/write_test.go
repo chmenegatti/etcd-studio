@@ -106,8 +106,15 @@ func TestSaveRefusesBinary(t *testing.T) {
 			t.Fatalf("%s: binário sobrescrito", k)
 		}
 	}
-	if _, err := Save(ctx, c, "/bin", "x", 0); domain.CodeOf(err) != domain.CodeInvalidArgument {
-		t.Fatalf("sem revisão: %v", err)
+	if _, err := Save(ctx, c, "/bin", "x", -1); domain.CodeOf(err) != domain.CodeInvalidArgument {
+		t.Fatalf("revisão negativa: %v", err)
+	}
+	// revisão 0 = recriar: só grava se a chave não existir
+	if _, err := Save(ctx, c, "/bin", "x", 0); domain.CodeOf(err) != domain.CodeAlreadyExists {
+		t.Fatalf("recriar sobre existente: %v", err)
+	}
+	if res, err := Save(ctx, c, "/recriada\xff", "x", 0); err != nil || !res.OK {
+		t.Fatalf("recriar inexistente (nome não-UTF-8): %+v %v", res, err)
 	}
 	if _, err := Save(ctx, c, "/bin", "\xff", 1); domain.CodeOf(err) != domain.CodeInvalidArgument {
 		t.Fatalf("texto não UTF-8: %v", err)

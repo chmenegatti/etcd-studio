@@ -129,7 +129,9 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
     try {
       const v = await KeysService.GetKey(connId, keyId);
       const cur = kvRef.current;
-      if (mode === "external" && cur && cur.modRevision === v.modRevision) return; // a própria escrita, ou nada mudou
+      // A própria escrita, nada mudou, ou resposta atrasada de uma leitura
+      // iniciada antes de salvar (revisões só crescem): mantém a base atual.
+      if (mode === "external" && cur && v.modRevision <= cur.modRevision) return;
       if (mode === "external" && cur && dirtyRef.current) {
         setOutside("changedDirty"); // não descarta o que está sendo editado; salvar vai dar conflito
         return;
@@ -224,7 +226,12 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
     if (!editable || !kv) return;
     const text = editor.current?.getText() ?? "";
     if (!dirtyRef.current) return;
-    const is = await validateNow(text, fmt);
+    let is: Issue[] = [];
+    try {
+      is = await validateNow(text, fmt);
+    } catch {
+      /* validação é aviso; salvar não depende dela */
+    }
     setDiff({
       title: t("editor.saveTitle"),
       description: t("editor.saveDesc", { key: path, rev: kv.modRevision }),
@@ -495,7 +502,8 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           onOverwrite={async () => {
             const mine = conflict.mine;
             if (conflict.c.deleted) {
-              await EditService.Create(connId, path, mine);
+              // revisão 0 = recriar só se continuar inexistente (pelo ID: nomes não-UTF-8 também)
+              await EditService.Save(connId, keyId, mine, 0);
               setConflict(null);
               await load("manual");
               notify("success", t("editor.saved"));

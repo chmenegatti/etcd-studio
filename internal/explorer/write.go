@@ -71,9 +71,15 @@ func checkValue(text string) error {
 // Save grava text sobre key só se a chave ainda estiver na revisão
 // carregada (expect). Preserva o lease. Recusa sobrescrever valor binário
 // ou maior que o editor carrega (o texto do editor seria um recorte).
+//
+// expect == 0 recria uma chave que foi excluída enquanto era editada: grava
+// só se ela continuar inexistente (mesma comparação de Create).
 func Save(ctx context.Context, w Writer, key, text string, expect int64) (WriteResult, error) {
-	if expect <= 0 {
-		return WriteResult{}, domain.NewError(domain.CodeInvalidArgument, "revisão carregada ausente")
+	if expect < 0 {
+		return WriteResult{}, domain.NewError(domain.CodeInvalidArgument, "revisão inválida")
+	}
+	if expect == 0 {
+		return Create(ctx, w, key, text)
 	}
 	if err := checkValue(text); err != nil {
 		return WriteResult{}, err

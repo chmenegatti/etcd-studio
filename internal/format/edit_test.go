@@ -22,6 +22,7 @@ func TestValidate(t *testing.T) {
 		{YAML, "a: 1\n b: 2\n", 2, 0, true},
 		{TOML, "[s]\nport = 80\n", 0, 0, false},
 		{TOML, "port = \n", 1, 8, true},
+		{YAML, "a: 1\n---\nb: [\n", 3, 0, true}, // erro no 2º documento
 		{XML, `<a><b x="1"/></a>`, 0, 0, false},
 		{XML, "<a>\n<b></a>", 2, 0, true},
 		{XML, "<a/>\n<b/>", 2, 0, true},
@@ -63,6 +64,8 @@ func TestPretty(t *testing.T) {
 		{XML, `<?xml version="1.0"?><cfg xmlns:x="urn:x"><!-- c --><x:a k="v">t</x:a><b/></cfg>`, 2,
 			"<?xml version=\"1.0\"?>\n<cfg xmlns:x=\"urn:x\">\n  <!-- c -->\n  <x:a k=\"v\">t</x:a>\n  <b/>\n</cfg>\n"},
 		{TOML, "z = 1\n[s]\nport=80\n", 2, "z = 1\n\n[s]\n  port = 80\n"},
+		{YAML, "a:   1\n---\nb:    [1, 2]\n", 2, "a: 1\n---\nb: [1, 2]\n"}, // todos os documentos
+		{XML, "<a><t k=\"x\ny\">l1\nl2\tz &amp; <![CDATA[<c>]]></t></a>", 2, "<a>\n  <t k=\"x&#xA;y\">l1\nl2\tz &amp; &lt;c&gt;</t>\n</a>\n"},
 	}
 	for _, c := range cases {
 		got, err := Pretty(c.f, c.in, c.indent)

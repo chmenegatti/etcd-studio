@@ -53,8 +53,7 @@ func Validate(f Format, text string) []Issue {
 	case JSON:
 		err = validateJSON(text)
 	case YAML:
-		var n yaml.Node
-		err = yaml.Unmarshal([]byte(text), &n)
+		_, err = yamlDocs(text)
 	case TOML:
 		var m map[string]any
 		err = toml.Unmarshal([]byte(text), &m)
@@ -116,6 +115,42 @@ func validateXML(text string) error {
 		case xml.EndElement:
 			depth--
 		}
+	}
+}
+
+// yamlDocs lê todos os documentos de um stream YAML ("---"). Unmarshal só
+// leria o primeiro: validar ignoraria erros nos seguintes e formatar
+// apagaria os demais.
+func yamlDocs(text string) ([]*yaml.Node, error) {
+	d := yaml.NewDecoder(strings.NewReader(text))
+	var docs []*yaml.Node
+	for {
+		var n yaml.Node
+		err := d.Decode(&n)
+		if err == io.EOF {
+			return docs, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		docs = append(docs, &n)
+	}
+}
+
+// yamlValues decodifica todos os documentos (comparação de significado).
+func yamlValues(text string) ([]any, error) {
+	d := yaml.NewDecoder(strings.NewReader(text))
+	var out []any
+	for {
+		var v any
+		err := d.Decode(&v)
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
 	}
 }
 
@@ -210,7 +245,11 @@ func sameData(f Format, a, b string) bool {
 	var da, db any
 	switch f {
 	case YAML:
-		if yaml.Unmarshal([]byte(a), &da) != nil || yaml.Unmarshal([]byte(b), &db) != nil {
+		var err error
+		if da, err = yamlValues(a); err != nil {
+			return false
+		}
+		if db, err = yamlValues(b); err != nil {
 			return false
 		}
 	case TOML:
@@ -240,15 +279,17 @@ func pretty(f Format, text string, indent Indent) (string, error) {
 		}
 		return b.String() + "\n", nil
 	case YAML:
-		var n yaml.Node
-		if err := yaml.Unmarshal([]byte(text), &n); err != nil {
+		docs, err := yamlDocs(text)
+		if err != nil {
 			return "", err
 		}
 		var b bytes.Buffer
 		e := yaml.NewEncoder(&b)
 		e.SetIndent(max(int(indent), 2)) // YAML não aceita tabulação
-		if err := e.Encode(&n); err != nil {
-			return "", err
+		for _, n := range docs {         // o encoder separa os documentos com "---"
+			if err := e.Encode(n); err != nil {
+				return "", err
+			}
 		}
 		_ = e.Close()
 		return b.String(), nil
@@ -340,7 +381,7 @@ func prettyXML(text, unit string) (string, error) {
 			b.WriteString("<" + rawName(t.Name))
 			for _, a := range t.Attr {
 				b.WriteString(" " + rawName(a.Name) + `="`)
-				_ = xml.EscapeText(&b, []byte(a.Value))
+				escapeXML(&b, string(a.Value), true)
 				b.WriteByte('"')
 			}
 			open = true
@@ -367,7 +408,7 @@ func prettyXML(text, unit string) (string, error) {
 			if len(hasText) > 0 {
 				hasText[len(hasText)-1] = true
 			}
-			_ = xml.EscapeText(&b, t)
+			escapeXML(&b, string(t), false)
 		case xml.Comment:
 			closeOpen()
 			if !inText() {
@@ -389,6 +430,33 @@ func prettyXML(text, unit string) (string, error) {
 		}
 	}
 	return b.String() + "\n", nil
+}
+
+// escapeXML escapa só o necessário. xml.EscapeText também escapa quebra de
+// linha e tabulação (&#xA;, &#x9;), o que deixaria texto de várias linhas
+// ilegível depois de formatar. Em atributos, quebras e tabs precisam do
+// escape para sobreviver à normalização de valores de atributo.
+func escapeXML(b *strings.Builder, s string, attr bool) {
+	for _, r := range s {
+		switch {
+		case r == '&':
+			b.WriteString("&amp;")
+		case r == '<':
+			b.WriteString("&lt;")
+		case r == '>':
+			b.WriteString("&gt;")
+		case attr && r == '"':
+			b.WriteString("&quot;")
+		case attr && r == '\n':
+			b.WriteString("&#xA;")
+		case attr && r == '\t':
+			b.WriteString("&#x9;")
+		case r == '\r':
+			b.WriteString("&#xD;")
+		default:
+			b.WriteRune(r)
+		}
+	}
 }
 
 // rawName junta prefixo e nome local ("ns:x"): com RawToken, Space é o

@@ -27,3 +27,21 @@ describe("editor helpers", () => {
     expect(z.from).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe("quebras de linha", () => {
+  it("preserva CRLF e não acusa alteração ao abrir", async () => {
+    const { EditorState, Text } = await import("@codemirror/state");
+    const { lineSeparatorOf, splitLines } = await import("./codemirror");
+    const v = "a: 1\r\nb: 2\r\n";
+    const sep = lineSeparatorOf(v);
+    expect(sep).toBe("\r\n");
+    const st = EditorState.create({ doc: v, extensions: EditorState.lineSeparator.of(sep!) });
+    expect(st.sliceDoc()).toBe(v);
+    expect(st.doc.eq(Text.of(splitLines(v, sep)))).toBe(true);
+    // misto ou só LF: divisão padrão, e a comparação usa a mesma divisão
+    const mixed = "a\r\nb\nc";
+    expect(lineSeparatorOf(mixed)).toBeUndefined();
+    expect(lineSeparatorOf("a\nb")).toBeUndefined();
+    expect(EditorState.create({ doc: mixed }).doc.eq(Text.of(splitLines(mixed, undefined)))).toBe(true);
+  });
+});
