@@ -1,0 +1,57 @@
+// Package config resolve os diretórios do app em cada sistema.
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// AppDirName é o nome da pasta do app dentro dos diretórios do usuário.
+const AppDirName = "etcd-studio"
+
+// Paths são os diretórios usados pelo app.
+type Paths struct {
+	ConfigDir string // preferências, conexões
+	DataDir   string // bancos locais (histórico, audit trail)
+	LogDir    string
+}
+
+func (p Paths) SettingsFile() string { return filepath.Join(p.ConfigDir, "settings.json") }
+func (p Paths) LogFile() string      { return filepath.Join(p.LogDir, "etcd-studio.log") }
+
+// Resolve calcula os diretórios. ETCD_STUDIO_HOME, se definido, concentra
+// tudo numa pasta só (testes e verificações sem tocar nos dados reais).
+func Resolve(getenv func(string) string) (Paths, error) {
+	if home := getenv("ETCD_STUDIO_HOME"); home != "" {
+		return Paths{
+			ConfigDir: filepath.Join(home, "config"),
+			DataDir:   filepath.Join(home, "data"),
+			LogDir:    filepath.Join(home, "logs"),
+		}, nil
+	}
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return Paths{}, fmt.Errorf("diretório de configuração: %w", err)
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return Paths{}, fmt.Errorf("diretório de cache: %w", err)
+	}
+	base := filepath.Join(cfg, AppDirName)
+	return Paths{
+		ConfigDir: base,
+		DataDir:   filepath.Join(base, "data"),
+		LogDir:    filepath.Join(cache, AppDirName, "logs"),
+	}, nil
+}
+
+// Ensure cria os diretórios com permissão restrita ao usuário.
+func (p Paths) Ensure() error {
+	for _, d := range []string{p.ConfigDir, p.DataDir, p.LogDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return fmt.Errorf("criar %s: %w", d, err)
+		}
+	}
+	return nil
+}

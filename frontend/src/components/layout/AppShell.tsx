@@ -1,0 +1,83 @@
+import { useEffect } from "react";
+import { Group, Panel, Separator, usePanelRef, type PanelSize } from "react-resizable-panels";
+import { useSettings } from "@/stores/settings";
+import { useLayout } from "@/stores/layout";
+import { TopBar } from "./TopBar";
+import { Sidebar } from "./Sidebar";
+import { Workspace } from "./Workspace";
+import { BottomPanel } from "./BottomPanel";
+import { StatusBar } from "./StatusBar";
+
+const separator =
+  "relative bg-line transition-ui hover:bg-accent-2 data-[separator=active]:bg-accent-2 aria-[orientation=vertical]:w-px aria-[orientation=horizontal]:h-px";
+
+export function AppShell() {
+  const layout = useSettings((s) => s.settings!.layout);
+  const epoch = useSettings((s) => s.layoutEpoch);
+  const updateLayout = useSettings((s) => s.updateLayout);
+  const register = useLayout((s) => s.register);
+  const sidebar = usePanelRef();
+  const panel = usePanelRef();
+
+  useEffect(() => {
+    register({
+      toggleSidebar: () => (sidebar.current?.isCollapsed() ? sidebar.current.expand() : sidebar.current?.collapse()),
+      togglePanel: () => (panel.current?.isCollapsed() ? panel.current.expand() : panel.current?.collapse()),
+    });
+  }, [register, sidebar, panel]);
+
+  // Estado recolhido salvo: aplica ao montar (e após restaurar o layout).
+  useEffect(() => {
+    if (layout.sidebarCollapsed) sidebar.current?.collapse();
+    if (layout.panelCollapsed) panel.current?.collapse();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [epoch]);
+
+  const track =
+    (sizeKey: "sidebarSize" | "panelSize", collapsedKey: "sidebarCollapsed" | "panelCollapsed") =>
+    (size: PanelSize, _id: unknown, prev: PanelSize | undefined) => {
+      if (!prev) return; // montagem: nada mudou pelo usuário
+      if (size.asPercentage < 1) updateLayout({ [collapsedKey]: true });
+      else updateLayout({ [sizeKey]: Math.round(size.asPercentage * 10) / 10, [collapsedKey]: false });
+    };
+
+  return (
+    <div className="flex h-full flex-col">
+      <TopBar />
+      <Group key={epoch} orientation="horizontal" className="min-h-0 flex-1">
+        <Panel
+          id="sidebar"
+          panelRef={sidebar}
+          defaultSize={`${layout.sidebarSize}`}
+          minSize="12"
+          maxSize="45"
+          collapsible
+          onResize={track("sidebarSize", "sidebarCollapsed")}
+        >
+          <Sidebar />
+        </Panel>
+        <Separator className={separator} />
+        <Panel id="main" minSize="40">
+          <Group orientation="vertical">
+            <Panel id="workspace" minSize="30">
+              <Workspace />
+            </Panel>
+            <Separator className={separator} />
+            <Panel
+              id="bottom"
+              panelRef={panel}
+              defaultSize={`${layout.panelSize}`}
+              minSize="10"
+              maxSize="70"
+              collapsible
+              onResize={track("panelSize", "panelCollapsed")}
+            >
+              <BottomPanel />
+            </Panel>
+          </Group>
+        </Panel>
+      </Group>
+      <StatusBar />
+    </div>
+  );
+}

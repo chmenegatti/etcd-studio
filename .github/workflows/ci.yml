@@ -1,0 +1,73 @@
+# Testes e build a cada push e pull request. Fica pronto para quando o
+# projeto tiver repositório próprio; enquanto vive em ideias/, o equivalente
+# local é `make check`.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Dependências do sistema (GTK4 + WebKitGTK 6.0)
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - name: Bindings e frontend
+        run: |
+          wails3 generate bindings -clean=true -ts -i
+          cd frontend && npm ci && npm run typecheck && npm test && npm run build
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
+      - run: go test -race ./...
+      - name: Build e versão
+        run: |
+          go build -tags production -o bin/etcd-studio .
+          ./bin/etcd-studio --version | grep -q "ETCD Studio"
+
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - name: Bindings e frontend
+        run: |
+          wails3 generate bindings -clean=true -ts -i
+          cd frontend && npm ci && npm run build
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build -tags production -o bin/etcd-studio .

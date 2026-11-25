@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=ETCD Studio
+Comment=Gerenciador desktop de clusters etcd
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/etcdstudio %u
+Terminal=false
+Type=Application
+Icon=etcdstudio
+Categories=Utility;
+StartupWMClass=etcdstudio
+
+ 

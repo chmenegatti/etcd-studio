@@ -7,7 +7,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 ## 0. Decididos fora da lista original
 
 - [ ] **0.1** Túnel SSH embutido (chave, senha, ssh-agent, ProxyJump, known_hosts). `E2`
-- [ ] **0.2** Interface bilíngue com troca entre português e inglês. `E0`
+- [x] **0.2** Interface bilíngue com troca entre português e inglês. `E0`
 
 ## 1. Gerenciamento de conexões
 
@@ -243,7 +243,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 - [ ] **11.1** 10 temas escuros. `E8`
 - [ ] **11.2** 5 temas claros. `E8`
-- [ ] **11.3** Tema automático conforme sistema operacional. `E0`
+- [x] **11.3** Tema automático conforme sistema operacional. `E0`
 - [ ] **11.4** Personalização de cores. `E8`
 - [ ] **11.5** Personalização da fonte. `E8`
 - [ ] **11.6** Fonte monoespaçada. `E8`
@@ -251,20 +251,20 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **11.8** Espaçamento entre linhas. `E8`
 - [ ] **11.9** Densidade da interface. `E8`
 - [ ] **11.10** Tamanho dos ícones. `E8`
-- [ ] **11.11** Sidebar redimensionável. `E0`
-- [ ] **11.12** Sidebar recolhível. `E0`
-- [ ] **11.13** Painéis redimensionáveis. `E0`
+- [x] **11.11** Sidebar redimensionável. `E0`
+- [x] **11.12** Sidebar recolhível. `E0`
+- [x] **11.13** Painéis redimensionáveis. `E0`
 - [ ] **11.14** Layout personalizável. `E8`
-- [ ] **11.15** Múltiplas abas. `E0`
+- [x] **11.15** Múltiplas abas. `E0`
 - [ ] **11.16** Transparência de painéis. `E8`
-- [ ] **11.17** Efeitos de profundidade. `E0`
-- [ ] **11.18** Animações suaves. `E0`
-- [ ] **11.19** Skeleton loading. `E0`
-- [ ] **11.20** Feedback visual de operações. `E0`
+- [x] **11.17** Efeitos de profundidade. `E0`
+- [x] **11.18** Animações suaves. `E0`
+- [x] **11.19** Skeleton loading. `E0`
+- [x] **11.20** Feedback visual de operações. `E0`
 - [ ] **11.21** Command Palette. `E8`
 - [ ] **11.22** Atalhos personalizáveis. `E8`
 - [ ] **11.23** Suporte a múltiplos monitores. `E8`
-- [ ] **11.24** Persistência das preferências. `E0`
+- [x] **11.24** Persistência das preferências. `E0`
 
 ## 12. Produtividade
 
@@ -290,7 +290,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **13.2** Validação de certificados. `E1`
 - [ ] **13.3** TLS seguro por padrão. `E1`
 - [ ] **13.4** Ocultação de informações sensíveis. `E1`
-- [ ] **13.5** Não registrar senhas nos logs. `E0`
+- [x] **13.5** Não registrar senhas nos logs. `E0`
 - [ ] **13.6** Proteção contra sobrescritas acidentais. `E4`
 - [ ] **13.7** Detecção de conflitos de revision. `E4`
 - [ ] **13.8** Operações transacionais quando aplicável. `E4`
@@ -299,8 +299,8 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **13.11** Modo somente leitura. `E1`
 - [ ] **13.12** Identificação destacada de produção. `E1`
 - [ ] **13.13** Histórico de operações. `E5`
-- [ ] **13.14** Registro de erros. `E0`
-- [ ] **13.15** Cancelamento de operações. `E0`
+- [x] **13.14** Registro de erros. `E0`
+- [ ] **13.15** Cancelamento de operações. `E1`
 - [ ] **13.16** Timeout configurável. `E1`
 
 ## 14. Distribuição e instalação
@@ -313,7 +313,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **14.6** Windows Portable. `E18`
 - [ ] **14.7** macOS DMG. `E18`
 - [ ] **14.8** Builds para diferentes arquiteturas. `E18`
-- [ ] **14.9** GitHub Actions. `E0`
+- [ ] **14.9** GitHub Actions. `E0` — workflow `ci.yml` pronto; marcar quando rodar num repositório próprio.
 - [ ] **14.10** Releases automatizadas. `E18`
 - [ ] **14.11** Versionamento semântico. `E18`
 - [ ] **14.12** Verificação de atualizações. `E18`

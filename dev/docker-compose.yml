@@ -1,0 +1,124 @@
+# Ambientes etcd para desenvolvimento e testes manuais do ETCD Studio.
+#
+# Portas 12xxx de propósito: não colidem com um etcd que já rode na máquina (2379).
+#
+#   docker compose -f dev/docker-compose.yml up -d                     # nó único em localhost:12379
+#   docker compose -f dev/docker-compose.yml --profile cluster up -d   # + cluster de 3 nós (12381-12383)
+#   ./dev/gen-certs.sh && docker compose -f dev/docker-compose.yml --profile tls up -d   # + mTLS em 12389
+#   docker compose -f dev/docker-compose.yml --profile ssh up -d       # + bastion SSH (12222) e etcd só acessível por ele
+#
+# Métricas Prometheus: /metrics na porta cliente de cada nó (ex.: http://localhost:12379/metrics).
+# Os dados ficam só dentro dos contêineres; `down` apaga tudo.
+
+x-etcd: &etcd
+  image: quay.io/coreos/etcd:v3.7.4
+  restart: unless-stopped
+
+services:
+  etcd:
+    <<: *etcd
+    container_name: es-etcd
+    command:
+      - etcd
+      - --name=single
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://localhost:12379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd:2380
+      - --initial-cluster=single=http://etcd:2380
+    ports: ["127.0.0.1:12379:2379"]
+
+  etcd1: &member
+    <<: *etcd
+    profiles: [cluster]
+    container_name: es-etcd1
+    command:
+      - etcd
+      - --name=etcd1
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://localhost:12381
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd1:2380
+      - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+      - --initial-cluster-token=etcd-studio-dev
+      - --initial-cluster-state=new
+    ports: ["127.0.0.1:12381:2379"]
+  etcd2:
+    <<: *member
+    container_name: es-etcd2
+    command:
+      - etcd
+      - --name=etcd2
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://localhost:12382
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd2:2380
+      - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+      - --initial-cluster-token=etcd-studio-dev
+      - --initial-cluster-state=new
+    ports: ["127.0.0.1:12382:2379"]
+  etcd3:
+    <<: *member
+    container_name: es-etcd3
+    command:
+      - etcd
+      - --name=etcd3
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://localhost:12383
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd3:2380
+      - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+      - --initial-cluster-token=etcd-studio-dev
+      - --initial-cluster-state=new
+    ports: ["127.0.0.1:12383:2379"]
+
+  # mTLS + autenticação por usuário. Certificados gerados por dev/gen-certs.sh.
+  etcd-tls:
+    <<: *etcd
+    profiles: [tls]
+    container_name: es-etcd-tls
+    command:
+      - etcd
+      - --name=tls
+      - --data-dir=/etcd-data
+      - --listen-client-urls=https://0.0.0.0:2379
+      - --advertise-client-urls=https://localhost:12389
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-tls:2380
+      - --initial-cluster=tls=http://etcd-tls:2380
+      - --cert-file=/certs/server.pem
+      - --key-file=/certs/server-key.pem
+      - --trusted-ca-file=/certs/ca.pem
+      - --client-cert-auth
+    volumes: ["./certs:/certs:ro"]
+    ports: ["127.0.0.1:12389:2379"]
+
+  # etcd sem porta publicada: só alcançável pelo bastion (testa o túnel SSH, E2).
+  etcd-private:
+    <<: *etcd
+    profiles: [ssh]
+    container_name: es-etcd-private
+    command:
+      - etcd
+      - --name=private
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd-private:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-private:2380
+      - --initial-cluster=private=http://etcd-private:2380
+
+  bastion:
+    image: lscr.io/linuxserver/openssh-server:latest
+    profiles: [ssh]
+    container_name: es-bastion
+    environment:
+      - USER_NAME=studio
+      - USER_PASSWORD=studio-dev
+      - PASSWORD_ACCESS=true
+    volumes: ["./bastion/10-forwarding.sh:/custom-cont-init.d/10-forwarding.sh:ro"]
+    ports: ["127.0.0.1:12222:2222"]

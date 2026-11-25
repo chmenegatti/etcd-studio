@@ -17,7 +17,7 @@ Limites padrão do servidor que afetam o desenho: requisição de até **1,5 MiB
 | # | Decisão | Por quê |
 |---|---------|---------|
 | D1 | **Wails v3** (v3.1.x), não v2 | Já validado em produção no SessionFlow (mesmo autor, mesma máquina, pipeline de release pronto). v3 traz services com bindings tipados, eventos, várias janelas e menus de contexto nativos. Misturar APIs v2/v3 é proibido. |
-| D2 | **Cliente oficial `go.etcd.io/etcd/client/v3`** (v3.6), só API v3 | API v2 foi removida no etcd 3.6; suportá-la custaria muito e serve a quase ninguém. |
+| D2 | **Cliente oficial `go.etcd.io/etcd/client/v3`** (v3.7), só API v3 | API v2 foi removida no etcd 3.6; suportá-la custaria muito e serve a quase ninguém. |
 | D3 | **Todo acesso ao etcd no backend Go**; o frontend só chama services | Exigência da spec e da segurança: credenciais e certificados nunca passam para o WebView. |
 | D4 | **CodeMirror 6**, não Monaco | Monaco pesa ~5 MB+ e workers; CM6 é modular (~300–500 KB com JSON/YAML/XML/TOML), carrega rápido no WebKitGTK e tem busca, numeração e lint embutidos. |
 | D5 | **Detecção, validação, formatação e minificação em Go** (`internal/format`) | Uma fonte da verdade testável em Go (`encoding/json`, `yaml.v3` por nó para preservar comentários, `pelletier/go-toml/v2`, tokenizer de `encoding/xml`). O frontend só destaca sintaxe. |
@@ -187,7 +187,9 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 - CI (GitHub Actions): `go test`, `go vet`, `golangci-lint`, `tsc`, `vitest`, build Linux.
 - `ARCHITECTURE.md`, `README.md` de desenvolvimento, ADRs.
 
-**Pronto quando:** `task dev` abre o shell no visual Studio Dark; troca de idioma e de tema claro/escuro sem reiniciar; CI verde.
+**Pronto quando:** `make dev` abre o shell no visual Studio Dark; troca de idioma e de tema claro/escuro sem reiniciar; `make check` verde (o workflow de CI roda o mesmo quando houver repositório próprio).
+
+**Concluída em 2026-11-24.** Notas: etcd 3.7.4; compose em portas 12xxx (2379 da máquina já era usado por outro etcd); o "cancelamento de operações" tem a infraestrutura (contexto em todo serviço, ADR 0002) e é comprovado na E1 com o teste de conexão.
 
 #### E1 — Conexões e ambientes
 - CRUD de conexões: tipo (local/remota/container), vários endpoints, HTTP/HTTPS, TLS + mTLS (CA, certificado, chave), usuário/senha, timeouts, keepalive, separador.

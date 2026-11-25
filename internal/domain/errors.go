@@ -1,0 +1,75 @@
+// Package domain reúne os tipos compartilhados entre os serviços e o
+// frontend. Não importa nenhum outro pacote do projeto.
+package domain
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+// Code identifica a categoria de um erro. O frontend traduz o código para o
+// idioma escolhido; a mensagem em Message é só detalhe técnico.
+type Code string
+
+const (
+	CodeInternal        Code = "internal"
+	CodeInvalidArgument Code = "invalid_argument"
+	CodeNotFound        Code = "not_found"
+	CodeCanceled        Code = "canceled"
+)
+
+// Error é o erro devolvido pelos serviços ao frontend.
+type Error struct {
+	Code    Code              `json:"code"`
+	Message string            `json:"message"`
+	Details map[string]string `json:"details,omitempty"`
+	cause   error
+}
+
+func (e *Error) Error() string {
+	if e.cause != nil {
+		return fmt.Sprintf("%s: %s: %v", e.Code, e.Message, e.cause)
+	}
+	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+}
+
+func (e *Error) Unwrap() error { return e.cause }
+
+// NewError cria um erro com código e mensagem técnica.
+func NewError(code Code, message string) *Error {
+	return &Error{Code: code, Message: message}
+}
+
+// Wrap anexa um código a um erro existente.
+func Wrap(code Code, message string, cause error) *Error {
+	return &Error{Code: code, Message: message, cause: cause}
+}
+
+// CodeOf devolve o código de err, ou CodeInternal se não houver.
+func CodeOf(err error) Code {
+	var de *Error
+	if errors.As(err, &de) {
+		return de.Code
+	}
+	return CodeInternal
+}
+
+// MarshalError serializa qualquer erro no formato que o frontend espera
+// ({code, message, details}). Usado em application.Options.MarshalError.
+func MarshalError(err error) []byte {
+	var de *Error
+	if !errors.As(err, &de) {
+		de = &Error{Code: CodeInternal, Message: err.Error()}
+	}
+	out := struct {
+		Code    Code              `json:"code"`
+		Message string            `json:"message"`
+		Details map[string]string `json:"details,omitempty"`
+	}{de.Code, de.Error(), de.Details}
+	b, jerr := json.Marshal(out)
+	if jerr != nil {
+		return nil
+	}
+	return b
+}

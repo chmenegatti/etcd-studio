@@ -10,7 +10,7 @@ Administrar etcd hoje é `etcdctl` no terminal ou ferramentas web/Electron pesad
 
 ## Status
 
-`rascunho` — análise técnica e plano prontos; desenvolvimento não iniciado.
+`em-andamento` — Etapa 0 (fundação) concluída; próxima: E1 (conexões e ambientes).
 
 ## Notas
 
@@ -22,3 +22,18 @@ Administrar etcd hoje é `etcdctl` no terminal ou ferramentas web/Electron pesad
 - Desenvolvimento aqui dentro de `ideias/etcd-studio`; `ARCHITECTURE.md` e o README de desenvolvimento nascem na Etapa 0.
 - Interface com troca português ↔ inglês; túnel SSH embutido (bastion/ProxyJump).
 - Versão única v0.1.0 com todas as 19 etapas (E0–E18, nas 6 fases do backlog); empacotamento por último.
+
+## Desenvolvimento
+
+Pré-requisitos: Go 1.26+, Node 22+, `wails3` v3.1 (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`), no Linux GTK4 + WebKitGTK 6.0, Docker para o etcd de desenvolvimento.
+
+```bash
+make deps        # dependências do frontend
+make etcd-up     # etcd de desenvolvimento em localhost:12379
+make seed        # chaves de demonstração em /demo/
+make dev         # app com hot reload
+make check       # vet + lint + testes (-race) + typecheck + vitest (= CI)
+make build       # binário de produção em bin/etcd-studio
+```
+
+Arquitetura: [ARCHITECTURE.md](ARCHITECTURE.md). Decisões: [docs/adr/](docs/adr/). Ambientes etcd (cluster de 3, mTLS, bastion SSH): [dev/docker-compose.yml](dev/docker-compose.yml).

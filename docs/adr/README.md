@@ -1,0 +1,8 @@
+# Decisões arquiteturais (ADR)
+
+Uma decisão por arquivo, numerada. Decisões novas ou revistas entram aqui; o resumo das iniciais está em [PLAN.md](../../PLAN.md) §2.
+
+| # | Decisão | Status |
+|---|---------|--------|
+| [0001](0001-decisoes-iniciais.md) | Decisões iniciais D1–D16 (Wails v3, clientv3, CodeMirror, Txn, chaveiro, SSH…) | aceita |
+| [0002](0002-erros-e-cancelamento.md) | Modelo de erro com código e cancelamento via contexto | aceita |

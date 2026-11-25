@@ -1,0 +1,173 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * Tokens de tema. Todos os temas definem as mesmas variáveis; o Tailwind as
+ * expõe como cores (bg-surface, text-muted, border-line…). Paleta do Studio
+ * Dark extraída da referência em design/DESIGN.md.
+ */
+:root,
+[data-theme="studio-dark"] {
+  color-scheme: dark;
+  --bg: #101b2f;
+  --bg-elevated: #1a2238;
+  --surface: #202b49;
+  --surface-hover: #293754;
+  --surface-glass: rgb(32 43 73 / 0.72);
+  --border: #3a4666;
+  --border-strong: #5b6686;
+  --text: #e8edf7;
+  --text-muted: #8f99bb;
+  --text-faint: #6d779b;
+  --track: #3d4a6c;
+  --accent: #00b7be;
+  --accent-fg: #04121c;
+  --accent-from: #0090ca;
+  --accent-via: #00b7be;
+  --accent-to: #03d9b0;
+  --accent-2: #8661fb;
+  --accent-2-light: #9b77fe;
+  --accent-2-fg: #ffffff;
+  --success: #03d9b0;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --env-dev: #22c55e;
+  --env-hml: #f59e0b;
+  --env-qa: #3b82f6;
+  --env-prod: #ef4444;
+  --shadow: 0 8px 28px rgb(0 0 0 / 0.35);
+  --glow-accent: 0 0 0 1px rgb(0 183 190 / 0.55), 0 0 14px rgb(0 183 190 / 0.25);
+  --glow-accent-2: 0 0 0 1px rgb(134 97 251 / 0.6), 0 0 14px rgb(134 97 251 / 0.25);
+}
+
+[data-theme="studio-light"] {
+  color-scheme: light;
+  --bg: #eef1f8;
+  --bg-elevated: #f6f8fc;
+  --surface: #ffffff;
+  --surface-hover: #f0f3fa;
+  --surface-glass: rgb(255 255 255 / 0.8);
+  --border: #d7dcea;
+  --border-strong: #b3bbd2;
+  --text: #17203a;
+  --text-muted: #4f5a7a;
+  --text-faint: #7a84a3;
+  --track: #d7dcea;
+  --accent: #007f86;
+  --accent-fg: #ffffff;
+  --accent-from: #0077a8;
+  --accent-via: #00939a;
+  --accent-to: #00a884;
+  --accent-2: #6b46f0;
+  --accent-2-light: #8661fb;
+  --accent-2-fg: #ffffff;
+  --success: #008f73;
+  --warning: #b45309;
+  --danger: #dc2626;
+  --env-dev: #15803d;
+  --env-hml: #b45309;
+  --env-qa: #1d4ed8;
+  --env-prod: #dc2626;
+  --shadow: 0 8px 24px rgb(23 32 58 / 0.12);
+  --glow-accent: 0 0 0 1px rgb(0 127 134 / 0.5), 0 0 10px rgb(0 127 134 / 0.15);
+  --glow-accent-2: 0 0 0 1px rgb(107 70 240 / 0.5), 0 0 10px rgb(107 70 240 / 0.15);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-glass: var(--surface-glass);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-muted: var(--text-muted);
+  --color-faint: var(--text-faint);
+  --color-track: var(--track);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-2: var(--accent-2);
+  --color-accent-2-light: var(--accent-2-light);
+  --color-accent-2-fg: var(--accent-2-fg);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --shadow-panel: var(--shadow);
+  --shadow-glow: var(--glow-accent);
+  --shadow-glow-2: var(--glow-accent-2);
+}
+
+/* Duração das transições: 0 quando animações estão desligadas ou o sistema pede menos movimento. */
+:root {
+  --dur: 160ms;
+}
+:root[data-motion="off"] {
+  --dur: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0ms;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: linear-gradient(180deg, var(--bg-elevated) 0%, var(--bg) 60%);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+
+.bg-accent-gradient {
+  background-image: linear-gradient(90deg, var(--accent-from), var(--accent-via), var(--accent-to));
+}
+
+.transition-ui {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: var(--dur);
+  transition-timing-function: ease-out;
+}
+
+/* Skeleton: brilho que desliza; parado quando não há movimento. */
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--surface) 25%, var(--surface-hover) 50%, var(--surface) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  animation-duration: calc(var(--dur) * 9);
+}
+:root[data-motion="off"] .skeleton { animation: none; }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-toast {
+  animation: toast-in var(--dur) ease-out;
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--track); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 1px;
+}
