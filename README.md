@@ -1,0 +1,24 @@
+# ETCD Studio
+
+## Ideia
+
+Gerenciador desktop (Go + Wails v3 + React) para clusters etcd, com cara de explorador de arquivos: árvore de prefixos, editor de valores com formatação, busca, revisões MVCC, importação/exportação, túnel SSH, comparação/sincronização entre ambientes (DEV/HML/QA/PROD), monitoramento e área administrativa do cluster.
+
+## Problema
+
+Administrar etcd hoje é `etcdctl` no terminal ou ferramentas web/Electron pesadas, desatualizadas ou incompletas. Faltam: navegar milhares de chaves como pastas sem baixar o banco inteiro, editar JSON/YAML com validação e sem sobrescrever a alteração de outra pessoa, ver e restaurar revisões antigas, e operar em lote sabendo exatamente o que deu certo e o que falhou.
+
+## Status
+
+`rascunho` — análise técnica e plano prontos; desenvolvimento não iniciado.
+
+## Notas
+
+- Especificação original: [SPEC.md](SPEC.md).
+- **Parâmetro de funcionalidades: [BACKLOG.md](BACKLOG.md)** (269 itens com ID e etapa).
+- Plano, decisões, riscos e etapas: [PLAN.md](PLAN.md).
+- Direção visual e paleta: [design/DESIGN.md](design/DESIGN.md) (referência em `design/referencia-ui.png`).
+- Stack irmã do [SessionFlow](../sessionflow/) (Go + Wails v3.1): reaproveitar scaffold, empacotamento (nfpm, AppImage, NSIS, DMG) e workflows de release.
+- Desenvolvimento aqui dentro de `ideias/etcd-studio`; `ARCHITECTURE.md` e o README de desenvolvimento nascem na Etapa 0.
+- Interface com troca português ↔ inglês; túnel SSH embutido (bastion/ProxyJump).
+- Versão única v0.1.0 com todas as 19 etapas (E0–E18, nas 6 fases do backlog); empacotamento por último.
