@@ -10,7 +10,7 @@ Administrar etcd hoje é `etcdctl` no terminal ou ferramentas web/Electron pesad
 
 ## Status
 
-`em-andamento` — E0 (fundação) e E1 (conexões e ambientes) concluídas; próxima: E2 (túnel SSH).
+`em-andamento` — E0 (fundação), E1 (conexões e ambientes) e E2 (túnel SSH) concluídas; próxima: E3 (explorador de chaves).
 
 ## Notas
 

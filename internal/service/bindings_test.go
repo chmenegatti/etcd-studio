@@ -1,0 +1,37 @@
+package service
+
+import (
+	"reflect"
+	"sort"
+	"testing"
+)
+
+// Todo método exportado de um serviço vira função chamável pelo frontend.
+// Esta lista é a superfície exposta: método novo precisa entrar aqui de
+// propósito (e nunca configuração interna, como trocar o verificador de
+// chaves de host).
+func TestServiceBindingSurface(t *testing.T) {
+	want := map[string][]string{
+		"SettingsService": {"Defaults", "Get", "Save"},
+		"AppService":      {"Info", "OpenLogDir", "ReportError"},
+		"ConnectionService": {"Connect", "Delete", "Disconnect", "DiscoverContainers", "Duplicate", "ExportProfiles",
+			"ImportProfiles", "List", "MoveToGroup", "RenameGroup", "Reorder", "SSHConfigHosts", "Save", "SetFavorite",
+			"SetGroups", "Statuses", "Test", "TrustHostKey"},
+	}
+	for name, typ := range map[string]reflect.Type{
+		"SettingsService":   reflect.TypeOf(&SettingsService{}),
+		"AppService":        reflect.TypeOf(&AppService{}),
+		"ConnectionService": reflect.TypeOf(&ConnectionService{}),
+	} {
+		var got []string
+		for i := 0; i < typ.NumMethod(); i++ {
+			got = append(got, typ.Method(i).Name)
+		}
+		sort.Strings(got)
+		exp := append([]string{}, want[name]...)
+		sort.Strings(exp)
+		if !reflect.DeepEqual(got, exp) {
+			t.Errorf("%s expõe %v; esperado %v", name, got, exp)
+		}
+	}
+}

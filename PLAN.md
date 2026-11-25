@@ -211,6 +211,8 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 
 **Pronto quando:** conecta pelo bastion do compose com chave, senha e agent; host key trocada bloqueia; queda do SSH reconecta sozinha.
 
+**Concluída em 2026-11-25.** Verificado com servidor SSH dentro do processo (testes) e `cmd/devssh` no app real, já que a rede Docker do host de desenvolvimento não alcança contêineres novos. Coberto: senha, chaves ed25519/RSA/ECDSA com e sem passphrase, agent, ProxyJump, host desconhecido/trocado, encaminhamento negado, mTLS pelo túnel, queda e reconexão. Windows: agent pelo pipe do OpenSSH (não testado em máquina Windows).
+
 ### Fase 2 — Explorador, CRUD e editor (Essencial)
 
 #### E3 — Explorador de chaves

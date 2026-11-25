@@ -10,6 +10,7 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"etcdstudio/internal/domain"
+	"etcdstudio/internal/sshtunnel"
 )
 
 // State é o estado de uma sessão de conexão.
@@ -24,12 +25,14 @@ const (
 
 // StatusEvent é emitido a cada mudança de estado ou nova leitura de saúde.
 type StatusEvent struct {
-	ID           string       `json:"id"`
-	State        State        `json:"state"`
-	Info         *ClusterInfo `json:"info,omitempty"`
-	ErrorCode    string       `json:"errorCode,omitempty"`
-	ErrorMessage string       `json:"errorMessage,omitempty"`
-	At           int64        `json:"at"` // unix ms
+	ID    string       `json:"id"`
+	State State        `json:"state"`
+	Info  *ClusterInfo `json:"info,omitempty"`
+	// Tunnel: estado do túnel SSH (nil sem túnel).
+	Tunnel       *sshtunnel.Status `json:"tunnel,omitempty"`
+	ErrorCode    string            `json:"errorCode,omitempty"`
+	ErrorMessage string            `json:"errorMessage,omitempty"`
+	At           int64             `json:"at"` // unix ms
 }
 
 // Session é uma conexão aberta. O cliente etcd não é exposto: toda escrita
@@ -41,8 +44,9 @@ type Session struct {
 	KV     KV // somente leitura se Conn.ReadOnly
 	client *clientv3.Client
 
-	tls  *tls.Config
-	dial DialFunc
+	tls    *tls.Config
+	dial   DialFunc
+	tunnel *sshtunnel.Tunnel // nil sem SSH
 
 	mu     sync.Mutex
 	last   StatusEvent
@@ -67,7 +71,7 @@ type Manager struct {
 	log            *slog.Logger
 	emit           func(StatusEvent)
 	healthInterval time.Duration
-	dialer         func(domain.Connection) DialFunc
+	hostKeys       *sshtunnel.HostKeys
 
 	mu       sync.Mutex
 	sessions map[string]*Session
@@ -77,23 +81,53 @@ type Manager struct {
 func NewManager(log *slog.Logger, emit func(StatusEvent), healthInterval time.Duration) *Manager {
 	return &Manager{
 		log: log, emit: emit, healthInterval: healthInterval,
-		dialer: func(c domain.Connection) DialFunc {
-			return DefaultDial(time.Duration(c.DialTimeoutSec) * time.Second)
-		},
 		sessions: map[string]*Session{},
 	}
 }
 
-// SetDialer troca a forma de discar (o túnel SSH usa isto na E2).
-func (m *Manager) SetDialer(f func(domain.Connection) DialFunc) { m.dialer = f }
+// SetHostKeys define o verificador de chaves de host do túnel SSH.
+func (m *Manager) SetHostKeys(h *sshtunnel.HostKeys) { m.hostKeys = h }
+
+// transport decide como alcançar os endpoints: rede local ou túnel SSH.
+func (m *Manager) transport(c domain.Connection, cred Credentials) (DialFunc, *sshtunnel.Tunnel, error) {
+	if !c.SSH.Enabled {
+		return DefaultDial(time.Duration(c.DialTimeoutSec) * time.Second), nil, nil
+	}
+	if m.hostKeys == nil {
+		return nil, nil, domain.NewError(domain.CodeInternal, "túnel SSH sem verificador de chaves de host")
+	}
+	var hops []domain.HostPort
+	for _, j := range c.SSH.JumpHosts {
+		hp, err := domain.ParseJumpHost(j, c.SSH.User)
+		if err != nil {
+			return nil, nil, domain.Wrap(domain.CodeInvalidArgument, "salto SSH", err)
+		}
+		hops = append(hops, hp)
+	}
+	hops = append(hops, domain.HostPort{User: c.SSH.User, Host: c.SSH.Host, Port: c.SSH.Port})
+	t, err := sshtunnel.New(sshtunnel.Config{
+		Hops: hops, Auth: c.SSH.Auth, Password: cred.SSHPassword, KeyPEM: cred.SSHKeyPEM, Passphrase: cred.SSHPassphrase,
+		HostKeys: m.hostKeys, DialTimeout: time.Duration(c.DialTimeoutSec) * time.Second,
+		KeepAlive: time.Duration(c.KeepAliveTimeSec) * time.Second,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return t.Dial, t, nil
+}
 
 // Test conecta sem guardar a sessão e devolve o diagnóstico completo.
 func (m *Manager) Test(ctx context.Context, c domain.Connection, cred Credentials) (ClusterInfo, error) {
-	cli, unreachable, err := m.open(ctx, c, cred, false)
+	cli, unreachable, _, tunnel, err := m.open(ctx, c, cred, false)
 	if err != nil {
 		return ClusterInfo{}, err
 	}
-	defer func() { _ = cli.Close() }()
+	defer func() {
+		_ = cli.Close()
+		if tunnel != nil {
+			_ = tunnel.Close()
+		}
+	}()
 	return Inspect(ctx, cli, time.Duration(c.RequestTimeoutSec)*time.Second, unreachable)
 }
 
@@ -105,14 +139,20 @@ func (m *Manager) Connect(ctx context.Context, c domain.Connection, cred Credent
 		}
 	}
 	m.publish(nil, StatusEvent{ID: c.ID, State: StateConnecting})
-	cli, unreachable, err := m.open(ctx, c, cred, true)
+	cli, unreachable, dial, tunnel, err := m.open(ctx, c, cred, true)
 	if err != nil {
 		m.publish(nil, failed(c.ID, StateDisconnected, err))
 		return ClusterInfo{}, err
 	}
+	closeAll := func() {
+		_ = cli.Close()
+		if tunnel != nil {
+			_ = tunnel.Close()
+		}
+	}
 	info, err := Inspect(ctx, cli, time.Duration(c.RequestTimeoutSec)*time.Second, unreachable)
 	if err != nil {
-		_ = cli.Close()
+		closeAll()
 		m.publish(nil, failed(c.ID, StateDisconnected, err))
 		return ClusterInfo{}, err
 	}
@@ -122,17 +162,17 @@ func (m *Manager) Connect(ctx context.Context, c domain.Connection, cred Credent
 	}
 	mctx, cancel := context.WithCancel(context.Background())
 	tlsCfg, _ := TLSConfig(c, cred)
-	s := &Session{Conn: c, KV: kv, client: cli, tls: tlsCfg, dial: m.dialer(c), cancel: cancel, done: make(chan struct{})}
+	s := &Session{Conn: c, KV: kv, client: cli, tls: tlsCfg, dial: dial, tunnel: tunnel, cancel: cancel, done: make(chan struct{})}
 	m.mu.Lock()
 	if old := m.sessions[c.ID]; old != nil { // corrida: outra chamada conectou antes
 		m.mu.Unlock()
 		cancel()
-		_ = cli.Close()
+		closeAll()
 		return info, nil
 	}
 	m.sessions[c.ID] = s
 	m.mu.Unlock()
-	m.publish(s, StatusEvent{ID: c.ID, State: StateConnected, Info: &info})
+	m.publish(s, StatusEvent{ID: c.ID, State: StateConnected, Info: &info, Tunnel: s.tunnelStatus()})
 	m.log.Info("conectado", "conn", c.ID, "endpoint", info.Endpoint, "version", info.Version)
 	go m.monitor(mctx, s)
 	return info, nil
@@ -143,27 +183,44 @@ func (m *Manager) Connect(ctx context.Context, c domain.Connection, cred Credent
 // longLived: o cliente vai durar além da chamada (sessão) e não pode herdar
 // ctx — o Wails cancela o contexto da chamada quando o método retorna, e o
 // clientv3 usa Config.Context para token, autosync e o pacote concurrency.
-func (m *Manager) open(ctx context.Context, c domain.Connection, cred Credentials, longLived bool) (*clientv3.Client, map[string]error, error) {
-	dial := m.dialer(c)
+func (m *Manager) open(ctx context.Context, c domain.Connection, cred Credentials, longLived bool) (*clientv3.Client, map[string]error, DialFunc, *sshtunnel.Tunnel, error) {
+	dial, tunnel, err := m.transport(c, cred)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	fail := func(err error) (*clientv3.Client, map[string]error, DialFunc, *sshtunnel.Tunnel, error) {
+		if tunnel != nil {
+			_ = tunnel.Close()
+		}
+		return nil, nil, nil, nil, err
+	}
 	cfg, err := ClientConfig(c, cred, dial)
 	if err != nil {
-		return nil, nil, err
+		return fail(err)
 	}
 	unreachable := probeAll(ctx, cfg, dial)
 	if len(unreachable) == len(cfg.Endpoints) {
 		if ctx.Err() != nil {
-			return nil, nil, classify(ctx.Err())
+			return fail(classify(ctx.Err()))
 		}
-		return nil, nil, unreachable[cfg.Endpoints[0]]
+		return fail(unreachable[cfg.Endpoints[0]])
 	}
 	if !longLived {
 		cfg.Context = ctx
 	}
 	cli, err := clientv3.New(cfg)
 	if err != nil {
-		return nil, nil, classify(err)
+		return fail(classify(err))
 	}
-	return cli, unreachable, nil
+	return cli, unreachable, dial, tunnel, nil
+}
+
+func (s *Session) tunnelStatus() *sshtunnel.Status {
+	if s.tunnel == nil {
+		return nil
+	}
+	st := s.tunnel.Status()
+	return &st
 }
 
 // probeAll testa TCP/TLS de cada endpoint em paralelo, com o timeout de conexão.
@@ -211,10 +268,11 @@ func (m *Manager) monitor(ctx context.Context, s *Session) {
 			if prev := s.Status(); prev.Info != nil {
 				ev.Info = prev.Info // mantém a última informação conhecida
 			}
+			ev.Tunnel = s.tunnelStatus()
 			m.publish(s, ev)
 			continue
 		}
-		m.publish(s, StatusEvent{ID: s.Conn.ID, State: StateConnected, Info: &info})
+		m.publish(s, StatusEvent{ID: s.Conn.ID, State: StateConnected, Info: &info, Tunnel: s.tunnelStatus()})
 	}
 }
 
@@ -244,6 +302,9 @@ func (m *Manager) Disconnect(id string) {
 	s.cancel()
 	<-s.done
 	_ = s.client.Close()
+	if s.tunnel != nil {
+		_ = s.tunnel.Close()
+	}
 	m.publish(nil, StatusEvent{ID: id, State: StateDisconnected})
 	m.log.Info("desconectado", "conn", id)
 }

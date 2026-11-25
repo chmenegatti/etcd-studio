@@ -3,7 +3,8 @@ import { Dialogs } from "@wailsio/runtime";
 import type { CancellablePromise } from "@wailsio/runtime";
 import { Box, CheckCircle2, FolderOpen, KeyRound, Loader2, Lock, PlugZap, ShieldAlert, XCircle } from "lucide-react";
 import * as ConnectionService from "@bindings/service/connectionservice";
-import type { Connection, Environment, Kind } from "@bindings/domain/models";
+import type { Connection, Environment, Kind, SSHAuth } from "@bindings/domain/models";
+import type { HostEntry } from "@bindings/sshtunnel/models";
 import type { ClusterInfo } from "@bindings/etcd/models";
 import type { Container } from "@bindings/discovery/models";
 import { Dialog } from "@/components/ui/dialog";
@@ -12,13 +13,13 @@ import { Field, Input, Textarea } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { envLabel, envs, type Env } from "@/lib/env";
-import { errorDetail, errorField, errorKey } from "@/lib/errors";
+import { errorCode, errorDetail, errorDetails, errorField, errorKey } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { useConnections } from "@/stores/connections";
 import { useDialogs } from "@/stores/dialogs";
 import { useT } from "@/stores/settings";
 
-type Section = "general" | "security" | "auth" | "advanced";
+type Section = "general" | "security" | "auth" | "ssh" | "advanced";
 type KeyMode = "file" | "vault";
 
 function blank(): Connection {
@@ -26,6 +27,7 @@ function blank(): Connection {
     id: "", name: "", kind: "local" as Kind, environment: "" as Environment, group: "", favorite: false, readOnly: false,
     endpoints: ["localhost:2379"],
     tls: { enabled: false, caPath: "", certPath: "", keyPath: "", keyStored: false, serverName: "" },
+    ssh: { enabled: false, host: "", port: 22, user: "", auth: "agent" as SSHAuth, keyPath: "", keyStored: false, hasPassword: false, hasPassphrase: false, jumpHosts: [] },
     username: "", hasPassword: false, dialTimeoutSec: 5, requestTimeoutSec: 10, keepAliveTimeSec: 30,
     keepAliveTimeoutSec: 10, separator: "/", order: 0, createdAt: 0, lastUsedAt: 0,
   };
@@ -51,6 +53,12 @@ function EditorForm({ initial, onClose }: { initial: Connection | null; onClose:
   const [clearPassword, setClearPassword] = useState(false);
   const [keyMode, setKeyMode] = useState<KeyMode>(initial?.tls.keyStored ? "vault" : "file");
   const [importKeyPath, setImportKeyPath] = useState("");
+  const [sshPassword, setSshPassword] = useState("");
+  const [sshPassphrase, setSshPassphrase] = useState("");
+  const [clearSshPassword, setClearSshPassword] = useState(false);
+  const [clearSshPassphrase, setClearSshPassphrase] = useState(false);
+  const [sshKeyMode, setSshKeyMode] = useState<KeyMode>(initial?.ssh.keyStored ? "vault" : "file");
+  const [importSshKeyPath, setImportSshKeyPath] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string; detail: string } | null>(null);
   const [test, setTest] = useState<{ state: "idle" | "running" | "ok" | "fail"; info?: ClusterInfo; message?: string; detail?: string }>({ state: "idle" });
@@ -60,6 +68,8 @@ function EditorForm({ initial, onClose }: { initial: Connection | null; onClose:
 
   const set = <K extends keyof Connection>(k: K, v: Connection[K]) => setC((p) => ({ ...p, [k]: v }));
   const setTLS = <K extends keyof Connection["tls"]>(k: K, v: Connection["tls"][K]) => setC((p) => ({ ...p, tls: { ...p.tls, [k]: v } }));
+  const setSSH = <K extends keyof Connection["ssh"]>(k: K, v: Connection["ssh"][K]) => setC((p) => ({ ...p, ssh: { ...p.ssh, [k]: v } }));
+  const askHostKey = useDialogs((s) => s.askHostKey);
 
   const setEnv = (env: Env) =>
     setC((p) => ({ ...p, environment: env as Environment, readOnly: env === "prod" && p.environment !== "prod" ? true : p.readOnly }));
@@ -68,13 +78,21 @@ function EditorForm({ initial, onClose }: { initial: Connection | null; onClose:
     password: password ? password : null,
     clearPassword,
     importKeyPath: c.tls.enabled && keyMode === "vault" ? importKeyPath : "",
+    sshPassword: sshPassword ? sshPassword : null,
+    clearSshPassword,
+    sshPassphrase: sshPassphrase ? sshPassphrase : null,
+    clearSshPassphrase,
+    importSshKeyPath: c.ssh.enabled && c.ssh.auth === "key" && sshKeyMode === "vault" ? importSshKeyPath : "",
   });
 
   const payload = (): Connection => {
     const tls = { ...c.tls };
     if (keyMode === "vault") tls.keyPath = "";
     if (keyMode === "file") tls.keyStored = false;
-    return { ...c, tls, endpoints: (c.endpoints ?? []).map((e) => e.trim()).filter(Boolean) };
+    const ssh = { ...c.ssh, jumpHosts: (c.ssh.jumpHosts ?? []).map((j) => j.trim()).filter(Boolean) };
+    if (sshKeyMode === "vault") ssh.keyPath = "";
+    if (sshKeyMode === "file") ssh.keyStored = false;
+    return { ...c, tls, ssh, endpoints: (c.endpoints ?? []).map((e) => e.trim()).filter(Boolean) };
   };
 
   const runTest = async () => {
@@ -85,6 +103,12 @@ function EditorForm({ initial, onClose }: { initial: Connection | null; onClose:
       const info = await call;
       setTest({ state: "ok", info });
     } catch (err) {
+      if (errorCode(err) === "ssh_host_unknown") {
+        const d = errorDetails(err);
+        setTest({ state: "idle" });
+        askHostKey({ host: d.host, keyType: d.keyType, fingerprint: d.fingerprint, key: d.key, onTrusted: () => void runTest() });
+        return;
+      }
       setTest({ state: "fail", message: t(errorKey(err)), detail: errorDetail(err) });
     } finally {
       testCall.current = null;
@@ -101,6 +125,7 @@ function EditorForm({ initial, onClose }: { initial: Connection | null; onClose:
       const field = errorField(err);
       setError({ field, message: t(errorKey(err)), detail: errorDetail(err) });
       if (field === "tls") setSection("security");
+      else if (field === "ssh") setSection("ssh");
       else if (field && ["timeout", "separator"].includes(field)) setSection("advanced");
       else if (field) setSection("general");
     } finally {
@@ -155,7 +180,7 @@ function EditorForm({ initial, onClose }: { initial: Connection | null; onClose:
           label={t("editor.sections")}
           value={section}
           onChange={setSection}
-          options={(["general", "security", "auth", "advanced"] as const).map((v) => ({ value: v, label: t(`editor.section.${v}`) }))}
+          options={(["general", "security", "auth", "ssh", "advanced"] as const).map((v) => ({ value: v, label: t(`editor.section.${v}`) }))}
         />
       </div>
 
@@ -266,6 +291,36 @@ function EditorForm({ initial, onClose }: { initial: Connection | null; onClose:
         </div>
       )}
 
+      {section === "ssh" && (
+        <SSHSection
+          c={c}
+          setSSH={setSSH}
+          secretsAvailable={secretsAvailable}
+          error={error?.field === "ssh" ? error.detail : undefined}
+          password={sshPassword}
+          setPassword={(v) => { setSshPassword(v); setClearSshPassword(false); }}
+          clearPassword={clearSshPassword}
+          onClearPassword={() => { setClearSshPassword(true); setSshPassword(""); }}
+          passphrase={sshPassphrase}
+          setPassphrase={(v) => { setSshPassphrase(v); setClearSshPassphrase(false); }}
+          clearPassphrase={clearSshPassphrase}
+          onClearPassphrase={() => { setClearSshPassphrase(true); setSshPassphrase(""); }}
+          keyMode={sshKeyMode}
+          setKeyMode={setSshKeyMode}
+          importKeyPath={importSshKeyPath}
+          setImportKeyPath={setImportSshKeyPath}
+          initialKeyStored={!!initial?.ssh.keyStored}
+          pickFile={pickFile}
+          applyHost={(h) =>
+            setC((p) => ({
+              ...p,
+              ssh: { ...p.ssh, enabled: true, host: h.hostName, port: h.port, user: h.user || p.ssh.user, jumpHosts: h.proxyJump ?? [],
+                ...(h.identityFile ? { auth: "key" as SSHAuth, keyPath: h.identityFile } : {}) },
+            }))
+          }
+        />
+      )}
+
       {section === "advanced" && (
         <div className="grid grid-cols-2 gap-4">
           <NumberField id="c-dt" label={t("editor.dialTimeout")} value={c.dialTimeoutSec} onChange={(v) => set("dialTimeoutSec", v)} error={fieldErr("timeout")} />
@@ -280,6 +335,128 @@ function EditorForm({ initial, onClose }: { initial: Connection | null; onClose:
 
       {test.state !== "idle" && <TestResult test={test} />}
     </Dialog>
+  );
+}
+
+interface SSHProps {
+  c: Connection;
+  setSSH: <K extends keyof Connection["ssh"]>(k: K, v: Connection["ssh"][K]) => void;
+  secretsAvailable: boolean;
+  error?: string;
+  password: string;
+  setPassword: (v: string) => void;
+  clearPassword: boolean;
+  onClearPassword: () => void;
+  passphrase: string;
+  setPassphrase: (v: string) => void;
+  clearPassphrase: boolean;
+  onClearPassphrase: () => void;
+  keyMode: KeyMode;
+  setKeyMode: (m: KeyMode) => void;
+  importKeyPath: string;
+  setImportKeyPath: (v: string) => void;
+  initialKeyStored: boolean;
+  pickFile: (title: string, apply: (p: string) => void) => void;
+  applyHost: (h: HostEntry) => void;
+}
+
+function SSHSection(p: SSHProps) {
+  const t = useT();
+  const ssh = p.c.ssh;
+  const [hosts, setHosts] = useState<HostEntry[] | null>(null);
+  const loadHosts = async () => {
+    try {
+      setHosts((await ConnectionService.SSHConfigHosts()) ?? []);
+    } catch {
+      setHosts([]);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <ToggleRow label={t("ssh.enable")} hint={t("ssh.enableHint")} checked={ssh.enabled} onChange={(v) => p.setSSH("enabled", v)} />
+      {p.error && <p className="text-xs text-danger">{p.error}</p>}
+      {ssh.enabled && (
+        <>
+          <div className="flex items-center gap-2 rounded-xl border border-line bg-surface/50 p-3">
+            <span className="flex-1 text-xs text-muted">{t("ssh.configHint")}</span>
+            {hosts === null ? (
+              <Button size="sm" onClick={loadHosts}>{t("ssh.fromConfig")}</Button>
+            ) : hosts.length === 0 ? (
+              <span className="text-xs text-faint">{t("ssh.configEmpty")}</span>
+            ) : (
+              <div className="flex max-w-md flex-wrap justify-end gap-1">
+                {hosts.map((h) => (
+                  <Button key={h.alias} size="sm" variant="ghost" onClick={() => p.applyHost(h)} title={`${h.user ? h.user + "@" : ""}${h.hostName}:${h.port}`}>
+                    {h.alias}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-[1fr_100px_1fr] gap-4">
+            <Field label={t("ssh.host")} htmlFor="s-host">
+              <Input id="s-host" value={ssh.host} onChange={(e) => p.setSSH("host", e.target.value)} placeholder="bastion.empresa.com" />
+            </Field>
+            <Field label={t("ssh.port")} htmlFor="s-port">
+              <Input id="s-port" type="number" min={1} max={65535} value={ssh.port} onChange={(e) => p.setSSH("port", Number(e.target.value) || 0)} />
+            </Field>
+            <Field label={t("ssh.user")} htmlFor="s-user">
+              <Input id="s-user" value={ssh.user} onChange={(e) => p.setSSH("user", e.target.value)} autoComplete="off" />
+            </Field>
+          </div>
+          <Field label={t("ssh.auth")}>
+            <Segmented<"agent" | "key" | "password">
+              label={t("ssh.auth")}
+              value={ssh.auth as "agent" | "key" | "password"}
+              onChange={(a) => p.setSSH("auth", a as SSHAuth)}
+              options={(["agent", "key", "password"] as const).map((a) => ({ value: a, label: t(`ssh.auth.${a}`) }))}
+            />
+          </Field>
+          {ssh.auth === "agent" && <p className="text-xs text-muted">{t("ssh.agentHint")}</p>}
+          {ssh.auth === "password" && (
+            <Field label={t("ssh.password")} htmlFor="s-pass" hint={ssh.hasPassword && !p.clearPassword ? t("editor.passwordKept") : undefined}>
+              <div className="flex gap-2">
+                <Input id="s-pass" type="password" value={p.password} onChange={(e) => p.setPassword(e.target.value)} placeholder={ssh.hasPassword && !p.clearPassword ? "••••••••" : ""} autoComplete="new-password" />
+                {ssh.hasPassword && (
+                  <Button size="sm" variant="ghost" onClick={p.onClearPassword} disabled={p.clearPassword}>
+                    {p.clearPassword ? t("editor.passwordWillClear") : t("editor.passwordClear")}
+                  </Button>
+                )}
+              </div>
+            </Field>
+          )}
+          {ssh.auth === "key" && (
+            <>
+              <Segmented<KeyMode> label={t("ssh.key")} value={p.keyMode} onChange={p.setKeyMode} options={[{ value: "file", label: t("editor.keyFile") }, { value: "vault", label: t("editor.keyVault") }]} />
+              {p.keyMode === "file" ? (
+                <PathField id="s-key" label={t("ssh.key")} hint={t("editor.keyFileHint")} value={ssh.keyPath} onChange={(v) => p.setSSH("keyPath", v)} onPick={() => p.pickFile(t("ssh.key"), (f) => p.setSSH("keyPath", f))} pickLabel={t("common.choose")} />
+              ) : !p.secretsAvailable ? (
+                <Banner tone="warning" icon={<ShieldAlert className="h-4 w-4" />} title={t("editor.vaultUnavailable")} />
+              ) : (
+                <>
+                  {p.initialKeyStored && !p.importKeyPath && <Banner tone="ok" icon={<KeyRound className="h-4 w-4" />} title={t("ssh.keyStored")} />}
+                  <PathField id="s-import" label={p.initialKeyStored ? t("editor.keyReplace") : t("editor.keyImport")} hint={t("editor.keyVaultHint")} value={p.importKeyPath} onChange={p.setImportKeyPath} onPick={() => p.pickFile(t("ssh.key"), p.setImportKeyPath)} pickLabel={t("common.choose")} />
+                </>
+              )}
+              <Field label={t("ssh.passphrase")} htmlFor="s-phrase" hint={ssh.hasPassphrase && !p.clearPassphrase ? t("editor.passwordKept") : t("ssh.passphraseHint")}>
+                <div className="flex gap-2">
+                  <Input id="s-phrase" type="password" value={p.passphrase} onChange={(e) => p.setPassphrase(e.target.value)} placeholder={ssh.hasPassphrase && !p.clearPassphrase ? "••••••••" : ""} autoComplete="new-password" />
+                  {ssh.hasPassphrase && (
+                    <Button size="sm" variant="ghost" onClick={p.onClearPassphrase} disabled={p.clearPassphrase}>
+                      {p.clearPassphrase ? t("editor.passwordWillClear") : t("ssh.passphraseClear")}
+                    </Button>
+                  )}
+                </div>
+              </Field>
+            </>
+          )}
+          <Field label={t("ssh.jumps")} htmlFor="s-jumps" hint={t("ssh.jumpsHint")}>
+            <Textarea id="s-jumps" rows={2} value={(ssh.jumpHosts ?? []).join("\n")} onChange={(e) => p.setSSH("jumpHosts", e.target.value.split("\n"))} placeholder="ops@jump.empresa.com:22" />
+          </Field>
+          <Banner tone="info" icon={<ShieldAlert className="h-4 w-4" />} title={t("ssh.endpointsNote")} />
+        </>
+      )}
+    </div>
   );
 }
 

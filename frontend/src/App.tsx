@@ -13,6 +13,7 @@ import { ConnectionEditor } from "@/features/connections/ConnectionEditor";
 import { PasswordPrompt } from "@/features/connections/PasswordPrompt";
 import { ConfirmDialog } from "@/features/connections/ConfirmDialog";
 import { PromptDialog } from "@/features/connections/PromptDialog";
+import { HostKeyDialog } from "@/features/connections/HostKeyDialog";
 
 export function App() {
   const loaded = useSettings((s) => s.settings !== null);
@@ -43,6 +44,7 @@ export function App() {
       <PasswordPrompt />
       <ConfirmDialog />
       <PromptDialog />
+      <HostKeyDialog />
     </>
   );
 }

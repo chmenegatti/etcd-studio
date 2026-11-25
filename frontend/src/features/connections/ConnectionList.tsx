@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, Database, FolderPlus, Lock, MoreHorizontal, Pencil, Plus, Search, Star, Trash2, Upload, Download } from "lucide-react";
+import { ChevronDown, Database, FolderPlus, Lock, MoreHorizontal, Network, Pencil, Plus, Search, Star, Trash2, Upload, Download } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import type { Connection } from "@bindings/domain/models";
 import { Button } from "@/components/ui/button";
@@ -159,6 +159,7 @@ function Item({ c }: { c: Connection }) {
         {active && <span className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full" style={{ background: c.environment ? envColor(c.environment) : "var(--accent)" }} />}
         <StatusDot state={state} label={t(`state.${state}`)} />
         <span className="min-w-0 flex-1 truncate">{c.name}</span>
+        {c.ssh?.enabled && <Network className="h-3 w-3 shrink-0 text-faint" aria-label={t("tunnel.label")} />}
         {c.readOnly && <Lock className="h-3 w-3 shrink-0 text-faint" aria-label={t("conn.readOnly")} />}
         <EnvBadge env={c.environment} />
       </li>

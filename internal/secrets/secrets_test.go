@@ -98,3 +98,39 @@ func TestStoredKeyIsEncrypted(t *testing.T) {
 		t.Fatal("arquivo cifrado não foi apagado")
 	}
 }
+
+func TestNamedSecretsAndKeysAreIndependent(t *testing.T) {
+	dir := t.TempDir()
+	v := New(NewMemoryKeyring(), dir)
+	for _, n := range []string{SecretPassword, SecretSSHPassword, SecretSSHPassphrase} {
+		if _, err := v.SetSecret("c1", n, "valor-"+n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := v.StoreKeyAs("c1", KeySSH, []byte("ssh")); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.StoreKey("c1", []byte("tls")); err != nil {
+		t.Fatal(err)
+	}
+	if p, _, _ := v.Secret("c1", SecretSSHPassphrase); p != "valor-ssh-passphrase" {
+		t.Fatalf("got %q", p)
+	}
+	if k, _ := v.LoadKeyAs("c1", KeySSH); string(k) != "ssh" {
+		t.Fatalf("ssh key %q", k)
+	}
+	if k, _ := v.LoadKey("c1"); string(k) != "tls" {
+		t.Fatalf("tls key %q", k)
+	}
+	if err := v.DeleteAll("c1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{SecretPassword, SecretSSHPassword, SecretSSHPassphrase} {
+		if _, ok, _ := v.Secret("c1", n); ok {
+			t.Errorf("%s sobrou", n)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("arquivos sobraram: %v", entries)
+	}
+}

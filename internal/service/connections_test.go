@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,8 +14,10 @@ import (
 	"etcdstudio/internal/domain"
 	"etcdstudio/internal/etcd"
 	"etcdstudio/internal/secrets"
+	"etcdstudio/internal/sshtunnel"
 	"etcdstudio/internal/store"
 	"etcdstudio/internal/testutil/etcdtest"
+	"etcdstudio/internal/testutil/sshtest"
 )
 
 type fixture struct {
@@ -199,5 +204,141 @@ func TestTestUsesStoredPasswordForSavedConnection(t *testing.T) {
 	draft := domain.Connection{Endpoints: []string{srv.Endpoint}, Username: "root"}
 	if _, err := f.svc.Test(ctx, draft, SecretsInput{Password: ptr("errada")}); domain.CodeOf(err) != domain.CodeConnAuth {
 		t.Fatalf("rascunho com senha errada: %v", err)
+	}
+}
+
+func TestSaveIgnoresSecretFlagsFromClient(t *testing.T) {
+	f := newFixture(t)
+	c := domain.Connection{Name: "A", Endpoints: []string{"localhost:2379"}, Username: "u", HasPassword: true,
+		TLS: domain.TLS{Enabled: true, CertPath: "/c.pem", KeyStored: true},
+		SSH: domain.SSH{Enabled: true, Host: "b", User: "ops", Auth: domain.SSHAuthKey, KeyStored: true, HasPassphrase: true}}
+	if _, err := f.svc.Save(context.Background(), c, SecretsInput{}); domain.CodeOf(err) != domain.CodeInvalidArgument {
+		t.Fatalf("flags forjadas não podem satisfazer a validação: %v", err)
+	}
+}
+
+func TestSSHSecretsLifecycle(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	c := domain.Connection{Name: "Via bastion", Endpoints: []string{"etcd-private:2379"},
+		SSH: domain.SSH{Enabled: true, Host: "bastion", User: "ops", Auth: domain.SSHAuthPassword}}
+	res, err := f.svc.Save(ctx, c, SecretsInput{SSHPassword: ptr("pw-ssh")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Connection.SSH.HasPassword {
+		t.Fatal("senha SSH não marcada")
+	}
+	raw, _ := os.ReadFile(filepath.Join(f.dir, "connections.json"))
+	if strings.Contains(string(raw), "pw-ssh") {
+		t.Fatal("senha SSH em texto puro")
+	}
+	// Troca para chave importada: senha SSH antiga some do cofre.
+	edit := res.Connection
+	edit.SSH.Auth = domain.SSHAuthKey
+	keyFile := filepath.Join(f.dir, "id_test")
+	if err := os.WriteFile(keyFile, []byte("CHAVE-SSH"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res2, err := f.svc.Save(ctx, edit, SecretsInput{ImportSSHKeyPath: keyFile, SSHPassphrase: ptr("frase")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res2.Connection.SSH.KeyStored || res2.Connection.SSH.HasPassword || !res2.Connection.SSH.HasPassphrase {
+		t.Fatalf("ssh %+v", res2.Connection.SSH)
+	}
+	if _, ok, _ := f.vault.Secret(edit.ID, secrets.SecretSSHPassword); ok {
+		t.Fatal("senha SSH antiga ficou no cofre")
+	}
+	if k, _ := f.vault.LoadKeyAs(edit.ID, secrets.KeySSH); string(k) != "CHAVE-SSH" {
+		t.Fatalf("chave %q", k)
+	}
+	// Editar sem mexer mantém chave e passphrase; duplicar copia; excluir apaga.
+	again := res2.Connection
+	again.Name = "Via bastion 2"
+	res3, err := f.svc.Save(ctx, again, SecretsInput{})
+	if err != nil || !res3.Connection.SSH.KeyStored || !res3.Connection.SSH.HasPassphrase {
+		t.Fatalf("edição perdeu segredos: %+v %v", res3.Connection.SSH, err)
+	}
+	dup, err := f.svc.Duplicate(ctx, edit.ID, "Cópia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _, _ := f.vault.Secret(dup.ID, secrets.SecretSSHPassphrase); p != "frase" {
+		t.Fatal("passphrase não copiada")
+	}
+	if err := f.svc.Delete(ctx, edit.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.vault.LoadKeyAs(edit.ID, secrets.KeySSH); err == nil {
+		t.Fatal("chave SSH sobrou após excluir")
+	}
+}
+
+func TestSSHPasswordRequiredKind(t *testing.T) {
+	f := newFixture(t)
+	res, err := f.svc.Save(context.Background(), domain.Connection{Name: "B", Endpoints: []string{"e:2379"},
+		SSH: domain.SSH{Enabled: true, Host: "bastion", User: "ops", Auth: domain.SSHAuthPassword}}, SecretsInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.Connect(context.Background(), res.Connection.ID, ConnectRequest{})
+	var de *domain.Error
+	if !errors.As(err, &de) || de.Code != domain.CodePasswordRequired || de.Details["kind"] != "ssh" {
+		t.Fatalf("esperava password_required kind=ssh: %v", err)
+	}
+}
+
+func TestConnectThroughBastionWithHostTrust(t *testing.T) {
+	srv := etcdtest.Start(t)
+	bastion, err := sshtest.Start(sshtest.Options{User: "ops", Password: "pw-ssh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bastion.Stop()
+	f := newFixture(t)
+	hk := sshtunnel.NewHostKeys(filepath.Join(f.dir, "known_hosts"))
+	f.mgr.SetHostKeys(hk)
+	ConfigureSSH(f.svc, hk, "")
+	ctx := context.Background()
+	h, p, _ := net.SplitHostPort(bastion.Addr)
+	port, _ := strconv.Atoi(p)
+	res, err := f.svc.Save(ctx, domain.Connection{Name: "Via SSH", Endpoints: []string{srv.Endpoint},
+		SSH: domain.SSH{Enabled: true, Host: h, Port: port, User: "ops", Auth: domain.SSHAuthPassword}}, SecretsInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.Connection.ID
+
+	// 1) Senha SSH errada com "lembrar": falha e nada é guardado.
+	_, err = f.svc.Connect(ctx, id, ConnectRequest{SSHPassword: ptr("errada"), Remember: true})
+	var de *domain.Error
+	if !errors.As(err, &de) || de.Code != domain.CodeSSHHostUnknown {
+		t.Fatalf("primeiro contato deveria pedir confirmação do host: %v", err)
+	}
+	if de.Details["fingerprint"] != sshtunnel.Fingerprint(bastion.HostKey) {
+		t.Fatalf("impressão digital errada: %+v", de.Details)
+	}
+	// 2) Usuário confere e confia.
+	if err := f.svc.TrustHostKey(ctx, de.Details["host"], de.Details["key"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Connect(ctx, id, ConnectRequest{SSHPassword: ptr("errada"), Remember: true}); domain.CodeOf(err) != domain.CodeSSHAuth {
+		t.Fatalf("senha SSH errada: %v", err)
+	}
+	if _, ok, _ := f.vault.Secret(id, secrets.SecretSSHPassword); ok {
+		t.Fatal("senha errada foi guardada")
+	}
+	// 3) Senha certa: conecta e guarda.
+	info, err := f.svc.Connect(ctx, id, ConnectRequest{SSHPassword: ptr("pw-ssh"), Remember: true})
+	if err != nil || info.Version == "" {
+		t.Fatalf("conectar pelo bastion: %v", err)
+	}
+	if got, _ := f.svc.store.Get(id); !got.SSH.HasPassword {
+		t.Fatal("senha SSH não marcada como guardada")
+	}
+	st := f.svc.Statuses(ctx)
+	if len(st) != 1 || st[0].Tunnel == nil || st[0].Tunnel.State != sshtunnel.StateUp {
+		t.Fatalf("status do túnel: %+v", st)
 	}
 }

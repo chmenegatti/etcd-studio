@@ -17,6 +17,14 @@ export const errorCodes = [
   "password_required",
   "secrets_unavailable",
   "not_connected",
+  "ssh_auth",
+  "ssh_host_unknown",
+  "ssh_host_changed",
+  "ssh_unreachable",
+  "ssh_forward",
+  "ssh_key",
+  "ssh_agent",
+  "ssh_passphrase_required",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 
@@ -51,6 +59,12 @@ export function errorDetail(err: unknown): string {
     if (err instanceof Error) return err.message;
   }
   return String(err);
+}
+
+/** Detalhes estruturados do erro do backend (details). */
+export function errorDetails(err: unknown): Record<string, string> {
+  const cause = (err as { cause?: { details?: Record<string, string> } } | undefined)?.cause;
+  return cause?.details ?? {};
 }
 
 /** Campo do formulário apontado pelo backend (details.field). */

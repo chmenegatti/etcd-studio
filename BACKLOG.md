@@ -6,7 +6,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 0. Decididos fora da lista original
 
-- [ ] **0.1** Túnel SSH embutido (chave, senha, ssh-agent, ProxyJump, known_hosts). `E2`
+- [x] **0.1** Túnel SSH embutido (chave, senha, ssh-agent, ProxyJump, known_hosts). `E2`
 - [x] **0.2** Interface bilíngue com troca entre português e inglês. `E0`
 
 ## 1. Gerenciamento de conexões

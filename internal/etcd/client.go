@@ -26,6 +26,10 @@ type DialFunc func(ctx context.Context, addr string) (net.Conn, error)
 type Credentials struct {
 	Password string
 	KeyPEM   []byte // chave privada importada (quando TLS.KeyStored)
+
+	SSHPassword   string
+	SSHPassphrase string
+	SSHKeyPEM     []byte // chave SSH (do arquivo ou do cofre)
 }
 
 // Endpoints devolve os endpoints normalizados (com esquema).

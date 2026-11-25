@@ -116,3 +116,47 @@ func FuzzNormalizeEndpoint(f *testing.F) {
 		}
 	})
 }
+
+func TestSSHValidateAndJumpHosts(t *testing.T) {
+	base := Connection{Name: "x", Endpoints: []string{"etcd-private:2379"},
+		SSH: SSH{Enabled: true, Host: "bastion.empresa.com", User: "ops", Auth: SSHAuthAgent, JumpHosts: []string{"jump1", "adm@jump2:2222"}}}.Normalize()
+	if err := base.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if base.SSH.Port != 22 {
+		t.Fatalf("porta padrão %d", base.SSH.Port)
+	}
+	hp, err := ParseJumpHost("adm@jump2:2222", "ops")
+	if err != nil || hp != (HostPort{User: "adm", Host: "jump2", Port: 2222}) {
+		t.Fatalf("%+v %v", hp, err)
+	}
+	if hp, _ := ParseJumpHost("jump1", "ops"); hp.User != "ops" || hp.Port != 22 {
+		t.Fatalf("%+v", hp)
+	}
+	bad := map[string]func(*SSH){
+		"host":  func(s *SSH) { s.Host = "x y" },
+		"user":  func(s *SSH) { s.User = "" },
+		"key":   func(s *SSH) { s.Auth, s.KeyPath = SSHAuthKey, "" },
+		"auth":  func(s *SSH) { s.Auth = "kerberos" },
+		"jump":  func(s *SSH) { s.JumpHosts = []string{"a@b@c:x"} },
+		"porta": func(s *SSH) { s.Port = 70000 },
+	}
+	for name, mut := range bad {
+		c := base
+		c.SSH.JumpHosts = append([]string{}, base.SSH.JumpHosts...)
+		mut(&c.SSH)
+		if err := c.Validate(); CodeOf(err) != CodeInvalidArgument {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Desligado: limpa tudo.
+	off := Connection{SSH: SSH{Host: "h", User: "u"}}.Normalize()
+	if off.SSH.Host != "" {
+		t.Fatal("SSH desligado deveria ser limpo")
+	}
+	// Troca de autenticação limpa segredos de outro método.
+	k := SSH{Enabled: true, Host: "h", User: "u", Auth: SSHAuthAgent, KeyPath: "/k", HasPassword: true}.normalize()
+	if k.KeyPath != "" || k.HasPassword {
+		t.Fatalf("%+v", k)
+	}
+}

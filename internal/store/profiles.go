@@ -23,6 +23,7 @@ func ExportProfiles(conns []domain.Connection) ([]byte, error) {
 	for _, c := range conns {
 		c.HasPassword = false
 		c.TLS.KeyStored = false // a chave importada não sai do cofre
+		c.SSH.KeyStored, c.SSH.HasPassword, c.SSH.HasPassphrase = false, false, false
 		c.LastUsedAt, c.CreatedAt, c.Order = 0, 0, 0
 		out.Connections = append(out.Connections, c)
 	}
@@ -45,6 +46,7 @@ func ParseProfiles(b []byte) ([]domain.Connection, error) {
 	for i, c := range p.Connections {
 		c = c.Normalize()
 		c.HasPassword, c.TLS.KeyStored = false, false
+		c.SSH.KeyStored, c.SSH.HasPassword, c.SSH.HasPassphrase = false, false, false
 		if err := c.Validate(); err != nil {
 			return nil, domain.Wrap(domain.CodeInvalidArgument, fmt.Sprintf("perfil %d (%q) inválido", i+1, c.Name), err)
 		}

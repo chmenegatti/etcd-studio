@@ -68,6 +68,17 @@ export function ConnectionOverview({ connId }: { connId: string }) {
             <Stat label={t("overview.leader")} value={info.leaderName || info.leaderId} sub={t("overview.raftTerm", { term: info.raftTerm })} />
           </div>
 
+          {status?.tunnel && (
+            <Card className="p-5">
+              <h2 className="mb-3 text-[11px] font-semibold tracking-wider text-faint uppercase">{t("overview.tunnel")}</h2>
+              <dl className="grid grid-cols-[160px_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-xs select-text">
+                <Row k={t("overview.bastion")} v={`${conn.ssh.user}@${status.tunnel.bastion}`} />
+                {(conn.ssh.jumpHosts ?? []).length > 0 && <Row k={t("ssh.jumps")} v={(conn.ssh.jumpHosts ?? []).join(" → ")} />}
+                <Row k={t("tunnel.label")} v={`${t(`tunnel.${status.tunnel.state}` as "tunnel.up")}${status.tunnel.reconnects ? " · " + t("tunnel.reconnects", { count: status.tunnel.reconnects }) : ""}`} />
+              </dl>
+            </Card>
+          )}
+
           <Card className="p-5">
             <h2 className="mb-3 text-[11px] font-semibold tracking-wider text-faint uppercase">{t("overview.cluster")}</h2>
             <dl className="grid grid-cols-[160px_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-xs select-text">

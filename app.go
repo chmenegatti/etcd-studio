@@ -16,6 +16,7 @@ import (
 	"etcdstudio/internal/secrets"
 	"etcdstudio/internal/service"
 	"etcdstudio/internal/settings"
+	"etcdstudio/internal/sshtunnel"
 	"etcdstudio/internal/store"
 )
 
@@ -63,8 +64,11 @@ func run() error {
 			app.Event.Emit(service.EventConnectionStatus, ev)
 		}
 	}, healthInterval)
+	hostKeys := sshtunnel.NewHostKeys(paths.KnownHostsFile(), sshtunnel.DefaultUserKnownHosts()...)
+	sessions.SetHostKeys(hostKeys)
 	connSvc := service.NewConnectionService(store.NewConnections(paths.ConnectionsFile()), vault, sessions,
 		discovery.Sockets(os.Getenv), log)
+	service.ConfigureSSH(connSvc, hostKeys, sshtunnel.DefaultConfigPath())
 	appSvc := service.NewAppService(service.AppInfo{
 		Name:      "ETCD Studio",
 		Version:   version,

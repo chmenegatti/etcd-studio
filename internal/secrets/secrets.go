@@ -105,33 +105,43 @@ func probe(kr Keyring) bool {
 // Available diz se o chaveiro do sistema está acessível.
 func (v *Vault) Available() bool { return v.available }
 
-func passwordUser(connID string) string { return "conn/" + connID + "/password" }
+// Nomes de segredos curtos (senhas) e de chaves privadas importadas.
+const (
+	SecretPassword      = "password"       // usuário do etcd
+	SecretSSHPassword   = "ssh-password"   // usuário SSH
+	SecretSSHPassphrase = "ssh-passphrase" // passphrase da chave SSH
+	KeyTLS              = "key"            // chave do certificado de cliente (mTLS)
+	KeySSH              = "ssh-key"        // chave privada SSH
+)
 
-// SetPassword guarda a senha. Devolve false se ela ficou só na sessão.
-func (v *Vault) SetPassword(connID, password string) (persisted bool, err error) {
+var allSecrets = []string{SecretPassword, SecretSSHPassword, SecretSSHPassphrase}
+var allKeys = []string{KeyTLS, KeySSH}
+
+func secretUser(connID, name string) string { return "conn/" + connID + "/" + name }
+
+// SetSecret guarda um segredo curto. Devolve false se ficou só na sessão.
+func (v *Vault) SetSecret(connID, name, value string) (persisted bool, err error) {
 	if v.available {
-		if err := v.kr.Set(Service, passwordUser(connID), password); err != nil {
-			return false, domain.Wrap(domain.CodeSecretsUnavailable, "gravar senha no chaveiro", err)
+		if err := v.kr.Set(Service, secretUser(connID, name), value); err != nil {
+			return false, domain.Wrap(domain.CodeSecretsUnavailable, "gravar segredo no chaveiro", err)
 		}
 		return true, nil
 	}
-	v.mu.Lock()
-	v.session[connID] = password
-	v.mu.Unlock()
+	v.SetSessionSecret(connID, name, value)
 	return false, nil
 }
 
-// SetSessionPassword guarda só na memória (senha digitada para esta sessão).
-func (v *Vault) SetSessionPassword(connID, password string) {
+// SetSessionSecret guarda só na memória (digitado para esta sessão).
+func (v *Vault) SetSessionSecret(connID, name, value string) {
 	v.mu.Lock()
-	v.session[connID] = password
+	v.session[secretUser(connID, name)] = value
 	v.mu.Unlock()
 }
 
-// Password devolve a senha; ok=false se não houver.
-func (v *Vault) Password(connID string) (string, bool, error) {
+// Secret devolve o segredo; ok=false se não houver.
+func (v *Vault) Secret(connID, name string) (string, bool, error) {
 	v.mu.Lock()
-	p, ok := v.session[connID]
+	p, ok := v.session[secretUser(connID, name)]
 	v.mu.Unlock()
 	if ok {
 		return p, true, nil
@@ -139,34 +149,57 @@ func (v *Vault) Password(connID string) (string, bool, error) {
 	if !v.available {
 		return "", false, nil
 	}
-	p, err := v.kr.Get(Service, passwordUser(connID))
+	p, err := v.kr.Get(Service, secretUser(connID, name))
 	if errors.Is(err, ErrNotFound) {
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, domain.Wrap(domain.CodeSecretsUnavailable, "ler senha do chaveiro", err)
+		return "", false, domain.Wrap(domain.CodeSecretsUnavailable, "ler segredo do chaveiro", err)
 	}
 	return p, true, nil
 }
 
-// DeletePassword remove a senha (sessão e chaveiro).
-func (v *Vault) DeletePassword(connID string) error {
+// DeleteSecret remove o segredo (sessão e chaveiro).
+func (v *Vault) DeleteSecret(connID, name string) error {
 	v.mu.Lock()
-	delete(v.session, connID)
+	delete(v.session, secretUser(connID, name))
 	v.mu.Unlock()
 	if !v.available {
 		return nil
 	}
-	if err := v.kr.Delete(Service, passwordUser(connID)); err != nil && !errors.Is(err, ErrNotFound) {
-		return domain.Wrap(domain.CodeSecretsUnavailable, "apagar senha do chaveiro", err)
+	if err := v.kr.Delete(Service, secretUser(connID, name)); err != nil && !errors.Is(err, ErrNotFound) {
+		return domain.Wrap(domain.CodeSecretsUnavailable, "apagar segredo do chaveiro", err)
 	}
 	return nil
 }
 
-func (v *Vault) keyFile(connID string) string { return filepath.Join(v.keysDir, connID+".key.enc") }
+// Atalhos para a senha do etcd.
+func (v *Vault) SetPassword(connID, password string) (bool, error) {
+	return v.SetSecret(connID, SecretPassword, password)
+}
+func (v *Vault) SetSessionPassword(connID, password string) {
+	v.SetSessionSecret(connID, SecretPassword, password)
+}
+func (v *Vault) Password(connID string) (string, bool, error) {
+	return v.Secret(connID, SecretPassword)
+}
+func (v *Vault) DeletePassword(connID string) error { return v.DeleteSecret(connID, SecretPassword) }
 
-// StoreKey cifra e guarda uma chave privada importada.
-func (v *Vault) StoreKey(connID string, pem []byte) error {
+func (v *Vault) keyFile(connID, name string) string {
+	return filepath.Join(v.keysDir, connID+"."+name+".enc")
+}
+
+// StoreKey cifra e guarda a chave do certificado de cliente.
+func (v *Vault) StoreKey(connID string, pem []byte) error { return v.StoreKeyAs(connID, KeyTLS, pem) }
+
+// LoadKey decifra a chave do certificado de cliente.
+func (v *Vault) LoadKey(connID string) ([]byte, error) { return v.LoadKeyAs(connID, KeyTLS) }
+
+// DeleteKey apaga a chave do certificado de cliente.
+func (v *Vault) DeleteKey(connID string) error { return v.DeleteKeyAs(connID, KeyTLS) }
+
+// StoreKeyAs cifra e guarda uma chave privada importada.
+func (v *Vault) StoreKeyAs(connID, name string, pem []byte) error {
 	if !v.available {
 		return domain.NewError(domain.CodeSecretsUnavailable, "sem chaveiro do sistema, a chave privada não pode ser importada; use o caminho do arquivo")
 	}
@@ -174,29 +207,36 @@ func (v *Vault) StoreKey(connID string, pem []byte) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(v.keyFile(connID), ct, 0o600)
+	return fsutil.WriteFileAtomic(v.keyFile(connID, name), ct, 0o600)
 }
 
-// LoadKey decifra a chave privada importada.
-func (v *Vault) LoadKey(connID string) ([]byte, error) {
-	ct, err := os.ReadFile(v.keyFile(connID))
+// LoadKeyAs decifra uma chave privada importada.
+func (v *Vault) LoadKeyAs(connID, name string) ([]byte, error) {
+	ct, err := os.ReadFile(v.keyFile(connID, name))
 	if err != nil {
 		return nil, domain.Wrap(domain.CodeNotFound, "chave privada importada não encontrada", err)
 	}
 	return v.decrypt(ct)
 }
 
-// DeleteKey apaga a chave privada importada (se houver).
-func (v *Vault) DeleteKey(connID string) error {
-	if err := os.Remove(v.keyFile(connID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+// DeleteKeyAs apaga uma chave privada importada (se houver).
+func (v *Vault) DeleteKeyAs(connID, name string) error {
+	if err := os.Remove(v.keyFile(connID, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
 }
 
-// DeleteAll apaga todos os segredos de uma conexão.
+// DeleteAll apaga todos os segredos e chaves de uma conexão.
 func (v *Vault) DeleteAll(connID string) error {
-	return errors.Join(v.DeletePassword(connID), v.DeleteKey(connID))
+	var errs []error
+	for _, n := range allSecrets {
+		errs = append(errs, v.DeleteSecret(connID, n))
+	}
+	for _, n := range allKeys {
+		errs = append(errs, v.DeleteKeyAs(connID, n))
+	}
+	return errors.Join(errs...)
 }
 
 const dataKeyUser = "data-key"

@@ -31,6 +31,16 @@ const (
 	CodePasswordRequired   Code = "password_required"
 	CodeSecretsUnavailable Code = "secrets_unavailable"
 	CodeNotConnected       Code = "not_connected"
+
+	// Túnel SSH: fase SSH do diagnóstico (antes de falar com o etcd).
+	CodeSSHAuth               Code = "ssh_auth"
+	CodeSSHHostUnknown        Code = "ssh_host_unknown"
+	CodeSSHHostChanged        Code = "ssh_host_changed"
+	CodeSSHUnreachable        Code = "ssh_unreachable"
+	CodeSSHForward            Code = "ssh_forward"
+	CodeSSHKey                Code = "ssh_key"
+	CodeSSHAgent              Code = "ssh_agent"
+	CodeSSHPassphraseRequired Code = "ssh_passphrase_required"
 )
 
 // Error é o erro devolvido pelos serviços ao frontend.

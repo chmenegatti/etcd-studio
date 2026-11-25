@@ -1,4 +1,5 @@
-import { Lock } from "lucide-react";
+import { Lock, Network } from "lucide-react";
+import type { Status } from "@bindings/sshtunnel/models";
 import { useEffect, useState } from "react";
 import * as AppService from "@bindings/service/appservice";
 import { StatusDot } from "@/components/ui/status-dot";
@@ -39,6 +40,7 @@ export function StatusBar() {
               {t("conn.readOnly")}
             </span>
           )}
+          {status?.tunnel && <TunnelChip tunnel={status.tunnel} />}
           {info && (
             <>
               <span className="font-mono">{info.endpoint}</span>
@@ -58,5 +60,18 @@ export function StatusBar() {
       <div className="flex-1" />
       {version && <span className="pr-3 font-mono">v{version}</span>}
     </footer>
+  );
+}
+
+function TunnelChip({ tunnel }: { tunnel: Status }) {
+  const t = useT();
+  const color = tunnel.state === "up" ? "text-success" : tunnel.state === "connecting" ? "text-accent-2-light" : "text-warning";
+  const title = [tunnel.bastion, tunnel.reconnects ? t("tunnel.reconnects", { count: tunnel.reconnects }) : "", tunnel.error ?? ""].filter(Boolean).join(" · ");
+  return (
+    <span className={`flex items-center gap-1 ${color}`} title={title}>
+      <Network className="h-3 w-3" />
+      {t("tunnel.label")} {t(`tunnel.${tunnel.state}` as "tunnel.up")}
+      <span className="font-mono text-faint">{tunnel.bastion}</span>
+    </span>
   );
 }

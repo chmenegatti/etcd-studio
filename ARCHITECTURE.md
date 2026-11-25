@@ -41,11 +41,14 @@ Visão dos componentes, responsabilidades e comunicação frontend ↔ backend. 
 | `internal/store` | `connections.json` (perfis **sem segredos**, grupos, ordem) e exportação/importação de perfis (`etcd-studio/profiles`, sem senha nem chave). |
 | `internal/secrets` | Cofre: senhas no chaveiro do SO (`go-keyring`); chave privada importada cifrada com AES-256-GCM em `data/keys/<id>.key.enc`, chave de dados de 32 bytes no chaveiro. Sem chaveiro: senhas só na memória da sessão, nada sensível em disco. |
 | `internal/etcd` | Infraestrutura do etcd: `ClientConfig` (TLS ≥1.2 com validação sempre ligada, mTLS, auth, keepalive, discador trocável para o túnel SSH), sondagem paralela de transporte por endpoint (diagnóstico preciso: DNS, recusa, TLS, timeout), `Inspect` (status, membros, líder, auth), `ReadOnly` (recusa escritas no backend), `Manager` (várias sessões simultâneas, monitor de saúde a cada 5 s, eventos de estado). |
+| `internal/sshtunnel` | Túnel SSH: cliente SSH por sessão (bastion + saltos ProxyJump), canal `direct-tcpip` por conexão gRPC (sem porta local), autenticação por senha/keyboard-interactive, chave (OpenSSH/PKCS, com passphrase) ou ssh-agent (socket Unix ou pipe do OpenSSH no Windows). `HostKeys`: lê `~/.ssh/known_hosts` (nunca escreve) e grava as confirmações em `known_hosts` próprio; host desconhecido → `ssh_host_unknown` com impressão digital; chave trocada → `ssh_host_changed` (bloqueia). Keepalive, detecção de queda e reconexão com backoff (1–30 s). Leitor do subconjunto útil do `~/.ssh/config`. |
 | `internal/discovery` | Lista contêineres etcd pela API do Docker/Podman no socket Unix (só leitura) e sugere endpoints pelas portas publicadas. |
 | `internal/service` | Serviços expostos ao frontend. Dependem de interfaces declaradas onde são usadas (`SettingsStore`, `FileManager`). |
 | `internal/testutil/etcdtest` | etcd real embutido no processo de teste (`embed.StartEtcd`). Só testes importam. |
 | `cmd/seed` | Gera chaves de **demonstração** em `/demo/` no etcd de desenvolvimento; recusa clusters com outras chaves. |
 | `cmd/devetcd` | etcd embutido para desenvolvimento sem Docker (`-port`, `-auth`). |
+| `cmd/devssh` | Bastion SSH local para desenvolvimento (só encaminha TCP; senha e/ou chave pública). |
+| `internal/testutil/sshtest` | Servidor SSH mínimo (senha, chave, `direct-tcpip`, queda simulada) usado por testes e pelo `devssh`. |
 
 Regra de dependência: `service` → interfaces ← implementações (`settings`, futuramente `etcd`, `secrets`, `store`). `domain` é folha.
 
@@ -67,6 +70,9 @@ Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS 
 - Sem senha disponível e com usuário configurado: erro `password_required` → o frontend pede a senha (opção de guardar no chaveiro).
 - Somente leitura é aplicado no `KV` da sessão: `Put`, `Delete` e `Txn` com escrita devolvem `read_only` antes de chegar ao etcd. O `*clientv3.Client` da sessão **não é exportado**: capacidades novas entram como métodos de `Session` (hoje `Watch`), para que nenhum serviço contorne o guarda.
 - O cliente da sessão não herda o `ctx` da chamada: o Wails cancela esse contexto quando o método retorna, e o clientv3 usa `Config.Context` para token, autosync e o pacote `concurrency`. O `ctx` da chamada vale só para sondagem e `Inspect` (cancelamento do usuário).
+- **Túnel SSH (E2)**: com `ssh.enabled`, o `Manager` cria um `sshtunnel.Tunnel` e usa `Tunnel.Dial` como discador do gRPC e da sondagem — o resto do fluxo é o mesmo. Erros da fase SSH (`ssh_*`) chegam intactos ao frontend; os da fase etcd continuam `conn_*`. O `StatusEvent` traz `tunnel` (estado, bastion, nº de reconexões).
+- Fluxos interativos no frontend: `password_required` (com `details.kind` = `etcd` ou `ssh`), `ssh_passphrase_required` e `ssh_host_unknown` abrem o diálogo certo e refazem a conexão levando os segredos já digitados. Segredo só é guardado depois de conectar.
+- Superfície de bindings: todo método exportado de serviço vira função do frontend; `internal/service/bindings_test.go` fixa a lista (configuração interna é função de pacote, ex. `ConfigureSSH`).
 - Monitor: `Inspect` a cada 5 s; sondagem TCP+TLS só para endpoints que falharam na última leitura (sem handshake TLS periódico nos saudáveis).
 - Editar uma conexão fecha a sessão aberta (a configuração antiga deixa de valer).
 
@@ -77,7 +83,9 @@ Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS 
 | `<UserConfigDir>/etcd-studio/settings.json` | idioma, tema, animações, layout |
 | `<UserConfigDir>/etcd-studio/connections.json` | perfis de conexão e grupos — nunca senhas nem chaves |
 | `<UserConfigDir>/etcd-studio/data/keys/<id>.key.enc` | chaves privadas importadas, cifradas (AES-256-GCM) |
-| chaveiro do sistema, serviço `etcd-studio` | `conn/<id>/password` e `data-key` |
+| `<UserConfigDir>/etcd-studio/known_hosts` | chaves de host SSH confirmadas no app (o `~/.ssh/known_hosts` só é lido) |
+| `<UserConfigDir>/etcd-studio/data/keys/<id>.ssh-key.enc` | chave SSH importada, cifrada |
+| chaveiro do sistema, serviço `etcd-studio` | `conn/<id>/password`, `conn/<id>/ssh-password`, `conn/<id>/ssh-passphrase` e `data-key` |
 | `<UserConfigDir>/etcd-studio/data/` | bancos locais (histórico, audit trail — próximas etapas) |
 | `<UserCacheDir>/etcd-studio/logs/etcd-studio.log` | log JSON redigido (rotaciona acima de 5 MB) |
 
@@ -98,6 +106,6 @@ Erros de renderização ficam isolados por aba (`ErrorBoundary`) e, como erros g
 ## Desenvolvimento e verificação
 
 - `make check` = CI local (vet, golangci-lint, testes com `-race`, typecheck, vitest). `.github/workflows/ci.yml` faz o mesmo em Linux/Windows/macOS quando houver repositório próprio.
-- `dev/docker-compose.yml`: etcd de nó único (12379), cluster de 3 (12381–12383), mTLS (12389) e bastion SSH (12222) com etcd privado. Sem Docker: `go run ./cmd/devetcd`.
+- `dev/docker-compose.yml`: etcd de nó único (12379), cluster de 3 (12381–12383), mTLS (12389) e bastion SSH (12222) com etcd privado. Sem Docker: `go run ./cmd/devetcd` e `go run ./cmd/devssh`.
 - `ETCD_STUDIO_KEYRING=memory` usa um chaveiro em memória (verificação sem tocar no chaveiro real).
 - Capturas e checagens de interface: `ETCD_STUDIO_HOME=<tmp> ETCD_STUDIO_SCRIPT=<js> ETCD_STUDIO_QUIT_AFTER=10 GDK_BACKEND=x11 ./bin/etcd-studio` e `import -window` (o Wayland não aceita cliques do `xdotool`).

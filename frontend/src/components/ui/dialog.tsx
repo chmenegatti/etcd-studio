@@ -22,7 +22,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <D.Overlay className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px]" />
         <D.Content
           className={cn(
-            "animate-toast fixed top-1/2 left-1/2 z-50 flex max-h-[88vh] w-[min(640px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-line-strong bg-bg-elevated shadow-panel",
+            "animate-toast fixed top-1/2 left-1/2 z-50 flex outline-none max-h-[88vh] w-[min(640px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-line-strong bg-bg-elevated shadow-panel",
             className,
           )}
         >

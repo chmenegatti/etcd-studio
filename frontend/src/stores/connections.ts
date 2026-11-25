@@ -4,10 +4,10 @@ import * as ConnectionService from "@bindings/service/connectionservice";
 import type { Connection } from "@bindings/domain/models";
 import type { ClusterInfo, StatusEvent } from "@bindings/etcd/models";
 import type { SecretsInput } from "@bindings/service/models";
-import { errorCode, errorDetail, errorKey } from "@/lib/errors";
+import { errorCode, errorDetail, errorDetails, errorKey } from "@/lib/errors";
 import { t } from "./settings";
 import { useActivity } from "./activity";
-import { useDialogs } from "./dialogs";
+import { useDialogs, type ConnectSecrets } from "./dialogs";
 import { useTabs } from "./tabs";
 
 interface ConnectionsState {
@@ -24,7 +24,7 @@ interface ConnectionsState {
   duplicate: (id: string) => Promise<void>;
   toggleFavorite: (id: string) => Promise<void>;
   moveToGroup: (id: string, group: string) => Promise<void>;
-  connect: (id: string, password?: string, remember?: boolean) => Promise<ClusterInfo | null>;
+  connect: (id: string, secrets?: ConnectSecrets, remember?: boolean) => Promise<ClusterInfo | null>;
   disconnect: (id: string) => Promise<void>;
   setActive: (id: string | null) => void;
   importProfiles: (path: string) => Promise<void>;
@@ -95,18 +95,40 @@ export const useConnections = create<ConnectionsState>((set, get) => ({
     await get().load();
   },
 
-  connect: async (id, password, remember) => {
+  connect: async (id, secrets = {}, remember = false) => {
     const c = get().connections.find((x) => x.id === id);
     set({ activeId: id });
     try {
-      const info = await ConnectionService.Connect(id, { password: password ?? null, remember: !!remember });
+      const info = await ConnectionService.Connect(id, {
+        password: secrets.password ?? null,
+        sshPassword: secrets.sshPassword ?? null,
+        sshPassphrase: secrets.sshPassphrase ?? null,
+        remember,
+      });
       notify("success", t("conn.connected", { name: c?.name ?? id }), `${info.endpoint} · etcd ${info.version}`);
       useTabs.getState().open("connection", id);
       void get().load(); // último uso
       return info;
     } catch (err) {
-      if (errorCode(err) === "password_required") {
-        useDialogs.getState().askPassword(id);
+      // Fluxos interativos: pedem o que falta e tentam de novo com o que já foi digitado.
+      const code = errorCode(err);
+      const details = errorDetails(err);
+      if (code === "password_required") {
+        useDialogs.getState().askPassword(id, details.kind === "ssh" ? "ssh" : "etcd", secrets, remember);
+        return null;
+      }
+      if (code === "ssh_passphrase_required") {
+        useDialogs.getState().askPassword(id, "passphrase", secrets, remember);
+        return null;
+      }
+      if (code === "ssh_host_unknown") {
+        useDialogs.getState().askHostKey({
+          host: details.host,
+          keyType: details.keyType,
+          fingerprint: details.fingerprint,
+          key: details.key,
+          onTrusted: () => void get().connect(id, secrets, remember).catch(() => {}),
+        });
         return null;
       }
       notify("error", t("conn.connectFailed", { name: c?.name ?? id }) + " — " + t(errorKey(err)), errorDetail(err));

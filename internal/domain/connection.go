@@ -38,6 +38,34 @@ type TLS struct {
 	ServerName string `json:"serverName"` // sobrescreve o nome validado no certificado
 }
 
+// SSHAuth é a forma de autenticar no servidor SSH.
+type SSHAuth string
+
+const (
+	SSHAuthPassword SSHAuth = "password"
+	SSHAuthKey      SSHAuth = "key"
+	SSHAuthAgent    SSHAuth = "agent"
+)
+
+// SSH configura o túnel até o etcd através de um bastion. O tráfego gRPC
+// passa pela conexão SSH (sem abrir porta local).
+type SSH struct {
+	Enabled bool    `json:"enabled"`
+	Host    string  `json:"host"`
+	Port    int     `json:"port"`
+	User    string  `json:"user"`
+	Auth    SSHAuth `json:"auth"`
+	// KeyPath: chave privada no disco do usuário. KeyStored: importada no cofre.
+	KeyPath   string `json:"keyPath"`
+	KeyStored bool   `json:"keyStored"`
+	// HasPassword / HasPassphrase: há segredo guardado no cofre.
+	HasPassword   bool `json:"hasPassword"`
+	HasPassphrase bool `json:"hasPassphrase"`
+	// JumpHosts: saltos anteriores (ProxyJump), no formato [usuário@]host[:porta],
+	// na ordem em que são atravessados. Autenticam com o mesmo método.
+	JumpHosts []string `json:"jumpHosts"`
+}
+
 // Connection é um perfil de conexão. Segredos (senha, chave importada) não
 // ficam aqui: vivem no cofre (internal/secrets).
 type Connection struct {
@@ -50,6 +78,7 @@ type Connection struct {
 	ReadOnly    bool        `json:"readOnly"`
 	Endpoints   []string    `json:"endpoints"`
 	TLS         TLS         `json:"tls"`
+	SSH         SSH         `json:"ssh"`
 	Username    string      `json:"username"`
 	// HasPassword indica que há senha no cofre (ou só na sessão, se o
 	// chaveiro do sistema não estiver disponível).
@@ -106,7 +135,101 @@ func (c Connection) Normalize() Connection {
 	if !c.TLS.Enabled {
 		c.TLS = TLS{}
 	}
+	c.SSH = c.SSH.normalize()
 	return c
+}
+
+func (s SSH) normalize() SSH {
+	if !s.Enabled {
+		return SSH{}
+	}
+	s.Host, s.User = strings.TrimSpace(s.Host), strings.TrimSpace(s.User)
+	if s.Port == 0 {
+		s.Port = 22
+	}
+	if s.Auth == "" {
+		s.Auth = SSHAuthAgent
+	}
+	jumps := make([]string, 0, len(s.JumpHosts))
+	for _, j := range s.JumpHosts {
+		if j = strings.TrimSpace(j); j != "" {
+			jumps = append(jumps, j)
+		}
+	}
+	s.JumpHosts = jumps
+	if s.Auth != SSHAuthKey {
+		s.KeyPath, s.KeyStored, s.HasPassphrase = "", false, false
+	}
+	if s.Auth != SSHAuthPassword {
+		s.HasPassword = false
+	}
+	return s
+}
+
+// Validate confere a configuração do túnel.
+func (s SSH) Validate() error {
+	if !s.Enabled {
+		return nil
+	}
+	invalid := func(msg string) error {
+		return NewError(CodeInvalidArgument, msg).WithDetail("field", "ssh")
+	}
+	if !validHost(s.Host) {
+		return invalid("host SSH inválido")
+	}
+	if s.Port < 1 || s.Port > 65535 {
+		return invalid("porta SSH inválida")
+	}
+	if s.User == "" || strings.ContainsAny(s.User, " @:/") {
+		return invalid("usuário SSH inválido")
+	}
+	switch s.Auth {
+	case SSHAuthPassword, SSHAuthAgent:
+	case SSHAuthKey:
+		if s.KeyPath == "" && !s.KeyStored {
+			return invalid("informe a chave privada SSH")
+		}
+	default:
+		return invalid("autenticação SSH inválida")
+	}
+	for _, j := range s.JumpHosts {
+		if _, err := ParseJumpHost(j, s.User); err != nil {
+			return invalid(err.Error())
+		}
+	}
+	return nil
+}
+
+// HostPort é um destino SSH resolvido.
+type HostPort struct {
+	User string `json:"user"`
+	Host string `json:"host"`
+	Port int    `json:"port"`
+}
+
+// Addr devolve "host:porta".
+func (h HostPort) Addr() string { return net.JoinHostPort(h.Host, fmt.Sprint(h.Port)) }
+
+// ParseJumpHost lê "[usuário@]host[:porta]"; sem usuário, usa defaultUser.
+func ParseJumpHost(raw, defaultUser string) (HostPort, error) {
+	hp := HostPort{User: defaultUser, Port: 22}
+	rest := strings.TrimSpace(raw)
+	if i := strings.LastIndex(rest, "@"); i >= 0 {
+		hp.User, rest = rest[:i], rest[i+1:]
+	}
+	if host, port, err := net.SplitHostPort(rest); err == nil {
+		p, err := parsePort(port)
+		if err != nil || p == 0 {
+			return hp, fmt.Errorf("porta inválida no salto %q", raw)
+		}
+		hp.Host, hp.Port = host, p
+	} else {
+		hp.Host = strings.Trim(rest, "[]")
+	}
+	if !validHost(hp.Host) || hp.User == "" || strings.ContainsAny(hp.User, " @:/") {
+		return hp, fmt.Errorf("salto SSH inválido: %q", raw)
+	}
+	return hp, nil
 }
 
 // Validate confere os campos obrigatórios e o formato dos endpoints.
@@ -147,7 +270,7 @@ func (c Connection) Validate() error {
 	if len(c.Separator) != 1 {
 		return invalid("separator", "separador deve ter 1 caractere")
 	}
-	return nil
+	return c.SSH.Validate()
 }
 
 // NormalizeEndpoint aceita "host:porta", "host" (porta 2379) ou URL com
