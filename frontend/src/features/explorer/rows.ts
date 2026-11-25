@@ -43,7 +43,8 @@ export function buildRows(
   const rows: Row[] = [];
   const walk = (prefix: string, depth: number) => {
     const d = dirs[prefix];
-    if (!d || (!d.loaded && d.loading)) {
+    // Sem dados ainda (ou desatualizada sem filhos guardados): "carregando".
+    if (!d || (!d.loaded && (d.loading || d.children.length === 0) && !d.error)) {
       rows.push({ kind: "loading", key: `loading:${prefix}`, depth, parent: prefix });
       return;
     }

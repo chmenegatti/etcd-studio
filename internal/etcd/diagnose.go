@@ -57,7 +57,9 @@ func probeTransport(ctx context.Context, endpoint string, tlsCfg *tls.Config, di
 	return nil
 }
 
-// classify traduz erros de rede, TLS, gRPC e etcd para códigos de domínio.
+// Classify traduz erros de rede, TLS, gRPC e etcd para códigos de domínio.
+func Classify(err error) error { return classify(err) }
+
 func classify(err error) error {
 	if err == nil {
 		return nil
@@ -75,6 +77,8 @@ func classify(err error) error {
 	switch {
 	case errors.Is(err, context.Canceled):
 		return domain.Wrap(domain.CodeCanceled, "cancelado", err)
+	case errors.Is(err, rpctypes.ErrPermissionDenied) || strings.Contains(msg, "permission denied"):
+		return domain.Wrap(domain.CodePermissionDenied, "sem permissão para esta operação no etcd", err)
 	case errors.As(err, &dnsErr) || strings.Contains(msg, "no such host"):
 		return domain.Wrap(domain.CodeConnDNS, "nome do servidor não encontrado", err)
 	case errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(msg, "connection refused"):
@@ -92,6 +96,8 @@ func classify(err error) error {
 		switch s.Code() {
 		case codes.Unauthenticated:
 			return domain.Wrap(domain.CodeConnAuth, "autenticação recusada", err)
+		case codes.PermissionDenied:
+			return domain.Wrap(domain.CodePermissionDenied, "sem permissão para esta operação no etcd", err)
 		case codes.DeadlineExceeded:
 			return domain.Wrap(domain.CodeConnTimeout, "tempo esgotado", err)
 		case codes.Unavailable:

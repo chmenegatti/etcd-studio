@@ -381,4 +381,6 @@ export const en: Record<MessageKey, string> = {
   "settings.autoRefresh": "Auto refresh",
   "settings.autoRefresh.hint": "The tree and open keys follow changes made outside the app (etcd watch).",
   "settings.treeSort": "Tree sorting",
+  "error.permission_denied": "No permission for this operation in etcd (user RBAC)",
+  "tree.autoUnavailable": "Auto refresh unavailable on this connection",
 };

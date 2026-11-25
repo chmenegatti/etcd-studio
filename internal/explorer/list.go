@@ -48,8 +48,16 @@ type Page struct {
 // Options ajusta a listagem.
 type Options struct {
 	PageSize  int // filhos por página
-	BatchSize int // chaves por leitura
+	BatchSize int // máximo de chaves por leitura (o lote real é adaptativo)
 }
+
+// Lote adaptativo: começa pequeno; dobra quando o lote rende vários filhos
+// (folhas, pastas pequenas) e cai pela metade quando se perde dentro de uma
+// pasta grande (só serviu para achar uma pasta antes do salto).
+const (
+	initialBatch = 64
+	minBatch     = 16
+)
 
 func (o Options) norm() Options {
 	if o.PageSize <= 0 || o.PageSize > 5000 {
@@ -86,9 +94,10 @@ func ListChildren(ctx context.Context, r Reader, sep byte, prefix string, cursor
 	disp, _ := Display(prefix)
 	page := Page{PrefixID: ID(prefix), Prefix: disp, Children: []Node{}}
 	index := map[string]int{} // segmento → posição (junta chave "a" e pasta "a/")
+	batch := min(initialBatch, o.BatchSize)
 
 	for len(page.Children) < o.PageSize {
-		opts := []clientv3.OpOption{clientv3.WithRange(end), clientv3.WithKeysOnly(), clientv3.WithLimit(int64(o.BatchSize))}
+		opts := []clientv3.OpOption{clientv3.WithRange(end), clientv3.WithKeysOnly(), clientv3.WithLimit(int64(batch))}
 		if rev > 0 {
 			opts = append(opts, clientv3.WithRev(rev))
 		}
@@ -109,6 +118,7 @@ func ListChildren(ctx context.Context, r Reader, sep byte, prefix string, cursor
 		}
 		next := ""
 		full := false
+		before := len(page.Children)
 		for _, kv := range resp.Kvs {
 			key := string(kv.Key)
 			if next != "" && key < next {
@@ -141,8 +151,17 @@ func ListChildren(ctx context.Context, r Reader, sep byte, prefix string, cursor
 		// Próxima leitura: depois da última chave lida ou, se ela estava
 		// dentro de uma pasta, depois da pasta inteira.
 		start = string(resp.Kvs[len(resp.Kvs)-1].Key) + "\x00"
-		if next > start {
+		jumped := next > start
+		if jumped {
 			start = next
+		}
+		// 2+ filhos neste lote: as pastas são pequenas (ou são folhas) — lote
+		// maior. Só 1 e salto: o lote se perdeu numa pasta grande — menor.
+		switch found := len(page.Children) - before; {
+		case found >= 2:
+			batch = min(batch*2, o.BatchSize)
+		case jumped:
+			batch = max(batch/2, minBatch)
 		}
 	}
 	page.Cursor = encodeCursor(start, rev)

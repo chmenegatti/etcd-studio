@@ -8,6 +8,10 @@ import { ROOT_ID, ancestorPrefixes, idToBytes, startsWith } from "@/lib/keys";
 import { errorDetail, errorKey } from "@/lib/errors";
 import { t } from "./settings";
 import { useActivity } from "./activity";
+import { useTabs } from "./tabs";
+
+/** Teto de páginas ao recarregar uma pasta (500 filhos cada). */
+const MAX_REFRESH_PAGES = 20;
 
 export interface TreeState {
   dirs: Record<string, DirState>;
@@ -20,6 +24,8 @@ export interface TreeState {
   keyVersions: Record<string, number>;
   /** Sobe quando houve mudanças demais para listar (todo visualizador recarrega). */
   epoch: number;
+  /** Código de erro se a atualização automática parou (ex.: permission_denied). */
+  autoRefreshError?: string;
 }
 
 const emptyTree = (): TreeState => ({
@@ -35,11 +41,16 @@ const emptyTree = (): TreeState => ({
 interface ExplorerState {
   trees: Record<string, TreeState>;
   tree: (connId: string) => TreeState;
-  loadDir: (connId: string, prefixId: string, more?: boolean) => Promise<void>;
+  /** "first": primeira página; "more": próxima; "refresh": recarrega quantas páginas já estavam carregadas. */
+  loadDir: (connId: string, prefixId: string, mode?: "first" | "more" | "refresh" | boolean) => Promise<void>;
   toggle: (connId: string, prefixId: string) => void;
   expand: (connId: string, prefixId: string) => Promise<void>;
   collapseAll: (connId: string) => void;
-  /** Recarrega a primeira página das pastas carregadas (todas ou as dadas). */
+  /**
+   * Recarrega pastas carregadas (todas ou as dadas). Só as visíveis (expandidas
+   * na árvore ou abertas numa aba) vão ao etcd; as demais ficam marcadas como
+   * desatualizadas e recarregam quando forem abertas.
+   */
   refresh: (connId: string, prefixes?: string[]) => Promise<void>;
   /** Abre as pastas até mostrar o item (abrir por caminho, favoritos). */
   reveal: (connId: string, id: string, sep: string) => Promise<void>;
@@ -67,20 +78,31 @@ export const useExplorer = create<ExplorerState>((set, get) => {
     trees: {},
     tree: (connId) => get().trees[connId] ?? emptyTree(),
 
-    loadDir: (connId, prefixId, more = false) => {
-      const flightKey = `${connId}|${prefixId}|${more}`;
+    loadDir: (connId, prefixId, modeArg = "first") => {
+      const mode = modeArg === true ? "more" : modeArg === false ? "first" : modeArg;
+      const flightKey = `${connId}|${prefixId}|${mode}`;
       const running = inflight.get(flightKey);
       if (running) return running;
       const cur = get().tree(connId).dirs[prefixId];
-      const cursor = more ? (cur?.cursor ?? "") : "";
-      if (more && !cursor) return Promise.resolve();
+      const cursor = mode === "more" ? (cur?.cursor ?? "") : "";
+      if (mode === "more" && !cursor) return Promise.resolve();
+      // Atualizar mantém o que o usuário já tinha carregado ("carregar mais").
+      const want = mode === "refresh" && cur?.loaded ? cur.children.length : 0;
       patchDir(connId, prefixId, () => ({ loading: true, error: undefined }));
-      const p = KeysService.ListChildren(connId, prefixId, cursor)
-        .then((page) => {
-          const kids = page.children ?? [];
+      const fetchAll = async () => {
+        let page = await KeysService.ListChildren(connId, prefixId, cursor);
+        let kids = page.children ?? [];
+        for (let i = 0; i < MAX_REFRESH_PAGES && page.cursor && kids.length < want; i++) {
+          page = await KeysService.ListChildren(connId, prefixId, page.cursor);
+          kids = mergeChildren(kids, page.children ?? []);
+        }
+        return { kids, cursor: page.cursor };
+      };
+      const p = fetchAll()
+        .then(({ kids, cursor: next }) => {
           patchDir(connId, prefixId, (d) => ({
-            children: more ? mergeChildren(d.children, kids) : kids,
-            cursor: page.cursor,
+            children: mode === "more" ? mergeChildren(d.children, kids) : kids,
+            cursor: next,
             loaded: true,
             loading: false,
           }));
@@ -113,8 +135,19 @@ export const useExplorer = create<ExplorerState>((set, get) => {
 
     refresh: async (connId, prefixes) => {
       const tr = get().tree(connId);
+      const openInTabs = new Set(
+        useTabs.getState().tabs.filter((x) => x.kind === "dir" && x.connId === connId).map((x) => x.ref ?? ""),
+      );
       const targets = (prefixes ?? Object.keys(tr.dirs)).filter((p) => tr.dirs[p]?.loaded || p === ROOT_ID);
-      await Promise.all(targets.map((p) => get().loadDir(connId, p)));
+      const visible = targets.filter((p) => p === ROOT_ID || tr.expanded[p] || openInTabs.has(p));
+      const stale = targets.filter((p) => !visible.includes(p));
+      if (stale.length)
+        patch(connId, (x) => {
+          const dirs = { ...x.dirs };
+          for (const p of stale) if (dirs[p]) dirs[p] = { ...dirs[p], loaded: false };
+          return { dirs };
+        });
+      await Promise.all(visible.map((p) => get().loadDir(connId, p, "refresh")));
     },
 
     reveal: async (connId, id, sep) => {
@@ -170,10 +203,15 @@ const pendingRefresh = new Map<string, Set<string> | "all">();
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 Events.On("keys:changed", (ev) => {
-  const { connId, keys, overflow } = ev.data as { connId: string; keys: string[] | null; overflow: boolean };
+  const { connId, keys, overflow, error } = ev.data as { connId: string; keys: string[] | null; overflow: boolean; error?: string };
   const st = useExplorer.getState();
   const tr = st.trees[connId];
   if (!tr) return;
+  if (error) {
+    useExplorer.setState((s) => ({ trees: { ...s.trees, [connId]: { ...s.trees[connId], autoRefreshError: error } } }));
+    useActivity.getState().notify("info", t("tree.autoUnavailable"), t(errorKey({ cause: { code: error } })));
+    return;
+  }
   if (overflow) {
     pendingRefresh.set(connId, "all");
   } else if (pendingRefresh.get(connId) !== "all") {

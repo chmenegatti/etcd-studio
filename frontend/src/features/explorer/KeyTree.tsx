@@ -76,13 +76,29 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
 
   const pinned = useMemo(() => new Set((tree?.prefs.pinned ?? []).map(bookmarkKey)), [tree?.prefs.pinned]);
   const favorites = useMemo(() => new Set((tree?.prefs.favorites ?? []).map(bookmarkKey)), [tree?.prefs.favorites]);
+  // Só pastas, expansão, ordenação e fixadas mudam as linhas — seleção e
+  // versões de chave não remontam a árvore.
+  const dirs = tree?.dirs;
+  const expandedMap = tree?.expanded;
   const rows = useMemo(
-    () => (tree ? buildRows(tree.dirs, tree.expanded, ROOT_ID, sort, pinned) : []),
-    [tree, sort, pinned],
+    () => (dirs && expandedMap ? buildRows(dirs, expandedMap, ROOT_ID, sort, pinned) : []),
+    [dirs, expandedMap, sort, pinned],
   );
   const selected = useMemo(() => new Set(tree?.selected ?? []), [tree?.selected]);
 
   const v = useVirtualizer({ count: rows.length, getScrollElement: () => scrollRef.current, estimateSize: () => ROW, overscan: 12 });
+
+  // Pastas visíveis marcadas como desatualizadas (mudaram enquanto estavam
+  // escondidas) recarregam quando reaparecem.
+  useEffect(() => {
+    if (!dirs || !expandedMap) return;
+    for (const r of rows) {
+      if (r.kind !== "node" || !r.node.isDir || !expandedMap[r.node.prefixId]) continue;
+      const d = dirs[r.node.prefixId];
+      if (d && !d.loaded && !d.loading && !d.error) void ex.loadDir(connId, r.node.prefixId, "refresh");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
 
   // Rola até a linha em foco quando ela muda por fora (abrir por caminho, favoritos).
   useEffect(() => {
@@ -225,13 +241,13 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
         <Button
           variant="ghost"
           size="icon"
-          title={autoRefresh ? t("tree.autoOn") : t("tree.autoOff")}
+          title={tree?.autoRefreshError ? `${t("tree.autoUnavailable")} — ${t(errorKey({ cause: { code: tree.autoRefreshError } }))}` : autoRefresh ? t("tree.autoOn") : t("tree.autoOff")}
           aria-label={t("tree.auto")}
           aria-pressed={autoRefresh}
           onClick={() => update({ autoRefresh: !autoRefresh }, { quiet: true })}
-          className={autoRefresh ? "text-accent" : undefined}
+          className={tree?.autoRefreshError ? "text-warning" : autoRefresh ? "text-accent" : undefined}
         >
-          {autoRefresh ? <Timer className="h-3.5 w-3.5" /> : <TimerOff className="h-3.5 w-3.5" />}
+          {autoRefresh && !tree?.autoRefreshError ? <Timer className="h-3.5 w-3.5" /> : <TimerOff className="h-3.5 w-3.5" />}
         </Button>
         <Button variant="ghost" size="icon" title={t("tree.collapseAll")} aria-label={t("tree.collapseAll")} onClick={() => ex.collapseAll(connId)}>
           <ListCollapse className="h-3.5 w-3.5" />

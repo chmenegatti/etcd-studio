@@ -7,6 +7,7 @@ export const errorCodes = [
   "not_found",
   "canceled",
   "read_only",
+  "permission_denied",
   "conn_dns",
   "conn_refused",
   "conn_tls",

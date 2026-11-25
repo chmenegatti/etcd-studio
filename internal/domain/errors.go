@@ -13,11 +13,12 @@ import (
 type Code string
 
 const (
-	CodeInternal        Code = "internal"
-	CodeInvalidArgument Code = "invalid_argument"
-	CodeNotFound        Code = "not_found"
-	CodeCanceled        Code = "canceled"
-	CodeReadOnly        Code = "read_only"
+	CodeInternal         Code = "internal"
+	CodeInvalidArgument  Code = "invalid_argument"
+	CodeNotFound         Code = "not_found"
+	CodeCanceled         Code = "canceled"
+	CodeReadOnly         Code = "read_only"
+	CodePermissionDenied Code = "permission_denied"
 
 	// Conexão: o teste de conexão e o connect usam estes códigos para o
 	// diagnóstico legível no frontend.

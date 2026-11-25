@@ -24,6 +24,9 @@ type KeysChanged struct {
 	ConnID   string   `json:"connId"`
 	Keys     []string `json:"keys"` // IDs (explorer.ID)
 	Overflow bool     `json:"overflow"`
+	// Error: a atualização automática parou (código de erro, ex.
+	// permission_denied quando o usuário não pode observar o keyspace).
+	Error string `json:"error,omitempty"`
 }
 
 // SessionSource dá acesso às sessões abertas.
@@ -176,6 +179,8 @@ func (s *KeysService) watch(ctx context.Context, connID string, w *watcher) {
 	var rev int64
 	pending := map[string]struct{}{}
 	overflow := false
+	backoff := time.Second
+	lastErr := ""
 	flush := time.NewTicker(s.flushEvery)
 	defer flush.Stop()
 	for {
@@ -213,10 +218,21 @@ func (s *KeysService) watch(ctx context.Context, connID string, w *watcher) {
 					break stream
 				}
 				if err := resp.Err(); err != nil {
-					s.log.Warn("watch de chaves", "conn", connID, "err", err)
+					ce := etcd.Classify(err)
+					if domain.CodeOf(ce) == domain.CodePermissionDenied {
+						// Tentar de novo não adianta: avisa e para.
+						s.log.Info("atualização automática sem permissão", "conn", connID)
+						s.emit(KeysChanged{ConnID: connID, Error: string(domain.CodePermissionDenied)})
+						return
+					}
+					if err.Error() != lastErr { // não repete o mesmo aviso a cada tentativa
+						s.log.Warn("watch de chaves", "conn", connID, "err", err)
+						lastErr = err.Error()
+					}
 					overflow = true
 					break stream
 				}
+				backoff, lastErr = time.Second, ""
 				for _, e := range resp.Events {
 					rev = e.Kv.ModRevision + 1
 					if !overflow {
@@ -228,20 +244,22 @@ func (s *KeysService) watch(ctx context.Context, connID string, w *watcher) {
 				}
 			}
 		}
-		select { // evita laço apertado se o watch cair em sequência
+		select { // espera crescente (1 s a 30 s) se o watch cair em sequência
 		case <-ctx.Done():
 			return
 		case <-w.session.Done():
 			return
-		case <-time.After(time.Second):
+		case <-time.After(backoff):
 		}
+		backoff = min(backoff*2, 30*time.Second)
 	}
 }
 
-// wrapRead mantém códigos de domínio e marca o resto como indisponibilidade.
+// wrapRead mantém códigos de domínio e classifica o resto (permissão,
+// timeout, indisponibilidade…) como no diagnóstico de conexão.
 func wrapRead(err error) error {
 	if domain.CodeOf(err) != domain.CodeInternal {
 		return err
 	}
-	return domain.Wrap(domain.CodeConnUnavailable, "leitura no etcd falhou", err)
+	return etcd.Classify(err)
 }

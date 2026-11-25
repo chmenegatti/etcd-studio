@@ -381,6 +381,8 @@ export const ptBR = {
   "settings.autoRefresh": "Atualização automática",
   "settings.autoRefresh.hint": "A árvore e as chaves abertas acompanham mudanças feitas fora do app (watch do etcd).",
   "settings.treeSort": "Ordenação da árvore",
+  "error.permission_denied": "Sem permissão para esta operação no etcd (RBAC do usuário)",
+  "tree.autoUnavailable": "Atualização automática indisponível nesta conexão",
 } as const;
 
 export type MessageKey = keyof typeof ptBR;

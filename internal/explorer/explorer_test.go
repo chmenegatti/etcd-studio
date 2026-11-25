@@ -299,3 +299,109 @@ func TestIDRoundTrip(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+// keyCounter soma as chaves transferidas (custo real de rede).
+type keyCounter struct {
+	r          Reader
+	reqs, keys int
+}
+
+func (c *keyCounter) Get(ctx context.Context, key string, opts ...clientv3.OpOption) (*clientv3.GetResponse, error) {
+	resp, err := c.r.Get(ctx, key, opts...)
+	c.reqs++
+	if err == nil {
+		c.keys += len(resp.Kvs)
+	}
+	return resp, err
+}
+
+// Padrão /registry do Kubernetes: poucas pastas, cada uma com milhares de
+// chaves. Listar a raiz não pode transferir milhares de chaves por pasta.
+func TestSkipScanTransfersFewKeysPerBigDir(t *testing.T) {
+	if testing.Short() {
+		t.Skip("carga")
+	}
+	srv := etcdtest.Start(t)
+	c := srv.Client(t)
+	ctx := context.Background()
+	for d := 0; d < 20; d++ {
+		ops := make([]clientv3.Op, 0, 100)
+		for i := 0; i < 2000; i++ {
+			ops = append(ops, clientv3.OpPut(fmt.Sprintf("/registry/res%02d/ns/obj-%05d", d, i), "v"))
+			if len(ops) == 100 {
+				if _, err := c.Txn(ctx).Then(ops...).Commit(); err != nil {
+					t.Fatal(err)
+				}
+				ops = ops[:0]
+			}
+		}
+	}
+	kc := &keyCounter{r: c}
+	p, err := ListChildren(ctx, kc, '/', "/registry/", "", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Children) != 20 {
+		t.Fatalf("filhos: %d", len(p.Children))
+	}
+	t.Logf("20 pastas × 2000 chaves: %d leituras, %d chaves transferidas", kc.reqs, kc.keys)
+	if kc.keys > 20*50 {
+		t.Fatalf("transferiu %d chaves para listar 20 pastas", kc.keys)
+	}
+}
+
+// Muitas pastas pequenas: o lote adaptativo não pode virar uma leitura por pasta.
+func TestSkipScanManySmallDirs(t *testing.T) {
+	srv := etcdtest.Start(t)
+	c := srv.Client(t)
+	ctx := context.Background()
+	ops := make([]clientv3.Op, 0, 100)
+	for d := 0; d < 200; d++ {
+		for i := 0; i < 5; i++ {
+			ops = append(ops, clientv3.OpPut(fmt.Sprintf("/small/svc-%03d/k%d", d, i), "v"))
+			if len(ops) == 100 {
+				if _, err := c.Txn(ctx).Then(ops...).Commit(); err != nil {
+					t.Fatal(err)
+				}
+				ops = ops[:0]
+			}
+		}
+	}
+	kc := &keyCounter{r: c}
+	p, err := ListChildren(ctx, kc, '/', "/small/", "", Options{})
+	if err != nil || len(p.Children) != 200 {
+		t.Fatalf("%d %v", len(p.Children), err)
+	}
+	t.Logf("200 pastas × 5 chaves: %d leituras, %d chaves", kc.reqs, kc.keys)
+	if kc.reqs > 10 {
+		t.Fatalf("%d leituras para 200 pastas pequenas", kc.reqs)
+	}
+}
+
+// Pastas médias (20 chaves): o lote cresce e cobre várias por leitura.
+func TestSkipScanMediumDirs(t *testing.T) {
+	srv := etcdtest.Start(t)
+	c := srv.Client(t)
+	ctx := context.Background()
+	ops := make([]clientv3.Op, 0, 100)
+	for d := 0; d < 200; d++ {
+		for i := 0; i < 20; i++ {
+			ops = append(ops, clientv3.OpPut(fmt.Sprintf("/mid/svc-%03d/k%02d", d, i), "v"))
+			if len(ops) == 100 {
+				if _, err := c.Txn(ctx).Then(ops...).Commit(); err != nil {
+					t.Fatal(err)
+				}
+				ops = ops[:0]
+			}
+		}
+	}
+	kc := &keyCounter{r: c}
+	p, err := ListChildren(ctx, kc, '/', "/mid/", "", Options{})
+	if err != nil || len(p.Children) != 200 {
+		t.Fatalf("%d %v", len(p.Children), err)
+	}
+	t.Logf("200 pastas × 20 chaves: %d leituras, %d chaves", kc.reqs, kc.keys)
+	if kc.reqs > 12 {
+		t.Fatalf("%d leituras para 200 pastas médias", kc.reqs)
+	}
+}
