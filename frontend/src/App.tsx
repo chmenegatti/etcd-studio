@@ -13,6 +13,7 @@ import { ConnectionEditor } from "@/features/connections/ConnectionEditor";
 import { PasswordPrompt } from "@/features/connections/PasswordPrompt";
 import { ConfirmDialog } from "@/features/connections/ConfirmDialog";
 import { CreateKeyDialog } from "@/features/editor/CreateKeyDialog";
+import { ChangePreviewDialog } from "@/features/batch/ChangePreviewDialog";
 import { PromptDialog } from "@/features/connections/PromptDialog";
 import { HostKeyDialog } from "@/features/connections/HostKeyDialog";
 
@@ -46,6 +47,7 @@ export function App() {
       <ConfirmDialog />
       <PromptDialog />
       <CreateKeyDialog />
+      <ChangePreviewDialog />
       <HostKeyDialog />
     </>
   );

@@ -11,13 +11,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"net/url"
-	"os"
-	"path/filepath"
 	"time"
 
-	_ "modernc.org/sqlite" // driver "sqlite" (puro Go)
+	"etcdstudio/internal/sqlitedb"
 )
 
 // Ações registradas.
@@ -89,24 +85,10 @@ PRAGMA user_version = 1;
 
 // Open abre (ou cria) o banco em path.
 func Open(ctx context.Context, path string, s Sealer) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	q := url.Values{}
-	for _, p := range []string{"journal_mode(WAL)", "busy_timeout(5000)", "synchronous(NORMAL)"} {
-		q.Add("_pragma", p)
-	}
-	q.Set("_txlock", "immediate")
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?"+q.Encode())
+	db, err := sqlitedb.Open(ctx, path, schema)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1) // um processo, escritas raras: evita SQLITE_BUSY entre conexões
-	if _, err := db.ExecContext(ctx, schema); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("histórico: criar esquema: %w", err)
-	}
-	_ = os.Chmod(path, 0o600)
 	return &Store{db: db, sealer: s, now: time.Now}, nil
 }
 

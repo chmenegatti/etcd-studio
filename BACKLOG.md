@@ -47,16 +47,16 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [x] **2.9** Criar novos prefixos. `E4`
 - [x] **2.10** Editar chaves existentes. `E4`
 - [x] **2.11** Excluir chaves. `E4`
-- [ ] **2.12** Exclusão em lote. `E5`
+- [x] **2.12** Exclusão em lote. `E5`
 - [x] **2.13** Duplicar chaves. `E4`
 - [x] **2.14** Copiar caminho. `E3`
 - [x] **2.15** Copiar valor. `E3`
-- [ ] **2.16** Mover chaves entre prefixos. `E5`
-- [ ] **2.17** Drag and drop. `E5`
-- [ ] **2.18** Renomear chaves através de operação controlada de cópia e exclusão. `E5`
+- [x] **2.16** Mover chaves entre prefixos. `E5`
+- [x] **2.17** Drag and drop. `E5`
+- [x] **2.18** Renomear chaves através de operação controlada de cópia e exclusão. `E5`
 - [x] **2.19** Menu contextual com botão direito. `E3`
 - [x] **2.20** Seleção múltipla. `E3`
-- [ ] **2.21** Seleção de diretórios completos. `E5`
+- [x] **2.21** Seleção de diretórios completos. `E5`
 - [x] **2.22** Atualização manual da árvore. `E3`
 - [x] **2.23** Atualização automática configurável. `E3`
 - [x] **2.24** Ordenação por nome. `E3`
@@ -273,7 +273,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **12.3** Busca rápida de comandos. `E8`
 - [x] **12.4** Favoritos de chaves. `E3`
 - [x] **12.5** Favoritos de conexões. `E1`
-- [ ] **12.6** Histórico de operações. `E5`
+- [x] **12.6** Histórico de operações. `E5`
 - [x] **12.7** Histórico de navegação. `E3`
 - [ ] **12.8** Abas persistentes. `E8`
 - [ ] **12.9** Reabertura de sessões anteriores. `E8`
@@ -295,10 +295,10 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [x] **13.7** Detecção de conflitos de revision. `E4`
 - [x] **13.8** Operações transacionais quando aplicável. `E4`
 - [x] **13.9** Confirmação para exclusões. `E4`
-- [ ] **13.10** Confirmação para operações em lote. `E5`
+- [x] **13.10** Confirmação para operações em lote. `E5`
 - [x] **13.11** Modo somente leitura. `E1`
 - [x] **13.12** Identificação destacada de produção. `E1`
-- [ ] **13.13** Histórico de operações. `E5`
+- [x] **13.13** Histórico de operações. `E5`
 - [x] **13.14** Registro de erros. `E0`
 - [x] **13.15** Cancelamento de operações. `E1`
 - [x] **13.16** Timeout configurável. `E1`
@@ -327,9 +327,9 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **15.1** **JSON Visual Editor** — editor visual para navegar e modificar estruturas JSON sem editar o texto; alternar entre modo visual e modo código. `E15`
 - [ ] **15.2** **Validação por Schema** — cadastrar JSON Schemas para validar configurações armazenadas no etcd; identificar campos obrigatórios, tipos incorretos e propriedades inválidas. `E15`
 - [ ] **15.3** **Dependency Viewer** — visualização gráfica de dependências entre configurações; relacionamentos entre serviços, aplicações e componentes. `E17`
-- [ ] **15.4** **Audit Trail** — registro local de operações do usuário: criação, alteração, exclusão, importação, exportação e sincronização. `E5`
+- [x] **15.4** **Audit Trail** — registro local de operações do usuário: criação, alteração, exclusão, importação, exportação e sincronização. `E5`
 - [ ] **15.5** **Automação de operações** — rotinas reutilizáveis para operações recorrentes, como exportação, comparação de ambientes e sincronização de prefixos. `E17`
-- [ ] **15.6** **Change Preview** — antes de qualquer operação em lote, apresentar exatamente o que será criado, alterado ou excluído. `E5`
+- [x] **15.6** **Change Preview** — antes de qualquer operação em lote, apresentar exatamente o que será criado, alterado ou excluído. `E5`
 - [ ] **15.7** **Workspace por projeto** — agrupar conexões, favoritos, layouts e configurações em workspaces independentes. `E16`
 - [ ] **15.8** **Templates de configuração** — modelos reutilizáveis de configurações para novos serviços e ambientes. `E16`
 - [ ] **15.9** **Documentação de chaves** — descrições, comentários e metadados auxiliares às chaves, armazenados localmente, sem alterar os valores no etcd. `E16`

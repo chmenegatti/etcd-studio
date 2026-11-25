@@ -26,6 +26,7 @@ export function AppShell() {
     register({
       toggleSidebar: () => (sidebar.current?.isCollapsed() ? sidebar.current.expand() : sidebar.current?.collapse()),
       togglePanel: () => (panel.current?.isCollapsed() ? panel.current.expand() : panel.current?.collapse()),
+      openPanel: () => panel.current?.expand(),
     });
   }, [register, sidebar, panel]);
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"etcdstudio/internal/audit"
 	"etcdstudio/internal/domain"
 	"etcdstudio/internal/etcd"
 	"etcdstudio/internal/explorer"
@@ -25,11 +26,12 @@ type History interface {
 type EditService struct {
 	sessions SessionSource
 	history  History
+	audit    AuditRecorder
 	log      *slog.Logger
 }
 
-func NewEditService(s SessionSource, h History, log *slog.Logger) *EditService {
-	return &EditService{sessions: s, history: h, log: log}
+func NewEditService(s SessionSource, h History, a AuditRecorder, log *slog.Logger) *EditService {
+	return &EditService{sessions: s, history: h, audit: a, log: log}
 }
 
 // HistoryList é o histórico de uma chave.
@@ -173,9 +175,26 @@ func (s *EditService) record(ctx context.Context, connID, action string, revBefo
 	if !res.OK {
 		return
 	}
+	ctx = context.WithoutCancel(ctx)
 	e := history.Entry{ConnID: connID, KeyID: res.KeyID, Action: action, RevBefore: revBefore, RevAfter: res.ModRevision}
-	if err := s.history.Record(context.WithoutCancel(ctx), e, res.Before, res.After); err != nil {
+	if err := s.history.Record(ctx, e, res.Before, res.After); err != nil {
 		s.log.Warn("histórico local", "conn", connID, "action", action, "err", err)
+	}
+	if s.audit == nil {
+		return
+	}
+	key, _ := explorer.FromID(res.KeyID)
+	disp, _ := explorer.Display(key)
+	op := audit.Operation{ConnID: connID, Kind: action, Summary: disp, Total: 1, Done: 1, Status: audit.StatusOK}
+	if sess, err := s.sessions.Session(connID); err == nil {
+		op.ConnName, op.Environment = sess.Conn.Name, string(sess.Conn.Environment)
+	}
+	itemAction := map[string]string{history.ActionSave: "update", history.ActionDelete: "delete"}[action]
+	if itemAction == "" {
+		itemAction = "create"
+	}
+	if _, err := s.audit.Record(ctx, op, []audit.Item{{Key: disp, Action: itemAction, Status: audit.ItemDone}}); err != nil {
+		s.log.Warn("audit trail", "conn", connID, "action", action, "err", err)
 	}
 }
 

@@ -1,0 +1,308 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"log/slog"
+	"strconv"
+	"sync"
+	"time"
+
+	"etcdstudio/internal/audit"
+	"etcdstudio/internal/batch"
+	"etcdstudio/internal/domain"
+	"etcdstudio/internal/etcd"
+	"etcdstudio/internal/explorer"
+)
+
+// EventBatchProgress informa o andamento de um lote em aplicação.
+const EventBatchProgress = "batch:progress"
+
+// BatchProgress é o andamento de Apply.
+type BatchProgress struct {
+	PlanID string `json:"planId"`
+	Done   int    `json:"done"`
+	Total  int    `json:"total"`
+}
+
+// AuditRecorder grava operações no audit trail.
+type AuditRecorder interface {
+	Record(ctx context.Context, op audit.Operation, items []audit.Item) (int64, error)
+}
+
+// Limites do que vai ao frontend (o plano inteiro fica no backend).
+const (
+	maxPreviewRows = 2000
+	maxReportDone  = 2000
+	planTTL        = 15 * time.Minute
+)
+
+// Preview é o Change Preview mostrado antes de aplicar.
+type Preview struct {
+	PlanID    string         `json:"planId"`
+	Kind      string         `json:"kind"`
+	Summary   string         `json:"summary"`
+	Counts    batch.Counts   `json:"counts"`
+	Changes   []batch.Change `json:"changes"`   // até maxPreviewRows (pulos primeiro)
+	Truncated bool           `json:"truncated"` // há mais linhas que as mostradas
+	Atomic    bool           `json:"atomic"`    // cabe numa transação só
+	Options   batch.Options  `json:"options"`
+	Revision  int64          `json:"revision"`
+	ExpiresAt int64          `json:"expiresAt"` // unix ms
+}
+
+// BatchReport é o relatório por chave devolvido ao frontend.
+type BatchReport struct {
+	OperationID int64          `json:"operationId"` // no audit trail (0 se não gravou)
+	Done        int            `json:"done"`
+	Failed      int            `json:"failed"`
+	Skipped     int            `json:"skipped"`
+	Total       int            `json:"total"`
+	Canceled    bool           `json:"canceled"`
+	DurationMs  int64          `json:"durationMs"`
+	Results     []batch.Result `json:"results"`   // todas as falhas e pulos + até maxReportDone concluídas
+	Truncated   bool           `json:"truncated"` // concluídas omitidas (estão no audit trail)
+}
+
+// BatchService monta prévias e aplica operações em lote (excluir, mover,
+// renomear). A prévia fica no backend e Apply executa exatamente ela.
+type BatchService struct {
+	sessions SessionSource
+	audit    AuditRecorder
+	emit     func(BatchProgress)
+	log      *slog.Logger
+	now      func() time.Time
+
+	mu    sync.Mutex
+	plans map[string]*storedPlan
+}
+
+type storedPlan struct {
+	plan    *batch.Plan
+	connID  string
+	expires time.Time
+}
+
+func NewBatchService(s SessionSource, a AuditRecorder, emit func(BatchProgress), log *slog.Logger) *BatchService {
+	return &BatchService{sessions: s, audit: a, emit: emit, log: log, now: time.Now, plans: map[string]*storedPlan{}}
+}
+
+// writable devolve a sessão se ela aceitar escrita (prévia de conexão
+// somente leitura não faz sentido: a aplicação seria recusada).
+func (s *BatchService) writable(connID string) (*etcd.Session, error) {
+	sess, err := s.sessions.Session(connID)
+	if err != nil {
+		return nil, err
+	}
+	if sess.Conn.ReadOnly {
+		return nil, etcd.ErrReadOnly()
+	}
+	return sess, nil
+}
+
+// PlanDelete monta a exclusão das chaves e pastas selecionadas.
+func (s *BatchService) PlanDelete(ctx context.Context, connID string, items []batch.Source) (Preview, error) {
+	sess, err := s.writable(connID)
+	if err != nil {
+		return Preview{}, err
+	}
+	if len(items) == 0 {
+		return Preview{}, domain.NewError(domain.CodeInvalidArgument, "nada selecionado")
+	}
+	p, err := batch.PlanDelete(ctx, sess.KV, items)
+	if err != nil {
+		return Preview{}, wrapRead(err)
+	}
+	p.Kind, p.Summary = audit.KindBatchDelete, sourcesSummary(items)
+	return s.store(connID, p), nil
+}
+
+// PlanMove monta mover as chaves e pastas selecionadas para dentro de outra
+// pasta (dstPrefixID: ID do prefixo de destino, com separador).
+func (s *BatchService) PlanMove(ctx context.Context, connID string, items []batch.Source, dstPrefixID string, opts batch.Options) (Preview, error) {
+	sess, err := s.writable(connID)
+	if err != nil {
+		return Preview{}, err
+	}
+	if len(items) == 0 {
+		return Preview{}, domain.NewError(domain.CodeInvalidArgument, "nada selecionado")
+	}
+	dst, err := explorer.FromID(dstPrefixID)
+	if err != nil {
+		return Preview{}, err
+	}
+	if dst != "" && dst[len(dst)-1] != sep(sess) {
+		dst += string(sep(sess))
+	}
+	target, err := batch.MoveTarget(items, dst, sep(sess))
+	if err != nil {
+		return Preview{}, err
+	}
+	p, err := batch.PlanMove(ctx, sess.KV, items, target, opts)
+	if err != nil {
+		return Preview{}, wrapRead(err)
+	}
+	dd, _ := explorer.Display(dst)
+	if dd == "" {
+		dd = string(sep(sess))
+	}
+	p.Kind, p.Summary = audit.KindMove, sourcesSummary(items)+" → "+dd
+	return s.store(connID, p), nil
+}
+
+// PlanRename monta renomear uma chave (novo caminho completo) ou uma pasta
+// (novo prefixo; tudo dentro acompanha).
+func (s *BatchService) PlanRename(ctx context.Context, connID string, item batch.Source, newPath string, opts batch.Options) (Preview, error) {
+	sess, err := s.writable(connID)
+	if err != nil {
+		return Preview{}, err
+	}
+	target, err := batch.RenameTarget(item, newPath, sep(sess))
+	if err != nil {
+		return Preview{}, err
+	}
+	p, err := batch.PlanMove(ctx, sess.KV, []batch.Source{item}, target, opts)
+	if err != nil {
+		return Preview{}, wrapRead(err)
+	}
+	p.Kind, p.Summary = audit.KindRename, sourcesSummary([]batch.Source{item})+" → "+newPath
+	return s.store(connID, p), nil
+}
+
+// Apply executa a prévia (uso único). Cancelar a chamada no frontend
+// interrompe entre grupos: o que faltou sai como pulado.
+func (s *BatchService) Apply(ctx context.Context, planID string) (BatchReport, error) {
+	s.mu.Lock()
+	sp, ok := s.plans[planID]
+	delete(s.plans, planID)
+	s.mu.Unlock()
+	if !ok || s.now().After(sp.expires) {
+		return BatchReport{}, domain.NewError(domain.CodePlanExpired, "a prévia expirou ou já foi aplicada; gere outra")
+	}
+	sess, err := s.writable(sp.connID)
+	if err != nil {
+		return BatchReport{}, err
+	}
+	started := s.now()
+	rep := batch.Apply(ctx, sess.KV, sp.plan, func(done, total int) {
+		if s.emit != nil {
+			s.emit(BatchProgress{PlanID: planID, Done: done, Total: total})
+		}
+	})
+	out := BatchReport{Done: rep.Done, Failed: rep.Failed, Skipped: rep.Skipped, Total: rep.Total, Canceled: rep.Canceled, DurationMs: rep.DurationMs}
+	items := make([]audit.Item, len(rep.Results))
+	done := 0
+	for i, r := range rep.Results {
+		items[i] = audit.Item{Key: r.Key, From: r.From, Action: r.Action, Status: r.Status, ErrorCode: r.ErrorCode, Error: r.Error}
+		if r.Status == batch.Done {
+			if done++; done > maxReportDone {
+				out.Truncated = true
+				continue
+			}
+		}
+		out.Results = append(out.Results, r)
+	}
+	op := audit.Operation{
+		At: started.UnixMilli(), DurationMs: rep.DurationMs, ConnID: sp.connID, ConnName: sess.Conn.Name, Environment: string(sess.Conn.Environment),
+		Kind: sp.plan.Kind, Summary: sp.plan.Summary, Total: rep.Total, Done: rep.Done, Failed: rep.Failed, Skipped: rep.Skipped,
+		Status: audit.StatusOf(rep.Total, rep.Done, rep.Failed, rep.Skipped, rep.Canceled),
+	}
+	// O lote já aconteceu no cluster: gravar o registro não depende do ctx da chamada.
+	id, err := s.audit.Record(context.WithoutCancel(ctx), op, items)
+	if err != nil {
+		s.log.Warn("audit trail", "conn", sp.connID, "kind", op.Kind, "err", err)
+	}
+	out.OperationID = id
+	return out, nil
+}
+
+// Discard descarta uma prévia que não será aplicada.
+func (s *BatchService) Discard(ctx context.Context, planID string) {
+	s.mu.Lock()
+	delete(s.plans, planID)
+	s.mu.Unlock()
+}
+
+func (s *BatchService) store(connID string, p *batch.Plan) Preview {
+	id := newPlanID()
+	now := s.now()
+	s.mu.Lock()
+	for k, v := range s.plans { // poda as expiradas
+		if now.After(v.expires) {
+			delete(s.plans, k)
+		}
+	}
+	s.plans[id] = &storedPlan{plan: p, connID: connID, expires: now.Add(planTTL)}
+	s.mu.Unlock()
+
+	pv := Preview{PlanID: id, Kind: p.Kind, Summary: p.Summary, Counts: p.Counts, Options: p.Options, Revision: p.Revision, ExpiresAt: now.Add(planTTL).UnixMilli()}
+	// Pulos primeiro: são o que o usuário mais precisa ver antes de confirmar.
+	for _, c := range p.Changes {
+		if c.Action == batch.Skip && len(pv.Changes) < maxPreviewRows {
+			pv.Changes = append(pv.Changes, c)
+		}
+	}
+	for _, c := range p.Changes {
+		if c.Action != batch.Skip && len(pv.Changes) < maxPreviewRows {
+			pv.Changes = append(pv.Changes, c)
+		}
+	}
+	pv.Truncated = len(pv.Changes) < len(p.Changes)
+	pv.Atomic = batch.Groups(p) <= 1
+	if pv.Changes == nil {
+		pv.Changes = []batch.Change{}
+	}
+	return pv
+}
+
+func newPlanID() string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func sourcesSummary(items []batch.Source) string {
+	if len(items) == 1 {
+		k, err := explorer.FromID(items[0].ID)
+		if err == nil {
+			d, _ := explorer.Display(k)
+			return d
+		}
+	}
+	return strconv.Itoa(len(items)) + " itens"
+}
+
+// AuditService consulta o audit trail (painel de operações).
+type AuditService struct {
+	store AuditReader
+}
+
+// AuditReader lê o audit trail.
+type AuditReader interface {
+	List(ctx context.Context, f audit.Filter) ([]audit.Operation, error)
+	Items(ctx context.Context, opID int64, onlyProblems bool, limit int) ([]audit.Item, error)
+}
+
+func NewAuditService(r AuditReader) *AuditService { return &AuditService{store: r} }
+
+// List devolve as operações (mais nova primeiro).
+func (s *AuditService) List(ctx context.Context, f audit.Filter) ([]audit.Operation, error) {
+	ops, err := s.store.List(ctx, f)
+	if err != nil {
+		return nil, domain.Wrap(domain.CodeInternal, "ler audit trail", err)
+	}
+	return ops, nil
+}
+
+// Items devolve o relatório por chave de uma operação (até 5000 linhas).
+func (s *AuditService) Items(ctx context.Context, opID int64, onlyProblems bool) ([]audit.Item, error) {
+	it, err := s.store.Items(ctx, opID, onlyProblems, 5000)
+	if err == audit.ErrNotFound {
+		return nil, domain.Wrap(domain.CodeNotFound, "operação não encontrada", err)
+	}
+	if err != nil {
+		return nil, domain.Wrap(domain.CodeInternal, "ler audit trail", err)
+	}
+	return it, nil
+}

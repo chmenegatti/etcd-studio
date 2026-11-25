@@ -28,6 +28,11 @@ const (
 	CodeInvalidFormat Code = "invalid_format" // texto inválido no formato escolhido
 	CodeFormatUnsafe  Code = "format_unsafe"  // formatar mudaria o significado
 
+	// Lote (E5).
+	CodeTooManyKeys Code = "too_many_keys" // a operação passaria do teto de chaves
+	CodePlanExpired Code = "plan_expired"  // prévia expirou ou já foi aplicada
+	CodeInvalidMove Code = "invalid_move"  // mover pasta para dentro dela mesma etc.
+
 	// Conexão: o teste de conexão e o connect usam estes códigos para o
 	// diagnóstico legível no frontend.
 	CodeConnDNS            Code = "conn_dns"

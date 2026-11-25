@@ -1,0 +1,111 @@
+import { create } from "zustand";
+import { Events, type CancellablePromise } from "@wailsio/runtime";
+import * as BatchService from "@bindings/service/batchservice";
+import type { BatchReport, Preview } from "@bindings/service/models";
+import type { Options } from "@bindings/batch/models";
+import { errorDetail, errorKey } from "@/lib/errors";
+import { useExplorer } from "./explorer";
+import { useOperations } from "./operations";
+import { t } from "./settings";
+
+/** Pedido de operação em lote: o diálogo de Change Preview monta e aplica. */
+export interface BatchRequest {
+  connId: string;
+  title: string;
+  /** Monta a prévia no backend (chamado de novo quando as opções mudam). */
+  build: (opts: Options) => Promise<Preview>;
+  /** Mover/renomear mostra as opções (sobrescrever, preservar lease). */
+  hasOptions?: boolean;
+}
+
+type Phase = "loading" | "preview" | "applying" | "report" | "error";
+
+interface BatchState {
+  req: BatchRequest | null;
+  phase: Phase;
+  options: Options;
+  preview: Preview | null;
+  progress: { done: number; total: number };
+  report: BatchReport | null;
+  error: string;
+  open: (req: BatchRequest) => Promise<void>;
+  setOptions: (o: Options) => Promise<void>;
+  apply: () => Promise<void>;
+  cancel: () => void;
+  close: () => void;
+}
+
+let running: CancellablePromise<BatchReport> | null = null;
+
+export const useBatch = create<BatchState>((set, get) => {
+  const build = async () => {
+    const { req, options } = get();
+    if (!req) return;
+    set({ phase: "loading", error: "" });
+    try {
+      const preview = await req.build(options);
+      if (get().req !== req) {
+        void BatchService.Discard(preview.planId); // fechado enquanto montava
+        return;
+      }
+      set({ preview, phase: "preview" });
+    } catch (err) {
+      set({ phase: "error", error: `${t(errorKey(err))} — ${errorDetail(err)}` });
+    }
+  };
+  const discard = () => {
+    const p = get().preview;
+    if (p && get().phase === "preview") void BatchService.Discard(p.planId);
+  };
+  return {
+    req: null,
+    phase: "loading",
+    options: { overwrite: false, preserveLease: false },
+    preview: null,
+    progress: { done: 0, total: 0 },
+    report: null,
+    error: "",
+    open: async (req) => {
+      discard();
+      set({ req, preview: null, report: null, options: { overwrite: false, preserveLease: false }, progress: { done: 0, total: 0 } });
+      await build();
+    },
+    setOptions: async (options) => {
+      discard();
+      set({ options, preview: null });
+      await build();
+    },
+    apply: async () => {
+      const { preview, req } = get();
+      if (!preview || !req) return;
+      set({ phase: "applying", progress: { done: 0, total: preview.counts.total - preview.counts.skip } });
+      running = BatchService.Apply(preview.planId);
+      try {
+        const report = await running;
+        set({ report, phase: "report" });
+      } catch (err) {
+        // Cancelado: o backend para entre grupos e grava o relatório no
+        // audit trail (a promessa cancelada não traz o resultado).
+        const canceled = (err as Error)?.name === "CancelError";
+        set({ phase: "error", error: canceled ? t("batch.canceledSeeAudit") : `${t(errorKey(err))} — ${errorDetail(err)}` });
+      } finally {
+        running = null;
+        // A árvore recarrega o que tem aberto (o watch também avisaria).
+        void useExplorer.getState().refresh(req.connId);
+        useOperations.getState().bump();
+      }
+    },
+    cancel: () => running?.cancel(),
+    close: () => {
+      if (get().phase === "applying") return; // espera o relatório
+      discard();
+      set({ req: null, preview: null, report: null });
+    },
+  };
+});
+
+Events.On("batch:progress", (ev) => {
+  const p = ev.data as { planId: string; done: number; total: number };
+  const st = useBatch.getState();
+  if (st.phase === "applying" && st.preview?.planId === p.planId) useBatch.setState({ progress: { done: p.done, total: p.total } });
+});

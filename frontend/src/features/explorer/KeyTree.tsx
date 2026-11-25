@@ -2,22 +2,25 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowDownAZ, ChevronRight, Copy, File, FilePlus2, FileWarning, Folder, FolderOpen, FolderTree, ListCollapse, Pin, Plug,
-  RefreshCw, Search, Star, Timer, TimerOff,
+  FolderInput, RefreshCw, Search, Star, Timer, TimerOff, Trash2,
 } from "lucide-react";
 import * as KeysService from "@bindings/service/keysservice";
 import { Button } from "@/components/ui/button";
 import { ContextMenu } from "@/components/ui/menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { ROOT_ID, ancestorPrefixes, displayOf, parentPrefix } from "@/lib/keys";
+import { ROOT_ID, ancestorPrefixes, displayOf, idToBytes, parentPrefix, startsWith } from "@/lib/keys";
 import { errorDetail, errorKey } from "@/lib/errors";
 import { connState, useConnections } from "@/stores/connections";
 import { bookmarkKey, useExplorer } from "@/stores/explorer";
 import { useActivity } from "@/stores/activity";
 import { useSettings, useT } from "@/stores/settings";
 import { buildRows, nodeKey, type Row } from "./rows";
-import { copyText, nodeMenu, nodePath, openDir, openKey } from "./actions";
-import { createKey } from "./write-actions";
+import { copyText, nodeMenu, nodePath, openDir, openKey, selectionMenu } from "./actions";
+import { createKey, deleteKey } from "./write-actions";
+import { deleteItems, moveItems, renameItem, selectedSources, sourcesOf } from "@/features/batch/batch-actions";
+import type { Source } from "@bindings/batch/models";
+import type { MenuItem } from "@/components/ui/menu";
 import { treeIcons } from "./icons";
 
 const ROW = 26;
@@ -158,6 +161,58 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
     activate(r);
   };
 
+  /** Vários itens selecionados e clique numa linha da seleção: menu do lote. */
+  const menuFor = (r: Extract<Row, { kind: "node" }>) => {
+    const cur = useExplorer.getState().tree(connId).selected;
+    if (cur.length > 1 && cur.includes(r.key)) {
+      const paths = nodeRows.filter((x) => cur.includes(x.key)).map((x) => nodePath(x.node));
+      return selectionMenu(connId, selectedSources(connId), paths, treeIcons);
+    }
+    return nodeMenu(connId, r.node, treeIcons);
+  };
+
+  const dragging = useRef<Source[] | null>(null);
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  const canDrop = (r: Extract<Row, { kind: "node" }>) => {
+    const items = dragging.current;
+    if (!items || !r.node.isDir) return false;
+    const target = idToBytes(r.node.prefixId);
+    // Pasta para dentro dela mesma (ou de uma subpasta) não.
+    return !items.some((s) => s.isDir && startsWith(target, idToBytes(s.id)));
+  };
+  const dnd: DnD = {
+    start: (e, r) => {
+      const cur = useExplorer.getState().tree(connId).selected;
+      dragging.current = cur.length > 1 && cur.includes(r.key) ? selectedSources(connId) : sourcesOf(r.node);
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", nodePath(r.node));
+    },
+    over: (e, r) => {
+      if (!canDrop(r)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dropOn !== r.node.prefixId) setDropOn(r.node.prefixId);
+    },
+    leave: (r) => {
+      if (dropOn === r.node.prefixId) setDropOn(null);
+    },
+    drop: (e, r) => {
+      e.preventDefault();
+      const items = dragging.current;
+      dragging.current = null;
+      setDropOn(null);
+      if (items && canDropItems(items, r)) moveItems(connId, items, r.node.prefixId);
+    },
+    end: () => {
+      dragging.current = null;
+      setDropOn(null);
+    },
+  };
+  const canDropItems = (items: Source[], r: Extract<Row, { kind: "node" }>) => {
+    const target = idToBytes(r.node.prefixId);
+    return r.node.isDir && !items.some((s) => s.isDir && startsWith(target, idToBytes(s.id)));
+  };
+
   const move = (to: number) => {
     const r = nodeRows[Math.max(0, Math.min(nodeRows.length - 1, to))];
     if (!r) return;
@@ -199,6 +254,21 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
         if (cur) {
           if (cur.node.hasValue) openKey(connId, cur.node.id);
           else activate(cur);
+        }
+        break;
+      case "Delete":
+        if (!readOnly && selected.size) {
+          e.preventDefault();
+          const sel = nodeRows.filter((r) => selected.has(r.key));
+          // Uma chave só: exclusão simples com confirmação; pastas ou várias: lote com prévia.
+          if (sel.length === 1 && !sel[0].node.isDir) deleteKey(connId, sel[0].node.id);
+          else deleteItems(connId, selectedSources(connId));
+        }
+        break;
+      case "F2":
+        if (!readOnly && cur && selected.size <= 1) {
+          e.preventDefault();
+          renameItem(connId, cur.node.isDir ? { id: cur.node.prefixId, isDir: true } : { id: cur.node.id, isDir: false });
         }
         break;
       case "c":
@@ -354,6 +424,9 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
                       pinned={pinned.has(nodeKey(r.node))}
                       favorite={favorites.has(nodeKey(r.node))}
                       onClick={onRowClick}
+                      menu={() => menuFor(r)}
+                      dnd={readOnly ? undefined : dnd}
+                      dropTarget={dropOn === r.node.prefixId && r.node.isDir}
                     />
                   ) : (
                     <AuxRow row={r} onMore={() => void ex.loadDir(connId, r.parent, true)} onRetry={() => void ex.loadDir(connId, r.parent)} />
@@ -373,13 +446,25 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
             <Copy className="h-3.5 w-3.5" />
             {t("tree.copyPaths")}
           </Button>
+          {!readOnly && (
+            <>
+              <Button size="icon" variant="ghost" aria-label={t("batch.moveN", { n: selected.size })} title={t("batch.moveN", { n: selected.size })}
+                onClick={() => moveItems(connId, selectedSources(connId))}>
+                <FolderInput className="h-3.5 w-3.5" />
+              </Button>
+              <Button size="icon" variant="ghost" aria-label={t("batch.deleteN", { n: selected.size })} title={t("batch.deleteN", { n: selected.size })}
+                onClick={() => deleteItems(connId, selectedSources(connId))}>
+                <Trash2 className="h-3.5 w-3.5 text-danger" />
+              </Button>
+            </>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function NodeRow({ connId, row, expanded, selected, pinned, favorite, onClick }: {
+function NodeRow({ connId, row, expanded, selected, pinned, favorite, onClick, menu, dnd, dropTarget }: {
   connId: string;
   row: Extract<Row, { kind: "node" }>;
   expanded: boolean;
@@ -387,13 +472,22 @@ function NodeRow({ connId, row, expanded, selected, pinned, favorite, onClick }:
   pinned: boolean;
   favorite: boolean;
   onClick: (e: React.MouseEvent, r: Extract<Row, { kind: "node" }>) => void;
+  menu: () => MenuItem[];
+  dnd?: DnD;
+  dropTarget: boolean;
 }) {
   const t = useT();
   const n = row.node;
   const Icon = n.isDir ? (expanded ? FolderOpen : Folder) : n.binary ? FileWarning : File;
   return (
-    <ContextMenu items={nodeMenu(connId, n, treeIcons)}>
+    <ContextMenu items={menu()}>
       <div
+        draggable={!!dnd}
+        onDragStart={dnd ? (e) => dnd.start(e, row) : undefined}
+        onDragOver={dnd ? (e) => dnd.over(e, row) : undefined}
+        onDragLeave={dnd ? () => dnd.leave(row) : undefined}
+        onDrop={dnd ? (e) => dnd.drop(e, row) : undefined}
+        onDragEnd={dnd ? () => dnd.end() : undefined}
         role="treeitem"
         aria-selected={selected}
         aria-expanded={n.isDir ? expanded : undefined}
@@ -403,6 +497,7 @@ function NodeRow({ connId, row, expanded, selected, pinned, favorite, onClick }:
         className={cn(
           "mx-1 flex h-full cursor-default items-center gap-1 rounded-md pr-2 text-[13px] transition-ui",
           selected ? "bg-accent-2/20 text-fg" : "text-muted hover:bg-surface/70 hover:text-fg",
+          dropTarget && "bg-accent/20 text-fg ring-1 ring-accent",
         )}
         style={{ paddingLeft: 6 + row.depth * 14 }}
       >
@@ -415,6 +510,15 @@ function NodeRow({ connId, row, expanded, selected, pinned, favorite, onClick }:
       </div>
     </ContextMenu>
   );
+}
+
+/** Arrastar e soltar: linhas arrastam (a seleção inteira, se a linha fizer parte dela); pastas recebem. */
+interface DnD {
+  start: (e: React.DragEvent, r: Extract<Row, { kind: "node" }>) => void;
+  over: (e: React.DragEvent, r: Extract<Row, { kind: "node" }>) => void;
+  leave: (r: Extract<Row, { kind: "node" }>) => void;
+  drop: (e: React.DragEvent, r: Extract<Row, { kind: "node" }>) => void;
+  end: () => void;
 }
 
 function AuxRow({ row, onMore, onRetry }: { row: Row; onMore: () => void; onRetry: () => void }) {

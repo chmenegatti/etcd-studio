@@ -39,6 +39,7 @@ import { useConnections } from "@/stores/connections";
 import { useExplorer } from "@/stores/explorer";
 import { useActivity } from "@/stores/activity";
 import { useEditors } from "@/stores/editors";
+import { useOperations } from "@/stores/operations";
 import { currentLocale, useSettings, useT } from "@/stores/settings";
 import type { MessageKey } from "@/lib/i18n";
 import { Breadcrumb } from "@/features/explorer/Breadcrumb";
@@ -219,6 +220,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
     kvRef.current = next;
     setOutside(null);
     setWrites((w) => w + 1);
+    useOperations.getState().bump();
     notify("success", t("editor.saved"), t("editor.savedRev", { rev: res.modRevision }));
   };
 

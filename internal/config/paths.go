@@ -28,6 +28,9 @@ func (p Paths) KeyPrefsFile() string { return filepath.Join(p.ConfigDir, "keypre
 // HistoryFile é o banco do histórico local de edições (valores cifrados).
 func (p Paths) HistoryFile() string { return filepath.Join(p.DataDir, "history.db") }
 
+// AuditFile é o banco do audit trail (operações e resultado por chave; sem valores).
+func (p Paths) AuditFile() string { return filepath.Join(p.DataDir, "audit.db") }
+
 // KnownHostsFile guarda as chaves de host SSH confirmadas no app.
 func (p Paths) KnownHostsFile() string { return filepath.Join(p.ConfigDir, "known_hosts") }
 

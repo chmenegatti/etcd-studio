@@ -10,7 +10,7 @@ Administrar etcd hoje é `etcdctl` no terminal ou ferramentas web/Electron pesad
 
 ## Status
 
-`em-andamento` — E0 a E4 concluídas (fundação, conexões, túnel SSH, explorador de chaves, editor e escrita); próxima: E5 (lote, movimentação, Change Preview e Audit Trail).
+`em-andamento` — E0 a E5 concluídas (fundação, conexões, túnel SSH, explorador, editor e escrita, lote com Change Preview e Audit Trail); próxima: E6 (busca e filtros).
 
 ## Notas
 

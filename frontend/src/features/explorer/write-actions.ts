@@ -5,6 +5,7 @@ import { useConnections } from "@/stores/connections";
 import { useDialogs } from "@/stores/dialogs";
 import { useEditors } from "@/stores/editors";
 import { useExplorer } from "@/stores/explorer";
+import { useOperations } from "@/stores/operations";
 import { tabId, useTabs } from "@/stores/tabs";
 import { t } from "@/stores/settings";
 import { openKey } from "./actions";
@@ -15,6 +16,7 @@ const envOf = (connId: string) => useConnections.getState().connections.find((c)
 /** A árvore recarrega sozinha pelo watch; sem atualização automática, recarrega a pasta pai na hora. */
 function refreshParent(connId: string, keyId: string) {
   void useExplorer.getState().refresh(connId, [parentPrefix(keyId, sepOf(connId))]);
+  useOperations.getState().bump(); // a escrita entrou no audit trail
 }
 
 /** Abre o diálogo de nova chave com o caminho do prefixo. */

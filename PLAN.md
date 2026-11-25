@@ -245,6 +245,8 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 
 **Pronto quando:** falha injetada no meio do lote aparece exatamente no relatório e no audit trail.
 
+**Concluída em 2026-11-25.** Teste: falha injetada numa chave do meio de 150 (e um conflito em outra) aparece exatamente no relatório, enquanto as vizinhas do mesmo grupo são aplicadas; o mesmo cenário pelo serviço aparece no audit trail. No app real, uma chave alterada entre a prévia e a aplicação falhou sozinha (11/12, "parcial", com o motivo no painel de operações). Mover por arrastar e soltar, com sobrescrita, concluiu 12/12. Decisões em `docs/adr/0007`.
+
 ### Fase 3 — Busca, importação, exportação e UX (Alta)
 
 #### E6 — Busca e filtros

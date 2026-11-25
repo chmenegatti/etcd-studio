@@ -1,6 +1,7 @@
 import { Clipboard } from "@wailsio/runtime";
 import * as KeysService from "@bindings/service/keysservice";
 import type { Node } from "@bindings/explorer/models";
+import type { Source } from "@bindings/batch/models";
 import type { MenuItem } from "@/components/ui/menu";
 import { displayOf } from "@/lib/keys";
 import { errorDetail, errorKey } from "@/lib/errors";
@@ -9,6 +10,7 @@ import { bookmarkOf, isMarked, useExplorer } from "@/stores/explorer";
 import { useTabs } from "@/stores/tabs";
 import { useConnections } from "@/stores/connections";
 import { createKey, createPrefix, deleteKey, duplicateKey } from "./write-actions";
+import { deleteItems, moveItems, renameItem, sourcesOf } from "@/features/batch/batch-actions";
 import { t } from "@/stores/settings";
 
 export const openKey = (connId: string, id: string) => useTabs.getState().open("key", connId, id);
@@ -39,6 +41,19 @@ export async function copyValue(connId: string, id: string) {
   }
 }
 
+/** Menu para vários itens selecionados na árvore. */
+export function selectionMenu(connId: string, sources: Source[], paths: string[], icons: Record<string, React.ReactNode>): MenuItem[] {
+  const readOnly = !!useConnections.getState().connections.find((c) => c.id === connId)?.readOnly;
+  const items: MenuItem[] = [{ label: t("tree.copyPaths"), icon: icons.copy, shortcut: "Ctrl+C", onSelect: () => void copyText(paths.join("\n")) }];
+  if (!readOnly) {
+    items.push(
+      { label: t("batch.moveN", { n: paths.length }), icon: icons.move, separatorBefore: true, onSelect: () => moveItems(connId, sources) },
+      { label: t("batch.deleteN", { n: paths.length }), icon: icons.delete, danger: true, shortcut: "Del", onSelect: () => deleteItems(connId, sources) },
+    );
+  }
+  return items;
+}
+
 /** Menu de contexto de um nó (árvore e tabela de diretório). */
 export function nodeMenu(connId: string, n: Node, icons: Record<string, React.ReactNode>): MenuItem[] {
   const ex = useExplorer.getState();
@@ -61,10 +76,17 @@ export function nodeMenu(connId: string, n: Node, icons: Record<string, React.Re
       );
     }
     if (n.hasValue) {
-      items.push(
-        { label: t("write.duplicate"), icon: icons.duplicate, separatorBefore: !n.isDir, onSelect: () => duplicateKey(connId, n.id) },
-        { label: t("write.delete"), icon: icons.delete, danger: true, onSelect: () => deleteKey(connId, n.id) },
-      );
+      items.push({ label: t("write.duplicate"), icon: icons.duplicate, separatorBefore: !n.isDir, onSelect: () => duplicateKey(connId, n.id) });
+    }
+    const src = n.isDir ? { id: n.prefixId, isDir: true } : { id: n.id, isDir: false };
+    items.push(
+      { label: n.isDir ? t("batch.renameDir") : t("batch.rename"), icon: icons.rename, shortcut: "F2", onSelect: () => renameItem(connId, src) },
+      { label: t("batch.moveTo"), icon: icons.move, onSelect: () => moveItems(connId, sourcesOf(n)) },
+    );
+    if (n.isDir) {
+      items.push({ label: t("batch.deleteDir"), icon: icons.delete, danger: true, shortcut: "Del", onSelect: () => deleteItems(connId, sourcesOf(n)) });
+    } else if (n.hasValue) {
+      items.push({ label: t("write.delete"), icon: icons.delete, danger: true, shortcut: "Del", onSelect: () => deleteKey(connId, n.id) });
     }
   }
   items.push(

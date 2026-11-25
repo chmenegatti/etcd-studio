@@ -17,8 +17,10 @@ func TestServiceBindingSurface(t *testing.T) {
 		"ConnectionService": {"Connect", "Delete", "Disconnect", "DiscoverContainers", "Duplicate", "ExportProfiles",
 			"ImportProfiles", "List", "MoveToGroup", "RenameGroup", "Reorder", "SSHConfigHosts", "Save", "SetFavorite",
 			"SetGroups", "Statuses", "Test", "TrustHostKey"},
-		"KeysService": {"GetKey", "KeyPrefs", "ListChildren", "ResolvePath", "SetAutoRefresh", "ToggleBookmark"},
-		"EditService": {"Create", "Delete", "Duplicate", "History", "HistoryValues", "Minify", "Pretty", "Save", "Validate"},
+		"KeysService":  {"GetKey", "KeyPrefs", "ListChildren", "ResolvePath", "SetAutoRefresh", "ToggleBookmark"},
+		"EditService":  {"Create", "Delete", "Duplicate", "History", "HistoryValues", "Minify", "Pretty", "Save", "Validate"},
+		"BatchService": {"Apply", "Discard", "PlanDelete", "PlanMove", "PlanRename"},
+		"AuditService": {"Items", "List"},
 	}
 	for name, typ := range map[string]reflect.Type{
 		"SettingsService":   reflect.TypeOf(&SettingsService{}),
@@ -26,6 +28,8 @@ func TestServiceBindingSurface(t *testing.T) {
 		"ConnectionService": reflect.TypeOf(&ConnectionService{}),
 		"KeysService":       reflect.TypeOf(&KeysService{}),
 		"EditService":       reflect.TypeOf(&EditService{}),
+		"BatchService":      reflect.TypeOf(&BatchService{}),
+		"AuditService":      reflect.TypeOf(&AuditService{}),
 	} {
 		var got []string
 		for i := 0; i < typ.NumMethod(); i++ {

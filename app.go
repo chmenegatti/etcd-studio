@@ -9,6 +9,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"etcdstudio/internal/audit"
 	"etcdstudio/internal/config"
 	"etcdstudio/internal/discovery"
 	"etcdstudio/internal/domain"
@@ -25,6 +26,7 @@ import (
 func init() {
 	application.RegisterEvent[etcd.StatusEvent](service.EventConnectionStatus)
 	application.RegisterEvent[service.KeysChanged](service.EventKeysChanged)
+	application.RegisterEvent[service.BatchProgress](service.EventBatchProgress)
 }
 
 // healthInterval: frequência da checagem de saúde das sessões abertas.
@@ -86,7 +88,18 @@ func run() error {
 	if !hist.Enabled() {
 		log.Warn("histórico local de edições desligado: sem chaveiro para cifrar os valores")
 	}
-	editSvc := service.NewEditService(sessions, hist, log)
+	auditLog, err := audit.Open(context.Background(), paths.AuditFile())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = auditLog.Close() }()
+	editSvc := service.NewEditService(sessions, hist, auditLog, log)
+	batchSvc := service.NewBatchService(sessions, auditLog, func(p service.BatchProgress) {
+		if app != nil {
+			app.Event.Emit(service.EventBatchProgress, p)
+		}
+	}, log)
+	auditSvc := service.NewAuditService(auditLog)
 	service.ConfigureOnDelete(connSvc, func(id string) {
 		if err := keyPrefs.DeleteConnection(id); err != nil {
 			log.Warn("apagar marcações", "conn", id, "err", err)
@@ -112,6 +125,8 @@ func run() error {
 			application.NewServiceWithOptions(connSvc, serviceOpts),
 			application.NewServiceWithOptions(keysSvc, serviceOpts),
 			application.NewServiceWithOptions(editSvc, serviceOpts),
+			application.NewServiceWithOptions(batchSvc, serviceOpts),
+			application.NewServiceWithOptions(auditSvc, serviceOpts),
 		},
 		OnShutdown:   sessions.CloseAll,
 		MarshalError: domain.MarshalError,

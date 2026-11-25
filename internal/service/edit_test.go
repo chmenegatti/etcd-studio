@@ -30,7 +30,7 @@ func editFixture(t *testing.T, readOnly bool) (*EditService, *etcdtest.Server) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Close() })
-	return NewEditService(m, h, quietLog()), srv
+	return NewEditService(m, h, nil, quietLog()), srv
 }
 
 func TestEditServiceFlowAndHistory(t *testing.T) {
