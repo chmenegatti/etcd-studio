@@ -16,6 +16,9 @@ func TestPasswordRoundTrip(t *testing.T) {
 	if !v.Available() {
 		t.Fatal("chaveiro em memória deveria estar disponível")
 	}
+	if len(kr.m) != 0 {
+		t.Fatalf("a sondagem não deve gravar no chaveiro do usuário: %v", kr.m)
+	}
 	persisted, err := v.SetPassword("c1", "s3nh4")
 	if err != nil || !persisted {
 		t.Fatalf("persisted=%v err=%v", persisted, err)

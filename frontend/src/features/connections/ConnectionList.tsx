@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, Database, FolderPlus, Lock, MoreHorizontal, Pencil, Plus, Search, Star, Trash2, Upload, Download } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import type { Connection } from "@bindings/domain/models";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, DropdownMenu } from "@/components/ui/menu";
@@ -17,7 +18,8 @@ import { menuIcons } from "./icons";
 /** Conexões na barra lateral: favoritas, grupos e sem grupo. */
 export function ConnectionList() {
   const t = useT();
-  const { loaded, connections, groups } = useConnections();
+  // Seletor raso: eventos de saúde (a cada 5 s por conexão) não re-renderizam a lista inteira.
+  const { loaded, connections, groups } = useConnections(useShallow((s) => ({ loaded: s.loaded, connections: s.connections, groups: s.groups })));
   const openEditor = useDialogs((s) => s.openEditor);
   const [filter, setFilter] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});

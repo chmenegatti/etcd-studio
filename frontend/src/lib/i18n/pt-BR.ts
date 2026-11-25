@@ -94,6 +94,7 @@ export const ptBR = {
   "sidebar.filter": "Filtrar conexões",
   "sidebar.more": "Mais ações",
 
+  "conn.loadFailed": "Não foi possível ler as conexões salvas; o arquivo não foi alterado",
   "conn.new": "Nova conexão",
   "conn.connect": "Conectar",
   "conn.disconnect": "Desconectar",

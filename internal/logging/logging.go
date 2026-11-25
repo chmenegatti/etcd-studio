@@ -23,6 +23,9 @@ const maxLogBytes = 5 << 20
 var sensitive = []string{
 	"password", "passwd", "passphrase", "secret", "token", "privatekey",
 	"keypem", "credential", "authorization", "cookie", "value",
+	// O Wails, em nível Debug, loga argumentos e resultado de toda chamada
+	// ("Binding call complete"): senha do Connect, valores de chaves…
+	"args", "result",
 }
 
 // IsSensitive diz se um atributo com esse nome deve ser ocultado.

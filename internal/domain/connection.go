@@ -171,8 +171,14 @@ func NormalizeEndpoint(raw string, tlsEnabled bool) (string, error) {
 		if u.Scheme != scheme {
 			return "", fmt.Errorf("%q usa %s, mas o TLS está %s", raw, u.Scheme, map[bool]string{true: "ligado", false: "desligado"}[tlsEnabled])
 		}
+		if u.User != nil {
+			return "", fmt.Errorf("não coloque usuário/senha no endpoint; use os campos de autenticação")
+		}
 		if u.Path != "" && u.Path != "/" {
 			return "", fmt.Errorf("endpoint não deve ter caminho: %q", raw)
+		}
+		if u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+			return "", fmt.Errorf("endpoint não deve ter parâmetros: %q", raw)
 		}
 		hostport = u.Host
 	}
@@ -184,13 +190,30 @@ func NormalizeEndpoint(raw string, tlsEnabled bool) (string, error) {
 		}
 		host = strings.Trim(host, "[]")
 	}
-	if host == "" || strings.ContainsAny(host, " /") {
+	if !validHost(host) {
 		return "", fmt.Errorf("endpoint inválido: %q", raw)
 	}
 	if p, err := parsePort(port); err != nil || p == 0 {
 		return "", fmt.Errorf("porta inválida em %q", raw)
 	}
 	return scheme + "://" + net.JoinHostPort(host, port), nil
+}
+
+// validHost aceita IP (v4/v6) ou nome DNS (letras, dígitos, '-', '_', '.').
+func validHost(h string) bool {
+	if net.ParseIP(h) != nil {
+		return true
+	}
+	if h == "" || len(h) > 253 || h[0] == '.' || h[0] == '-' || h[len(h)-1] == '-' {
+		return false
+	}
+	for _, r := range h {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_'
+		if !ok {
+			return false
+		}
+	}
+	return !strings.Contains(h, "..")
 }
 
 func parsePort(s string) (int, error) {

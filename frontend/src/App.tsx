@@ -2,11 +2,13 @@ import { useEffect } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Toaster } from "@/components/ui/toaster";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useSettings, useResolvedTheme } from "@/stores/settings";
+import { t, useSettings, useResolvedTheme } from "@/stores/settings";
 import { applyDocument } from "@/lib/theme";
 import { resolveLocale } from "@/lib/i18n";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useConnections } from "@/stores/connections";
+import { useActivity } from "@/stores/activity";
+import { errorDetail } from "@/lib/errors";
 import { ConnectionEditor } from "@/features/connections/ConnectionEditor";
 import { PasswordPrompt } from "@/features/connections/PasswordPrompt";
 import { ConfirmDialog } from "@/features/connections/ConfirmDialog";
@@ -23,7 +25,11 @@ export function App() {
   const loadConnections = useConnections((s) => s.load);
   useEffect(() => {
     load().catch(() => useSettings.setState({ settings: null }));
-    loadConnections().catch(() => useConnections.setState({ loaded: true }));
+    loadConnections().catch((err) => {
+      // Ex.: connections.json corrompido. O arquivo não é sobrescrito; o usuário precisa saber.
+      useConnections.setState({ loaded: true });
+      useActivity.getState().notify("error", t("conn.loadFailed"), errorDetail(err));
+    });
   }, [load, loadConnections]);
 
   useEffect(() => applyDocument(theme, locale, animations), [theme, locale, animations]);

@@ -35,7 +35,7 @@ Visão dos componentes, responsabilidades e comunicação frontend ↔ backend. 
 | `devscript.go` | Harness de verificação: `ETCD_STUDIO_SCRIPT` executa JS na janela, `ETCD_STUDIO_QUIT_AFTER` encerra. |
 | `internal/domain` | Tipos compartilhados e o modelo de erro (`Error{Code, Message, Details}`). Não importa nada do projeto. |
 | `internal/config` | Diretórios por sistema (`os.UserConfigDir`/`UserCacheDir`); `ETCD_STUDIO_HOME` concentra tudo numa pasta. |
-| `internal/logging` | `slog` JSON em arquivo com **redação** de atributos sensíveis (senha, token, chave privada, valor de chave) e rotação simples. |
+| `internal/logging` | `slog` JSON em arquivo com **redação** de atributos sensíveis (senha, token, chave privada, valor de chave, e `args`/`result` que o Wails loga em nível Debug) e rotação simples. |
 | `internal/settings` | Preferências em `settings.json`: leitura tolerante (corrompido → `.bak` + padrões), gravação atômica `0600`, normalização. |
 | `internal/fsutil` | Gravação atômica (temporário + rename) usada por todos os stores. |
 | `internal/store` | `connections.json` (perfis **sem segredos**, grupos, ordem) e exportação/importação de perfis (`etcd-studio/profiles`, sem senha nem chave). |
@@ -65,7 +65,9 @@ Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS 
 ```
 
 - Sem senha disponível e com usuário configurado: erro `password_required` → o frontend pede a senha (opção de guardar no chaveiro).
-- Somente leitura é aplicado no `KV` da sessão: `Put`, `Delete` e `Txn` com escrita devolvem `read_only` antes de chegar ao etcd.
+- Somente leitura é aplicado no `KV` da sessão: `Put`, `Delete` e `Txn` com escrita devolvem `read_only` antes de chegar ao etcd. O `*clientv3.Client` da sessão **não é exportado**: capacidades novas entram como métodos de `Session` (hoje `Watch`), para que nenhum serviço contorne o guarda.
+- O cliente da sessão não herda o `ctx` da chamada: o Wails cancela esse contexto quando o método retorna, e o clientv3 usa `Config.Context` para token, autosync e o pacote `concurrency`. O `ctx` da chamada vale só para sondagem e `Inspect` (cancelamento do usuário).
+- Monitor: `Inspect` a cada 5 s; sondagem TCP+TLS só para endpoints que falharam na última leitura (sem handshake TLS periódico nos saudáveis).
 - Editar uma conexão fecha a sessão aberta (a configuração antiga deixa de valer).
 
 ### Arquivos do usuário

@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNormalizeEndpoint(t *testing.T) {
 	ok := []struct {
@@ -76,4 +79,40 @@ func TestNormalizeDefaults(t *testing.T) {
 	if c.Name != "x" || len(c.Endpoints) != 1 || c.Separator != "/" || c.DialTimeoutSec != DefaultDialTimeoutSec || c.TLS.CAPath != "" || c.Kind != KindRemote {
 		t.Fatalf("got %+v", c)
 	}
+}
+
+func TestNormalizeEndpointRejectsCredentialsAndJunk(t *testing.T) {
+	for _, in := range []string{
+		"http://root:s3nh4@h:2379", // senha iria em texto puro para connections.json
+		"http://root@h:2379",
+		"http://h:2379?x=1",
+		"http://h:2379#frag",
+		"user@h:2379",
+		"h\t:2379",
+	} {
+		if got, err := NormalizeEndpoint(in, false); err == nil {
+			t.Errorf("%q deveria ser recusado, virou %q", in, got)
+		}
+	}
+}
+
+func FuzzNormalizeEndpoint(f *testing.F) {
+	for _, s := range []string{"localhost:2379", "http://[::1]:2379", "https://h", "h:65535", "::", "http://u:p@h:1", "[", "h:"} {
+		f.Add(s, false)
+		f.Add(s, true)
+	}
+	f.Fuzz(func(t *testing.T, raw string, tls bool) {
+		out, err := NormalizeEndpoint(raw, tls)
+		if err != nil {
+			return
+		}
+		// Saída válida é estável (normalizar de novo dá o mesmo) e não carrega credenciais.
+		again, err := NormalizeEndpoint(out, tls)
+		if err != nil || again != out {
+			t.Fatalf("instável: %q -> %q -> %q (%v)", raw, out, again, err)
+		}
+		if strings.Contains(out, "@") {
+			t.Fatalf("credenciais na saída: %q", out)
+		}
+	})
 }

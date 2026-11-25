@@ -95,14 +95,11 @@ func New(kr Keyring, keysDir string) *Vault {
 	return v
 }
 
+// probe lê um item que normalmente não existe: "não encontrado" prova que o
+// chaveiro responde, sem gravar nada no chaveiro do usuário a cada abertura.
 func probe(kr Keyring) bool {
-	const user = "probe"
-	if err := kr.Set(Service, user, "ok"); err != nil {
-		return false
-	}
-	got, err := kr.Get(Service, user)
-	_ = kr.Delete(Service, user)
-	return err == nil && got == "ok"
+	_, err := kr.Get(Service, "probe")
+	return err == nil || errors.Is(err, ErrNotFound)
 }
 
 // Available diz se o chaveiro do sistema está acessível.

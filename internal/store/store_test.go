@@ -68,24 +68,51 @@ func TestConnectionsCRUD(t *testing.T) {
 }
 
 func TestProfilesExportStripsSecretsAndLocalData(t *testing.T) {
-	c := conn("a", "A", "")
-	c.HasPassword, c.TLS = true, domain.TLS{Enabled: true, CertPath: "/c", KeyStored: true}
-	c.LastUsedAt, c.Order = 123, 4
-	b, err := ExportProfiles([]domain.Connection{c})
+	c := conn("a", "A", "grupo")
+	c.Username, c.HasPassword = "root", true
+	c.Environment, c.ReadOnly = domain.EnvProd, true
+	c.LastUsedAt, c.CreatedAt, c.Order = 123456789, 987654321, 4
+	withKey := conn("b", "B", "")
+	withKey.TLS = domain.TLS{Enabled: true, CAPath: "/ca.pem", CertPath: "/c.pem", KeyStored: true}
+
+	b, err := ExportProfiles([]domain.Connection{c, withKey})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), `"hasPassword": true`) || strings.Contains(string(b), `"keyStored": true`) || strings.Contains(string(b), "123") {
-		t.Fatalf("export vazou dado local: %s", b)
+	for _, leak := range []string{`"hasPassword": true`, `"keyStored": true`, "123456789", "987654321"} {
+		if strings.Contains(string(b), leak) {
+			t.Fatalf("export vazou %s: %s", leak, b)
+		}
 	}
+	// A com usuário e ambiente volta íntegra; B (cert sem chave fora do cofre) é recusada.
+	if _, err := ParseProfiles(b); domain.CodeOf(err) != domain.CodeInvalidArgument {
+		t.Fatalf("perfil com certificado sem chave deveria ser recusado: %v", err)
+	}
+	b, _ = ExportProfiles([]domain.Connection{c})
 	got, err := ParseProfiles(b)
 	if err != nil {
-		// cert sem chave após remover keyStored é inválido: esperado
-		if domain.CodeOf(err) != domain.CodeInvalidArgument {
-			t.Fatal(err)
-		}
-	} else if got[0].HasPassword {
-		t.Fatal("import trouxe senha")
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].HasPassword || got[0].Username != "root" || got[0].Environment != domain.EnvProd || !got[0].ReadOnly || got[0].Group != "grupo" {
+		t.Fatalf("ida e volta: %+v", got)
+	}
+}
+
+func TestCorruptedConnectionsFileIsNotOverwritten(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c.json")
+	if err := os.WriteFile(path, []byte(`{"connections":[{"id":"x"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := NewConnections(path)
+	if _, _, err := s.List(); err == nil {
+		t.Fatal("arquivo corrompido deveria dar erro")
+	}
+	if err := s.Upsert(conn("n", "Nova", "")); err == nil {
+		t.Fatal("gravar sobre arquivo corrompido apagaria as conexões do usuário")
+	}
+	raw, _ := os.ReadFile(path)
+	if string(raw) != `{"connections":[{"id":"x"` {
+		t.Fatal("arquivo corrompido foi alterado")
 	}
 }
 

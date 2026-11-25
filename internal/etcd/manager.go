@@ -32,11 +32,14 @@ type StatusEvent struct {
 	At           int64        `json:"at"` // unix ms
 }
 
-// Session é uma conexão aberta.
+// Session é uma conexão aberta. O cliente etcd não é exposto: toda escrita
+// passa por KV, que recusa escritas quando a conexão é somente leitura. Novas
+// capacidades (watch, maintenance…) entram como métodos aqui, com o mesmo
+// cuidado.
 type Session struct {
 	Conn   domain.Connection
-	Client *clientv3.Client
 	KV     KV // somente leitura se Conn.ReadOnly
+	client *clientv3.Client
 
 	tls  *tls.Config
 	dial DialFunc
@@ -45,6 +48,11 @@ type Session struct {
 	last   StatusEvent
 	cancel context.CancelFunc
 	done   chan struct{}
+}
+
+// Watch observa uma chave ou prefixo (somente leitura; permitido sempre).
+func (s *Session) Watch(ctx context.Context, key string, opts ...clientv3.OpOption) clientv3.WatchChan {
+	return s.client.Watch(ctx, key, opts...)
 }
 
 // Status devolve o último estado conhecido.
@@ -81,7 +89,7 @@ func (m *Manager) SetDialer(f func(domain.Connection) DialFunc) { m.dialer = f }
 
 // Test conecta sem guardar a sessão e devolve o diagnóstico completo.
 func (m *Manager) Test(ctx context.Context, c domain.Connection, cred Credentials) (ClusterInfo, error) {
-	cli, unreachable, err := m.open(ctx, c, cred)
+	cli, unreachable, err := m.open(ctx, c, cred, false)
 	if err != nil {
 		return ClusterInfo{}, err
 	}
@@ -97,7 +105,7 @@ func (m *Manager) Connect(ctx context.Context, c domain.Connection, cred Credent
 		}
 	}
 	m.publish(nil, StatusEvent{ID: c.ID, State: StateConnecting})
-	cli, unreachable, err := m.open(ctx, c, cred)
+	cli, unreachable, err := m.open(ctx, c, cred, true)
 	if err != nil {
 		m.publish(nil, failed(c.ID, StateDisconnected, err))
 		return ClusterInfo{}, err
@@ -114,7 +122,7 @@ func (m *Manager) Connect(ctx context.Context, c domain.Connection, cred Credent
 	}
 	mctx, cancel := context.WithCancel(context.Background())
 	tlsCfg, _ := TLSConfig(c, cred)
-	s := &Session{Conn: c, Client: cli, KV: kv, tls: tlsCfg, dial: m.dialer(c), cancel: cancel, done: make(chan struct{})}
+	s := &Session{Conn: c, KV: kv, client: cli, tls: tlsCfg, dial: m.dialer(c), cancel: cancel, done: make(chan struct{})}
 	m.mu.Lock()
 	if old := m.sessions[c.ID]; old != nil { // corrida: outra chamada conectou antes
 		m.mu.Unlock()
@@ -132,7 +140,10 @@ func (m *Manager) Connect(ctx context.Context, c domain.Connection, cred Credent
 
 // open sonda o transporte de todos os endpoints em paralelo (diagnóstico
 // preciso e rápido) e cria o cliente. Devolve os endpoints inalcançáveis.
-func (m *Manager) open(ctx context.Context, c domain.Connection, cred Credentials) (*clientv3.Client, map[string]error, error) {
+// longLived: o cliente vai durar além da chamada (sessão) e não pode herdar
+// ctx — o Wails cancela o contexto da chamada quando o método retorna, e o
+// clientv3 usa Config.Context para token, autosync e o pacote concurrency.
+func (m *Manager) open(ctx context.Context, c domain.Connection, cred Credentials, longLived bool) (*clientv3.Client, map[string]error, error) {
 	dial := m.dialer(c)
 	cfg, err := ClientConfig(c, cred, dial)
 	if err != nil {
@@ -145,7 +156,9 @@ func (m *Manager) open(ctx context.Context, c domain.Connection, cred Credential
 		}
 		return nil, nil, unreachable[cfg.Endpoints[0]]
 	}
-	cfg.Context = ctx
+	if !longLived {
+		cfg.Context = ctx
+	}
 	cli, err := clientv3.New(cfg)
 	if err != nil {
 		return nil, nil, classify(err)
@@ -186,8 +199,10 @@ func (m *Manager) monitor(ctx context.Context, s *Session) {
 			return
 		case <-t.C:
 		}
-		unreachable := probeAll(ctx, clientv3.Config{Endpoints: s.Client.Endpoints(), TLS: s.tls, DialTimeout: time.Duration(s.Conn.DialTimeoutSec) * time.Second}, s.dial)
-		info, err := Inspect(ctx, s.Client, timeout, unreachable)
+		// Sondagem de transporte (TCP+TLS) só para endpoints que falharam na
+		// última checagem: evita um handshake TLS por endpoint a cada 5 s.
+		unreachable := probeAll(ctx, clientv3.Config{Endpoints: unhealthy(s.Status().Info), TLS: s.tls, DialTimeout: time.Duration(s.Conn.DialTimeoutSec) * time.Second}, s.dial)
+		info, err := Inspect(ctx, s.client, timeout, unreachable)
 		if ctx.Err() != nil {
 			return
 		}
@@ -203,6 +218,20 @@ func (m *Manager) monitor(ctx context.Context, s *Session) {
 	}
 }
 
+// unhealthy lista endpoints que falharam na última leitura de saúde.
+func unhealthy(info *ClusterInfo) []string {
+	if info == nil {
+		return nil
+	}
+	var out []string
+	for _, e := range info.Endpoints {
+		if !e.OK {
+			out = append(out, e.Endpoint)
+		}
+	}
+	return out
+}
+
 // Disconnect fecha a sessão (sem erro se não houver).
 func (m *Manager) Disconnect(id string) {
 	m.mu.Lock()
@@ -214,7 +243,7 @@ func (m *Manager) Disconnect(id string) {
 	}
 	s.cancel()
 	<-s.done
-	_ = s.Client.Close()
+	_ = s.client.Close()
 	m.publish(nil, StatusEvent{ID: id, State: StateDisconnected})
 	m.log.Info("desconectado", "conn", id)
 }

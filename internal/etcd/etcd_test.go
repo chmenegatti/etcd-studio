@@ -331,3 +331,53 @@ func TestSeveralClustersAtOnce(t *testing.T) {
 		t.Fatal("desconectar uma não pode afetar a outra")
 	}
 }
+
+// O Wails cancela o contexto da chamada quando o método retorna. A sessão
+// aberta por Connect não pode depender desse contexto.
+func TestSessionSurvivesCallerContextCancel(t *testing.T) {
+	srv := etcdtest.Start(t)
+	m := newManager(&events{})
+	defer m.CloseAll()
+	ctx, cancel := context.WithCancel(context.Background())
+	if _, err := m.Connect(ctx, connFor(srv.Endpoint), Credentials{}); err != nil {
+		t.Fatal(err)
+	}
+	cancel() // como o Wails faz ao fim da chamada
+	time.Sleep(100 * time.Millisecond)
+	s, _ := m.Session("c1")
+	if err := s.client.Ctx().Err(); err != nil {
+		t.Fatalf("contexto do cliente da sessão foi cancelado junto com o da chamada: %v", err)
+	}
+	gctx, gcancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer gcancel()
+	if _, err := s.KV.Get(gctx, "/x"); err != nil {
+		t.Fatalf("sessão morreu junto com o contexto da chamada: %v", err)
+	}
+}
+
+func TestSessionWatchSurvivesCallerContextCancel(t *testing.T) {
+	srv := etcdtest.Start(t)
+	m := newManager(&events{})
+	defer m.CloseAll()
+	ctx, cancel := context.WithCancel(context.Background())
+	if _, err := m.Connect(ctx, connFor(srv.Endpoint), Credentials{}); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	s, _ := m.Session("c1")
+	wctx, wcancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer wcancel()
+	ch := s.Watch(wctx, "/w")
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		_, _ = srv.Client(t).Put(context.Background(), "/w", "v")
+	}()
+	select {
+	case resp, ok := <-ch:
+		if !ok || resp.Err() != nil || len(resp.Events) != 1 {
+			t.Fatalf("watch quebrado após cancelar o contexto da chamada: ok=%v err=%v", ok, resp.Err())
+		}
+	case <-wctx.Done():
+		t.Fatal("watch não entregou evento")
+	}
+}

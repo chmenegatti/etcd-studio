@@ -16,6 +16,9 @@ A E1 precisava guardar credenciais com segurança nos três sistemas, dar diagn�
 - **Somente leitura** é aplicado no backend (`etcd.ReadOnly` envolve o KV da sessão), não só na interface. PROD liga somente leitura por padrão no editor.
 - TLS: versão mínima 1.2 e validação de certificado sempre ligada; não há opção de ignorar a validação.
 
+- **Endpoints** são validados por lista permitida (IP ou nome DNS); URL com usuário/senha, parâmetros ou fragmento é recusada — a senha iria em texto puro para `connections.json`. O parser tem teste de fuzz.
+- O chaveiro é sondado por **leitura** de um item inexistente (sem gravar nada no chaveiro do usuário a cada abertura).
+
 ## Consequências
 
 - Descoberta de contêineres usa o socket Unix do Docker/Podman; no Windows (pipe nomeado) fica para depois — informar o endpoint à mão.

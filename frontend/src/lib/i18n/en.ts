@@ -78,7 +78,7 @@ export const en: Record<MessageKey, string> = {
 
   "env.none": "None",
   "env.dev": "DEV",
-  "env.hml": "STG",
+  "env.hml": "HML",
   "env.qa": "QA",
   "env.prod": "PROD",
 
@@ -94,6 +94,7 @@ export const en: Record<MessageKey, string> = {
   "sidebar.filter": "Filter connections",
   "sidebar.more": "More actions",
 
+  "conn.loadFailed": "Could not read saved connections; the file was left untouched",
   "conn.new": "New connection",
   "conn.connect": "Connect",
   "conn.disconnect": "Disconnect",

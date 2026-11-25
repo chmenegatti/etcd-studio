@@ -21,10 +21,12 @@ func TestRedaction(t *testing.T) {
 		"private_key", "-----BEGIN KEY-----",
 		slog.Group("tls", slog.String("keyPEM", "pem-secreto")),
 		"value", "valor-da-chave",
+		"args", `[{"password":"pw-do-wails"}]`,
+		"result", "resultado-sensivel",
 		"endpoint", "10.0.0.1:2379",
 	)
 	out := buf.String()
-	for _, leak := range []string{"s3nh4-secreta", "BEGIN KEY", "pem-secreto", "valor-da-chave"} {
+	for _, leak := range []string{"s3nh4-secreta", "BEGIN KEY", "pem-secreto", "valor-da-chave", "pw-do-wails", "resultado-sensivel"} {
 		if strings.Contains(out, leak) {
 			t.Fatalf("vazou %q no log: %s", leak, out)
 		}
