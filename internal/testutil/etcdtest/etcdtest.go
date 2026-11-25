@@ -40,6 +40,9 @@ func StartWith(t testing.TB, o Options) *Server {
 	cfg := embed.NewConfig()
 	cfg.Dir = t.TempDir()
 	cfg.LogLevel = "error"
+	// Clusters reais às vezes sobem o limite padrão (1,5 MiB) para guardar
+	// valores grandes; os testes de valor grande precisam disso.
+	cfg.MaxRequestBytes = 8 << 20
 	cfg.Logger = "zap"
 	scheme := "http"
 	var certs *Certs
@@ -108,7 +111,7 @@ func (s *Server) Restart(t testing.TB) {
 }
 
 func (s *Server) clientConfig() clientv3.Config {
-	cfg := clientv3.Config{Endpoints: []string{s.Endpoint}, DialTimeout: 5 * time.Second}
+	cfg := clientv3.Config{Endpoints: []string{s.Endpoint}, DialTimeout: 5 * time.Second, MaxCallSendMsgSize: 16 << 20}
 	if s.Certs != nil {
 		info := transport.TLSInfo{CertFile: s.Certs.ClientCert, KeyFile: s.Certs.ClientKey, TrustedCAFile: s.Certs.CA}
 		tc, err := info.ClientConfig()

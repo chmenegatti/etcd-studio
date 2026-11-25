@@ -60,3 +60,14 @@ export function breadcrumb(id: string, sep: string): { label: string; prefixId: 
   if (start < b.length) out.push({ label: decoder.decode(b.slice(start)), prefixId: "" });
   return out;
 }
+
+/** ID de um caminho digitado (texto UTF-8). */
+export function textToId(s: string): string {
+  return bytesToId(new TextEncoder().encode(s));
+}
+
+/** Prefixo pai (pasta) de uma chave ou pasta; raiz se não houver separador. */
+export function parentPrefix(id: string, sep: string): string {
+  const a = ancestorPrefixes(id, sep);
+  return a[a.length - 1];
+}

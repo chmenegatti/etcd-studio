@@ -37,7 +37,16 @@ export interface HostKeyRequest {
   onTrusted: () => void;
 }
 
+/** Nova chave: conexão e caminho inicial (o prefixo onde foi pedida). */
+export interface CreateKeyRequest {
+  connId: string;
+  initialPath: string;
+}
+
 interface DialogsState {
+  createKey: CreateKeyRequest | null;
+  askCreateKey: (req: CreateKeyRequest) => void;
+  closeCreateKey: () => void;
   /** Editor de conexão: null fechado; conexão vazia = nova. */
   editor: { connection: Connection | null } | null;
   passwordFor: { id: string; kind: SecretKind; carry: ConnectSecrets; remember: boolean } | null;
@@ -57,6 +66,9 @@ interface DialogsState {
 }
 
 export const useDialogs = create<DialogsState>((set) => ({
+  createKey: null,
+  askCreateKey: (req) => set({ createKey: req }),
+  closeCreateKey: () => set({ createKey: null }),
   editor: null,
   passwordFor: null,
   hostKey: null,

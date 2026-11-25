@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowLeft, ArrowRight, ArrowUp, File, FileWarning, Folder, Pin, RefreshCw, Search, Star } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, File, FilePlus2, FileWarning, Folder, FolderPlus, Pin, RefreshCw, Search, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ContextMenu } from "@/components/ui/menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +13,7 @@ import { useTabs } from "@/stores/tabs";
 import { nodeKey, sortChildren } from "./rows";
 import { Breadcrumb } from "./Breadcrumb";
 import { nodeMenu, openKey } from "./actions";
+import { createKey, createPrefix } from "./write-actions";
 import { treeIcons } from "./icons";
 import type { Node } from "@bindings/explorer/models";
 
@@ -47,6 +48,7 @@ export function DirView({ tabId, connId, prefixId }: { tabId: string; connId: st
   }, [dir?.children, sort, pinned, filter]);
   const v = useVirtualizer({ count: items.length, getScrollElement: () => scrollRef.current, estimateSize: () => ROW, overscan: 15 });
 
+  const readOnly = useConnections((s) => !!s.connections.find((c) => c.id === connId)?.readOnly);
   const go = (p: string) => navigate(tabId, p);
   const up = () => {
     const anc = ancestorPrefixes(prefixId, sep);
@@ -79,6 +81,16 @@ export function DirView({ tabId, connId, prefixId }: { tabId: string; connId: st
             className="h-7 w-48 rounded-lg border border-line bg-bg/60 pr-2 pl-8 text-xs text-fg placeholder:text-faint focus:border-accent-2 focus:outline-none"
           />
         </div>
+        {!readOnly && (
+          <>
+            <Button size="icon" variant="ghost" aria-label={t("write.newKeyHere")} title={t("write.newKeyHere")} onClick={() => createKey(connId, prefixId)}>
+              <FilePlus2 className="h-4 w-4" />
+            </Button>
+            <Button size="icon" variant="ghost" aria-label={t("write.newPrefix")} title={t("write.newPrefix")} onClick={() => createPrefix(connId, prefixId)}>
+              <FolderPlus className="h-4 w-4" />
+            </Button>
+          </>
+        )}
         <Button size="icon" variant="ghost" aria-label={t("tree.refresh")} title={t("tree.refresh")} onClick={() => void loadDir(connId, prefixId)}>
           <RefreshCw className={cn("h-4 w-4", dir?.loading && "animate-spin")} />
         </Button>

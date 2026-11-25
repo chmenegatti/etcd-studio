@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"etcdstudio/internal/discovery"
 	"etcdstudio/internal/domain"
 	"etcdstudio/internal/etcd"
+	"etcdstudio/internal/history"
 	"etcdstudio/internal/logging"
 	"etcdstudio/internal/secrets"
 	"etcdstudio/internal/service"
@@ -76,9 +78,21 @@ func run() error {
 			app.Event.Emit(service.EventKeysChanged, ev)
 		}
 	}, log)
+	hist, err := history.Open(context.Background(), paths.HistoryFile(), vault)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = hist.Close() }()
+	if !hist.Enabled() {
+		log.Warn("histórico local de edições desligado: sem chaveiro para cifrar os valores")
+	}
+	editSvc := service.NewEditService(sessions, hist, log)
 	service.ConfigureOnDelete(connSvc, func(id string) {
 		if err := keyPrefs.DeleteConnection(id); err != nil {
 			log.Warn("apagar marcações", "conn", id, "err", err)
+		}
+		if err := hist.DeleteConnection(context.Background(), id); err != nil {
+			log.Warn("apagar histórico local", "conn", id, "err", err)
 		}
 	})
 	appSvc := service.NewAppService(service.AppInfo{
@@ -97,6 +111,7 @@ func run() error {
 			application.NewServiceWithOptions(appSvc, serviceOpts),
 			application.NewServiceWithOptions(connSvc, serviceOpts),
 			application.NewServiceWithOptions(keysSvc, serviceOpts),
+			application.NewServiceWithOptions(editSvc, serviceOpts),
 		},
 		OnShutdown:   sessions.CloseAll,
 		MarshalError: domain.MarshalError,

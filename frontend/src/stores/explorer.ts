@@ -26,6 +26,11 @@ export interface TreeState {
   epoch: number;
   /** Código de erro se a atualização automática parou (ex.: permission_denied). */
   autoRefreshError?: string;
+  /**
+   * Pastas criadas no app que ainda não têm chaves (o etcd não guarda pastas
+   * vazias), por prefixo pai. Somem sozinhas quando a pasta real aparece.
+   */
+  virtualDirs: Record<string, Node[]>;
 }
 
 const emptyTree = (): TreeState => ({
@@ -36,6 +41,7 @@ const emptyTree = (): TreeState => ({
   prefs: { favorites: [], pinned: [] },
   keyVersions: {},
   epoch: 0,
+  virtualDirs: {},
 });
 
 interface ExplorerState {
@@ -57,6 +63,8 @@ interface ExplorerState {
   select: (connId: string, keys: string[], anchor?: string | null) => void;
   loadPrefs: (connId: string) => Promise<void>;
   toggleBookmark: (connId: string, kind: "favorite" | "pinned", b: Bookmark) => Promise<void>;
+  /** Cria uma pasta só na árvore (nó virtual) e a expande. */
+  addVirtualDir: (connId: string, parentId: string, name: string, prefixId: string) => void;
   reset: (connId: string) => void;
 }
 
@@ -100,8 +108,9 @@ export const useExplorer = create<ExplorerState>((set, get) => {
       };
       const p = fetchAll()
         .then(({ kids, cursor: next }) => {
+          const virtual = (get().tree(connId).virtualDirs[prefixId] ?? []).filter((v) => !kids.some((k) => k.isDir && k.name === v.name));
           patchDir(connId, prefixId, (d) => ({
-            children: mode === "more" ? mergeChildren(d.children, kids) : kids,
+            children: mergeChildren(mode === "more" ? mergeChildren(d.children, kids) : kids, virtual),
             cursor: next,
             loaded: true,
             loading: false,
@@ -172,6 +181,19 @@ export const useExplorer = create<ExplorerState>((set, get) => {
       } catch (err) {
         useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err));
       }
+    },
+
+    addVirtualDir: (connId, parentId, name, prefixId) => {
+      const node: Node = { name, id: "", prefixId, isDir: true, hasValue: false, binary: false, version: 0, createRevision: 0, modRevision: 0, lease: 0 };
+      patch(connId, (x) => ({
+        virtualDirs: { ...x.virtualDirs, [parentId]: [...(x.virtualDirs[parentId] ?? []).filter((v) => v.prefixId !== prefixId), node] },
+        dirs: {
+          ...x.dirs,
+          ...(x.dirs[parentId] ? { [parentId]: { ...x.dirs[parentId], children: mergeChildren(x.dirs[parentId].children, [node]) } } : {}),
+          [prefixId]: x.dirs[prefixId] ?? { children: [], cursor: "", loaded: true, loading: false },
+        },
+        expanded: { ...x.expanded, [parentId]: true, [prefixId]: true },
+      }));
     },
 
     reset: (connId) =>

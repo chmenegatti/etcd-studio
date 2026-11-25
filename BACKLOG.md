@@ -43,12 +43,12 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [x] **2.5** Virtualização para grandes volumes de chaves. `E3`
 - [x] **2.6** Navegação por diretórios. `E3`
 - [x] **2.7** Breadcrumb com caminho completo. `E3`
-- [ ] **2.8** Criar novas chaves. `E4`
-- [ ] **2.9** Criar novos prefixos. `E4`
-- [ ] **2.10** Editar chaves existentes. `E4`
-- [ ] **2.11** Excluir chaves. `E4`
+- [x] **2.8** Criar novas chaves. `E4`
+- [x] **2.9** Criar novos prefixos. `E4`
+- [x] **2.10** Editar chaves existentes. `E4`
+- [x] **2.11** Excluir chaves. `E4`
 - [ ] **2.12** Exclusão em lote. `E5`
-- [ ] **2.13** Duplicar chaves. `E4`
+- [x] **2.13** Duplicar chaves. `E4`
 - [x] **2.14** Copiar caminho. `E3`
 - [x] **2.15** Copiar valor. `E3`
 - [ ] **2.16** Mover chaves entre prefixos. `E5`
@@ -68,33 +68,33 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 3. Editor de valores
 
-- [ ] **3.1** Editor de JSON. `E4`
-- [ ] **3.2** Editor de YAML. `E4`
-- [ ] **3.3** Editor de XML. `E4`
-- [ ] **3.4** Editor de TOML. `E4`
-- [ ] **3.5** Editor de texto puro. `E4`
-- [ ] **3.6** Detecção automática de formato. `E4`
-- [ ] **3.7** Seleção manual de formato. `E4`
-- [ ] **3.8** Syntax highlighting. `E4`
-- [ ] **3.9** Formatação automática. `E4`
-- [ ] **3.10** Minificação de JSON. `E4`
-- [ ] **3.11** Validação de sintaxe. `E4`
-- [ ] **3.12** Numeração de linhas. `E4`
-- [ ] **3.13** Indentação configurável. `E4`
-- [ ] **3.14** Busca dentro do conteúdo. `E4`
-- [ ] **3.15** Substituição de conteúdo. `E4`
-- [ ] **3.16** Copiar e colar. `E4`
-- [ ] **3.17** Exibição do valor bruto. `E4`
-- [ ] **3.18** Exibição formatada. `E4`
-- [ ] **3.19** Indicador de alterações não salvas. `E4`
-- [ ] **3.20** Desfazer e refazer. `E4`
-- [ ] **3.21** Histórico local de alterações. `E4`
-- [ ] **3.22** Comparação entre valor original e editado. `E4`
-- [ ] **3.23** Detecção de conflitos por revisão. `E4`
+- [x] **3.1** Editor de JSON. `E4`
+- [x] **3.2** Editor de YAML. `E4`
+- [x] **3.3** Editor de XML. `E4`
+- [x] **3.4** Editor de TOML. `E4`
+- [x] **3.5** Editor de texto puro. `E4`
+- [x] **3.6** Detecção automática de formato. `E4`
+- [x] **3.7** Seleção manual de formato. `E4`
+- [x] **3.8** Syntax highlighting. `E4`
+- [x] **3.9** Formatação automática. `E4`
+- [x] **3.10** Minificação de JSON. `E4`
+- [x] **3.11** Validação de sintaxe. `E4`
+- [x] **3.12** Numeração de linhas. `E4`
+- [x] **3.13** Indentação configurável. `E4`
+- [x] **3.14** Busca dentro do conteúdo. `E4`
+- [x] **3.15** Substituição de conteúdo. `E4`
+- [x] **3.16** Copiar e colar. `E4`
+- [x] **3.17** Exibição do valor bruto. `E4`
+- [x] **3.18** Exibição formatada. `E4`
+- [x] **3.19** Indicador de alterações não salvas. `E4`
+- [x] **3.20** Desfazer e refazer. `E4`
+- [x] **3.21** Histórico local de alterações. `E4`
+- [x] **3.22** Comparação entre valor original e editado. `E4`
+- [x] **3.23** Detecção de conflitos por revisão. `E4`
 - [x] **3.24** Visualização de valores binários. `E3`
 - [x] **3.25** Exibição do tamanho do valor. `E3`
-- [ ] **3.26** Salvamento com confirmação. `E4`
-- [ ] **3.27** Atalhos de teclado. `E4`
+- [x] **3.26** Salvamento com confirmação. `E4`
+- [x] **3.27** Atalhos de teclado. `E4`
 
 ## 4. Busca e filtros avançados
 
@@ -291,10 +291,10 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [x] **13.3** TLS seguro por padrão. `E1`
 - [x] **13.4** Ocultação de informações sensíveis. `E1`
 - [x] **13.5** Não registrar senhas nos logs. `E0`
-- [ ] **13.6** Proteção contra sobrescritas acidentais. `E4`
-- [ ] **13.7** Detecção de conflitos de revision. `E4`
-- [ ] **13.8** Operações transacionais quando aplicável. `E4`
-- [ ] **13.9** Confirmação para exclusões. `E4`
+- [x] **13.6** Proteção contra sobrescritas acidentais. `E4`
+- [x] **13.7** Detecção de conflitos de revision. `E4`
+- [x] **13.8** Operações transacionais quando aplicável. `E4`
+- [x] **13.9** Confirmação para exclusões. `E4`
 - [ ] **13.10** Confirmação para operações em lote. `E5`
 - [x] **13.11** Modo somente leitura. `E1`
 - [x] **13.12** Identificação destacada de produção. `E1`

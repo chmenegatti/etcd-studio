@@ -25,6 +25,9 @@ func (p Paths) KeysDir() string         { return filepath.Join(p.DataDir, "keys"
 // KeyPrefsFile guarda favoritos e fixadas por conexão.
 func (p Paths) KeyPrefsFile() string { return filepath.Join(p.ConfigDir, "keyprefs.json") }
 
+// HistoryFile é o banco do histórico local de edições (valores cifrados).
+func (p Paths) HistoryFile() string { return filepath.Join(p.DataDir, "history.db") }
+
 // KnownHostsFile guarda as chaves de host SSH confirmadas no app.
 func (p Paths) KnownHostsFile() string { return filepath.Join(p.ConfigDir, "known_hosts") }
 

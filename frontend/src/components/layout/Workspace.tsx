@@ -1,7 +1,9 @@
 import { Database, File, Folder, Home, Settings, X } from "lucide-react";
 import { useTabs, type Tab, type TabKind } from "@/stores/tabs";
 import { breadcrumb, displayOf } from "@/lib/keys";
-import { KeyViewer } from "@/features/explorer/KeyViewer";
+import { KeyEditor } from "@/features/editor/KeyEditor";
+import { useEditors } from "@/stores/editors";
+import { useDialogs } from "@/stores/dialogs";
 import { DirView } from "@/features/explorer/DirView";
 import { useT } from "@/stores/settings";
 import { cn } from "@/lib/utils";
@@ -39,6 +41,22 @@ export function Workspace() {
   const active = tabs.find((x) => x.id === activeId);
   const connections = useConnections((s) => s.connections);
   const setActiveConn = useConnections((s) => s.setActive);
+  const dirty = useEditors((s) => s.dirty);
+  // Fechar aba com alteração não salva pede confirmação.
+  const closeTab = (tab: Tab) => {
+    if (!dirty[tab.id]) return close(tab.id);
+    useDialogs.getState().askConfirm({
+      title: t("editor.closeDirtyTitle"),
+      message: t("editor.closeDirtyMessage", { key: tab.ref !== undefined ? displayOf(tab.ref) : "" }),
+      confirmLabel: t("editor.closeDirtyConfirm"),
+      danger: true,
+      onConfirm: () => {
+        useEditors.getState().setDirty(tab.id, false);
+        close(tab.id);
+      },
+    });
+  };
+  const keyTabs = tabs.filter((x) => x.kind === "key" && x.connId && x.ref !== undefined);
   return (
     <main className="flex h-full flex-col">
       <div role="tablist" className="flex h-9 shrink-0 items-end gap-0.5 overflow-x-auto border-b border-line bg-bg/40 px-1.5">
@@ -56,7 +74,7 @@ export function Workspace() {
                 if (tab.connId) setActiveConn(tab.connId);
               }}
               onKeyDown={(e) => e.key === "Enter" && activate(tab.id)}
-              onAuxClick={(e) => e.button === 1 && close(tab.id)}
+              onAuxClick={(e) => e.button === 1 && closeTab(tab)}
               className={cn(
                 "group flex h-8 cursor-pointer items-center gap-2 rounded-t-lg border border-b-0 px-3 transition-ui",
                 selected
@@ -68,12 +86,13 @@ export function Workspace() {
               <span className="max-w-48 truncate" title={tab.ref !== undefined ? displayOf(tab.ref) : undefined}>
                 {tabTitle(tab, connections.find((c) => c.id === tab.connId)?.name, t(title), connections.find((c) => c.id === tab.connId)?.separator)}
               </span>
+              {dirty[tab.id] && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" title={t("editor.unsaved")} aria-label={t("editor.unsaved")} />}
               {tab.connId && <EnvBadge env={connections.find((c) => c.id === tab.connId)?.environment ?? ""} />}
               <button
                 aria-label={t("tabs.close")}
                 onClick={(e) => {
                   e.stopPropagation();
-                  close(tab.id);
+                  closeTab(tab);
                 }}
                 className={cn(
                   "rounded p-0.5 text-faint group-hover:opacity-100 hover:bg-surface-hover hover:text-fg",
@@ -86,13 +105,20 @@ export function Workspace() {
           );
         })}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        {active ? (
+      <div className="relative min-h-0 flex-1 overflow-auto">
+        {/* Abas de chave ficam montadas (escondidas) para não perder edição nem o desfazer ao trocar de aba. */}
+        {keyTabs.map((k) => (
+          <div key={k.id} className={cn("absolute inset-0", k.id !== activeId && "hidden")}>
+            <ErrorBoundary source="key">
+              <KeyEditor tabId={k.id} connId={k.connId!} keyId={k.ref!} />
+            </ErrorBoundary>
+          </div>
+        ))}
+        {active?.kind === "key" ? null : active ? (
           <ErrorBoundary key={active.id} source={active.kind}>
             {active.kind === "welcome" && <WelcomeTab />}
             {active.kind === "settings" && <SettingsTab />}
             {active.kind === "connection" && active.connId && <ConnectionOverview connId={active.connId} />}
-            {active.kind === "key" && active.connId && active.ref !== undefined && <KeyViewer connId={active.connId} keyId={active.ref} />}
             {active.kind === "dir" && active.connId && active.ref !== undefined && (
               <DirView tabId={active.id} connId={active.connId} prefixId={active.ref} />
             )}

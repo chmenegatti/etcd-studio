@@ -9,3 +9,4 @@ Uma decisão por arquivo, numerada. Decisões novas ou revistas entram aqui; o r
 | [0003](0003-conexoes-e-segredos.md) | Conexões: cofre de segredos, diagnóstico por sondagem, somente leitura no backend | aceita |
 | [0005](0005-explorador.md) | Explorador: skip-scan, cursor com revisão fixa, IDs opacos, watch único agrupado | aceita |
 | [0004](0004-tunel-ssh.md) | Túnel SSH embutido: sem porta local, verificação de host obrigatória, reconexão | aceita |
+| [0006](0006-editor-e-escrita.md) | Editor e escrita: Txn com comparação, conflito em três vias, binário bloqueado, histórico local cifrado | aceita |

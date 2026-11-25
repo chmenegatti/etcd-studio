@@ -17,6 +17,8 @@ var (
 	Languages = []string{"system", "pt-BR", "en"}
 	Themes    = []string{"system", "studio-dark", "studio-light"}
 	TreeSorts = []string{"type", "name"}
+	// Indents: indentação do editor e da formatação ("tab" = tabulação).
+	Indents = []string{"2", "4", "tab"}
 )
 
 // Layout guarda tamanhos (em % da janela) e estado dos painéis.
@@ -37,6 +39,8 @@ type Settings struct {
 	AutoRefresh bool `json:"autoRefresh"`
 	// TreeSort: "type" (pastas primeiro) ou "name".
 	TreeSort string `json:"treeSort"`
+	// EditorIndent: "2", "4" ou "tab".
+	EditorIndent string `json:"editorIndent"`
 }
 
 // DefaultLayout é o layout de "restaurar padrão".
@@ -46,7 +50,7 @@ func DefaultLayout() Layout {
 
 // Defaults são as preferências de uma instalação nova.
 func Defaults() Settings {
-	return Settings{Language: "system", Theme: "system", Animations: true, Layout: DefaultLayout(), AutoRefresh: true, TreeSort: "type"}
+	return Settings{Language: "system", Theme: "system", Animations: true, Layout: DefaultLayout(), AutoRefresh: true, TreeSort: "type", EditorIndent: "2"}
 }
 
 // Normalize corrige valores fora do aceito, campo a campo.
@@ -60,6 +64,9 @@ func (s Settings) Normalize() Settings {
 	}
 	if !contains(TreeSorts, s.TreeSort) {
 		s.TreeSort = d.TreeSort
+	}
+	if !contains(Indents, s.EditorIndent) {
+		s.EditorIndent = d.EditorIndent
 	}
 	if s.Layout.SidebarSize < 10 || s.Layout.SidebarSize > 60 {
 		s.Layout.SidebarSize = d.Layout.SidebarSize

@@ -12,6 +12,7 @@ import { errorDetail } from "@/lib/errors";
 import { ConnectionEditor } from "@/features/connections/ConnectionEditor";
 import { PasswordPrompt } from "@/features/connections/PasswordPrompt";
 import { ConfirmDialog } from "@/features/connections/ConfirmDialog";
+import { CreateKeyDialog } from "@/features/editor/CreateKeyDialog";
 import { PromptDialog } from "@/features/connections/PromptDialog";
 import { HostKeyDialog } from "@/features/connections/HostKeyDialog";
 
@@ -44,6 +45,7 @@ export function App() {
       <PasswordPrompt />
       <ConfirmDialog />
       <PromptDialog />
+      <CreateKeyDialog />
       <HostKeyDialog />
     </>
   );

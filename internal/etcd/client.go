@@ -103,6 +103,10 @@ func ClientConfig(c domain.Connection, cred Credentials, dial DialFunc) (clientv
 		Password:             cred.Password,
 		Logger:               zap.NewNop(),
 		RejectOldCluster:     false,
+		// O padrão do cliente (2 MiB) impediria salvar um valor do tamanho
+		// que o editor carrega; o limite que vale é o do servidor
+		// (--max-request-bytes), que devolve um erro claro.
+		MaxCallSendMsgSize: 8 << 20,
 	}
 	if dial != nil {
 		cfg.DialOptions = append(cfg.DialOptions, grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {

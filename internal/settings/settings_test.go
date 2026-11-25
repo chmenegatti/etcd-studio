@@ -17,7 +17,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cfg", "s.json")
 	s := NewStore(path)
 	want := Settings{Language: "en", Theme: "studio-light", Animations: false,
-		Layout: Layout{SidebarSize: 30, SidebarCollapsed: true, PanelSize: 40}, AutoRefresh: false, TreeSort: "name"}
+		Layout: Layout{SidebarSize: 30, SidebarCollapsed: true, PanelSize: 40}, AutoRefresh: false, TreeSort: "name", EditorIndent: "tab"}
 	if _, err := s.Save(want); err != nil {
 		t.Fatal(err)
 	}

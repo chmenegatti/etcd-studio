@@ -82,6 +82,21 @@ export function SettingsTab() {
         </Row>
       </Section>
 
+      <Section title={t("settings.editor")}>
+        <Row label={t("settings.editorIndent")} hint={t("settings.editorIndent.hint")}>
+          <Segmented<"2" | "4" | "tab">
+            label={t("settings.editorIndent")}
+            value={settings.editorIndent as "2" | "4" | "tab"}
+            onChange={(editorIndent) => update({ editorIndent })}
+            options={[
+              { value: "2", label: t("settings.indentSpaces", { n: 2 }) },
+              { value: "4", label: t("settings.indentSpaces", { n: 4 }) },
+              { value: "tab", label: t("settings.indentTab") },
+            ]}
+          />
+        </Row>
+      </Section>
+
       <Section title={t("settings.layout")}>
         <Row label={t("settings.layout")} hint={t("settings.layout.hint")}>
           <Button onClick={resetLayout}>

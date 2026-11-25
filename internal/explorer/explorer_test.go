@@ -229,7 +229,9 @@ func TestGetKey(t *testing.T) {
 	_, _ = c.Put(ctx, "/k/json", `{"a":1}`)
 	_, _ = c.Put(ctx, "/k/bin", "\x00\x01\x02\xff")
 	_, _ = c.Put(ctx, "/k/leased", "x", clientv3.WithLease(lease.ID))
-	_, _ = c.Put(ctx, "/k/big", strings.Repeat("é", PreviewLimit)) // 2 bytes por runa
+	if _, err := c.Put(ctx, "/k/big", strings.Repeat("é", PreviewLimit)); err != nil { // 2 bytes por runa
+		t.Fatal(err)
+	}
 
 	ttl := func(ctx context.Context, id int64) (int64, error) {
 		r, err := c.TimeToLive(ctx, clientv3.LeaseID(id))

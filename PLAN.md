@@ -235,6 +235,8 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 
 **Pronto quando:** duas edições concorrentes geram conflito, não perda; binário não fica editável por acidente.
 
+**Concluída em 2026-11-25.** Duas edições da mesma revisão: a segunda vira conflito com o valor atual (teste e app real: escrita externa durante a edição → diff de três vias → sobrescrever explícito). Binário e protobuf do Kubernetes sem editor, e o backend recusa `not_editable` mesmo com a revisão certa. Histórico local em SQLite com valores cifrados (desligado sem chaveiro). Decisões em `docs/adr/0006`.
+
 #### E5 — Lote, movimentação, Change Preview e Audit Trail
 - Seleção de diretórios completos; exclusão em lote; mover entre prefixos; renomear (cópia + exclusão controlada); drag and drop.
 - **Change Preview** único, reutilizado por lote, importação, sincronização e automações: lista exata do que será criado, alterado e excluído.

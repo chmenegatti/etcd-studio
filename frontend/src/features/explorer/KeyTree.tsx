@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-  ArrowDownAZ, ChevronRight, Copy, File, FileWarning, Folder, FolderOpen, FolderTree, ListCollapse, Pin, Plug,
+  ArrowDownAZ, ChevronRight, Copy, File, FilePlus2, FileWarning, Folder, FolderOpen, FolderTree, ListCollapse, Pin, Plug,
   RefreshCw, Search, Star, Timer, TimerOff,
 } from "lucide-react";
 import * as KeysService from "@bindings/service/keysservice";
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { ContextMenu } from "@/components/ui/menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { ROOT_ID, ancestorPrefixes, displayOf } from "@/lib/keys";
+import { ROOT_ID, ancestorPrefixes, displayOf, parentPrefix } from "@/lib/keys";
 import { errorDetail, errorKey } from "@/lib/errors";
 import { connState, useConnections } from "@/stores/connections";
 import { bookmarkKey, useExplorer } from "@/stores/explorer";
@@ -17,6 +17,7 @@ import { useActivity } from "@/stores/activity";
 import { useSettings, useT } from "@/stores/settings";
 import { buildRows, nodeKey, type Row } from "./rows";
 import { copyText, nodeMenu, nodePath, openDir, openKey } from "./actions";
+import { createKey } from "./write-actions";
 import { treeIcons } from "./icons";
 
 const ROW = 26;
@@ -61,6 +62,16 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
   const scrollRef = useRef<HTMLDivElement>(null);
   const [path, setPath] = useState("");
   const [showFav, setShowFav] = useState(true);
+  const readOnly = useConnections((s) => !!s.connections.find((c) => c.id === connId)?.readOnly);
+  /** Pasta onde criar: a selecionada, a pasta da chave selecionada, ou a raiz. */
+  const selectedPrefix = () => {
+    const sel = useExplorer.getState().tree(connId).selected;
+    if (sel.length !== 1) return ROOT_ID;
+    // chave de linha: "<prefixo pai>|d:<prefixo>" ou "<prefixo pai>|k:<chave>"
+    const nk = sel[0].slice(sel[0].indexOf("|") + 1);
+    const [kind, id] = [nk.slice(0, 2), nk.slice(2)];
+    return kind === "d:" ? id : parentPrefix(id, sep);
+  };
 
   useEffect(() => {
     // Montar de novo (ex.: reconectou) recarrega o que estava aberto.
@@ -226,6 +237,11 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
         <span className="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wider text-faint uppercase" title={name}>
           {t("tree.title")}
         </span>
+        {!readOnly && (
+          <Button variant="ghost" size="icon" title={t("write.newKey")} aria-label={t("write.newKey")} onClick={() => createKey(connId, selectedPrefix())}>
+            <FilePlus2 className="h-3.5 w-3.5" />
+          </Button>
+        )}
         <Button variant="ghost" size="icon" title={t("tree.openRoot")} aria-label={t("tree.openRoot")} onClick={() => openDir(connId, ROOT_ID)}>
           <FolderOpen className="h-3.5 w-3.5" />
         </Button>

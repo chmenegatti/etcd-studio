@@ -20,6 +20,14 @@ const (
 	CodeReadOnly         Code = "read_only"
 	CodePermissionDenied Code = "permission_denied"
 
+	// Edição e escrita (E4).
+	CodeConflict      Code = "conflict"       // a chave mudou desde que foi carregada
+	CodeAlreadyExists Code = "already_exists" // criar/duplicar sobre chave existente
+	CodeNotEditable   Code = "not_editable"   // valor binário/Kubernetes
+	CodeValueTooLarge Code = "value_too_large"
+	CodeInvalidFormat Code = "invalid_format" // texto inválido no formato escolhido
+	CodeFormatUnsafe  Code = "format_unsafe"  // formatar mudaria o significado
+
 	// Conexão: o teste de conexão e o connect usam estes códigos para o
 	// diagnóstico legível no frontend.
 	CodeConnDNS            Code = "conn_dns"

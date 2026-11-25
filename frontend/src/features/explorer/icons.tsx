@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, FolderOpen, Pin, RefreshCw, Star } from "lucide-react";
+import { Copy, CopyPlus, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Pin, RefreshCw, Star, Trash2 } from "lucide-react";
 
 const cls = "h-3.5 w-3.5";
 export const treeIcons = {
@@ -8,4 +8,8 @@ export const treeIcons = {
   copy: <Copy className={cls} />,
   star: <Star className={cls} />,
   pin: <Pin className={cls} />,
+  add: <FilePlus2 className={cls} />,
+  addDir: <FolderPlus className={cls} />,
+  duplicate: <CopyPlus className={cls} />,
+  delete: <Trash2 className={cls} />,
 };

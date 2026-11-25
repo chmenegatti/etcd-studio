@@ -307,3 +307,15 @@ func (v *Vault) gcm() (cipher.AEAD, error) {
 	}
 	return cipher.NewGCM(block)
 }
+
+// Seal cifra dados locais (histórico de edições) com a chave de dados.
+// Sem chaveiro, recusa: nada sensível é gravado sem cifra (PLAN D8).
+func (v *Vault) Seal(plain []byte) ([]byte, error) {
+	if !v.available {
+		return nil, domain.NewError(domain.CodeSecretsUnavailable, "sem chaveiro do sistema")
+	}
+	return v.encrypt(plain)
+}
+
+// Open decifra o que Seal cifrou.
+func (v *Vault) Open(ct []byte) ([]byte, error) { return v.decrypt(ct) }

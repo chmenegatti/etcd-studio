@@ -7,6 +7,8 @@ import { errorDetail, errorKey } from "@/lib/errors";
 import { useActivity } from "@/stores/activity";
 import { bookmarkOf, isMarked, useExplorer } from "@/stores/explorer";
 import { useTabs } from "@/stores/tabs";
+import { useConnections } from "@/stores/connections";
+import { createKey, createPrefix, deleteKey, duplicateKey } from "./write-actions";
 import { t } from "@/stores/settings";
 
 export const openKey = (connId: string, id: string) => useTabs.getState().open("key", connId, id);
@@ -50,6 +52,21 @@ export function nodeMenu(connId: string, n: Node, icons: Record<string, React.Re
   }
   items.push({ label: t("tree.copyPath"), icon: icons.copy, separatorBefore: true, shortcut: "Ctrl+C", onSelect: () => void copyText(path) });
   if (n.hasValue) items.push({ label: t("tree.copyValue"), icon: icons.copy, onSelect: () => void copyValue(connId, n.id) });
+  const readOnly = !!useConnections.getState().connections.find((c) => c.id === connId)?.readOnly;
+  if (!readOnly) {
+    if (n.isDir) {
+      items.push(
+        { label: t("write.newKeyHere"), icon: icons.add, separatorBefore: true, onSelect: () => createKey(connId, n.prefixId) },
+        { label: t("write.newPrefix"), icon: icons.addDir, onSelect: () => createPrefix(connId, n.prefixId) },
+      );
+    }
+    if (n.hasValue) {
+      items.push(
+        { label: t("write.duplicate"), icon: icons.duplicate, separatorBefore: !n.isDir, onSelect: () => duplicateKey(connId, n.id) },
+        { label: t("write.delete"), icon: icons.delete, danger: true, onSelect: () => deleteKey(connId, n.id) },
+      );
+    }
+  }
   items.push(
     {
       label: isMarked(prefs.favorites, n) ? t("tree.unfavorite") : t("tree.favorite"),

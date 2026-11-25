@@ -1,0 +1,136 @@
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { Compartment, EditorState, Prec, Text } from "@codemirror/state";
+import { EditorView, keymap, type KeyBinding } from "@codemirror/view";
+import { openSearchPanel } from "@codemirror/search";
+import { redo, undo } from "@codemirror/commands";
+import { setDiagnostics } from "@codemirror/lint";
+import type { Issue } from "@bindings/format/models";
+import { baseExtensions, diagnosticsOf, languageOf, tabExtensions, type EditFormat } from "./codemirror";
+
+export interface CodeEditorHandle {
+  getText: () => string;
+  /** Substitui o texto como uma edição (desfazível com Ctrl+Z). */
+  replaceAll: (text: string) => void;
+  /** Recomeça com outro texto, sem histórico de desfazer (recarregar). */
+  resetTo: (text: string) => void;
+  focus: () => void;
+  openSearch: () => void;
+  undo: () => void;
+  redo: () => void;
+}
+
+interface Props {
+  ref?: Ref<CodeEditorHandle>;
+  /** Texto inicial (só na montagem; depois use resetTo). */
+  initial: string;
+  /** Texto de referência para "alterado": o carregado ou o último salvo. */
+  original: string;
+  format: EditFormat;
+  indent: string;
+  readOnly?: boolean;
+  issues?: Issue[];
+  /** Atalhos extras (salvar, formatar…), com precedência sobre os padrões. */
+  keys?: KeyBinding[];
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Chamado a cada mudança de texto (validação com atraso fica com quem chama). */
+  onDocChange?: () => void;
+  className?: string;
+}
+
+/** Editor CodeMirror 6 com realce, numeração, busca/substituição, desfazer/refazer. */
+export function CodeEditor({ ref, initial, original, format, indent, readOnly, issues, keys, onDirtyChange, onDocChange, className }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const comp = useRef({ lang: new Compartment(), tabs: new Compartment(), ro: new Compartment(), keys: new Compartment() });
+  const originalDoc = useRef(Text.of(original.split("\n")));
+  const dirty = useRef(false);
+  // Callbacks mais recentes, sem recriar o editor.
+  const cb = useRef({ onDirtyChange, onDocChange });
+  cb.current = { onDirtyChange, onDocChange };
+
+  const checkDirty = (doc: Text) => {
+    const d = !doc.eq(originalDoc.current);
+    if (d !== dirty.current) {
+      dirty.current = d;
+      cb.current.onDirtyChange?.(d);
+    }
+  };
+
+  const makeState = (text: string) =>
+    EditorState.create({
+      doc: text,
+      extensions: [
+        baseExtensions(),
+        comp.current.lang.of(languageOf(format)),
+        comp.current.tabs.of(tabExtensions(indent)),
+        comp.current.ro.of([EditorState.readOnly.of(!!readOnly), EditorView.editable.of(!readOnly)]),
+        comp.current.keys.of(Prec.highest(keymap.of(keys ?? []))),
+        EditorView.updateListener.of((u) => {
+          if (!u.docChanged) return;
+          checkDirty(u.state.doc);
+          cb.current.onDocChange?.();
+        }),
+      ],
+    });
+
+  useEffect(() => {
+    const v = new EditorView({ state: makeState(initial), parent: host.current! });
+    view.current = v;
+    return () => {
+      v.destroy();
+      view.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: comp.current.lang.reconfigure(languageOf(format)) });
+  }, [format]);
+  useEffect(() => {
+    view.current?.dispatch({ effects: comp.current.tabs.reconfigure(tabExtensions(indent)) });
+  }, [indent]);
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: comp.current.ro.reconfigure([EditorState.readOnly.of(!!readOnly), EditorView.editable.of(!readOnly)]),
+    });
+  }, [readOnly]);
+  useEffect(() => {
+    view.current?.dispatch({ effects: comp.current.keys.reconfigure(Prec.highest(keymap.of(keys ?? []))) });
+  }, [keys]);
+  useEffect(() => {
+    originalDoc.current = Text.of(original.split("\n"));
+    if (view.current) checkDirty(view.current.state.doc);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [original]);
+  useEffect(() => {
+    const v = view.current;
+    if (v) v.dispatch(setDiagnostics(v.state, diagnosticsOf(v.state, issues ?? [])));
+  }, [issues]);
+
+  useImperativeHandle(ref, () => ({
+    getText: () => view.current?.state.doc.toString() ?? "",
+    replaceAll: (text) => {
+      const v = view.current;
+      if (!v) return;
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, userEvent: "input.replace" });
+    },
+    resetTo: (text) => {
+      const v = view.current;
+      if (!v) return;
+      v.setState(makeState(text));
+      checkDirty(v.state.doc);
+    },
+    focus: () => view.current?.focus(),
+    openSearch: () => {
+      if (view.current) openSearchPanel(view.current);
+    },
+    undo: () => {
+      if (view.current) undo(view.current);
+    },
+    redo: () => {
+      if (view.current) redo(view.current);
+    },
+  }));
+
+  return <div ref={host} className={className} />;
+}

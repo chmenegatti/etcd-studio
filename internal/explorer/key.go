@@ -12,9 +12,11 @@ import (
 	"etcdstudio/internal/format"
 )
 
-// PreviewLimit: acima disso o valor vai truncado para o visualizador (o
-// IPC JSON do Wails sofre com valores grandes; ver PLAN §4).
-const PreviewLimit = 256 << 10
+// PreviewLimit: acima disso o valor vai truncado e o editor fica somente
+// leitura (o IPC JSON do Wails sofre com valores grandes; ver PLAN §4). O
+// etcd aceita 1,5 MiB por requisição no padrão, então quase todo valor real
+// cabe inteiro.
+const PreviewLimit = 2 << 20
 
 // hexPreviewLimit: bytes mostrados no dump hexadecimal de valores binários.
 const hexPreviewLimit = 4 << 10
@@ -51,32 +53,38 @@ func GetKey(ctx context.Context, r Reader, key string, ttl LeaseTTLFunc) (KeyVal
 		return KeyValue{}, domain.NewError(domain.CodeNotFound, "chave não encontrada").WithDetail("key", key)
 	}
 	kv := resp.Kvs[0]
-	disp, bin := Display(key)
-	out := KeyValue{
-		ID: ID(key), Key: disp, BinaryKey: bin, Size: len(kv.Value), Format: format.Detect(kv.Value),
-		Version: kv.Version, CreateRevision: kv.CreateRevision, ModRevision: kv.ModRevision, Lease: kv.Lease,
-		Revision: resp.Header.Revision, LeaseTTL: -1,
-	}
-	v := kv.Value
-	if len(v) > PreviewLimit {
-		v, out.Truncated = v[:PreviewLimit], true
-	}
-	switch out.Format {
-	case format.Binary, format.Kubernetes:
-		out.Base64 = base64.StdEncoding.EncodeToString(v)
-		out.Hex = HexDump(kv.Value, hexPreviewLimit)
-	default:
-		out.Text = string(v)
-		if out.Truncated { // não cortar no meio de um caractere UTF-8
-			out.Text = strings.ToValidUTF8(out.Text, "")
-		}
-	}
+	out := toKeyValue(key, kv.Value, kv.Version, kv.CreateRevision, kv.ModRevision, kv.Lease, resp.Header.Revision)
 	if kv.Lease != 0 && ttl != nil {
 		if t, err := ttl(ctx, kv.Lease); err == nil {
 			out.LeaseTTL = t
 		}
 	}
 	return out, nil
+}
+
+// toKeyValue monta a visão de uma chave (valor truncado em PreviewLimit).
+func toKeyValue(key string, value []byte, version, createRev, modRev, lease, rev int64) KeyValue {
+	disp, bin := Display(key)
+	out := KeyValue{
+		ID: ID(key), Key: disp, BinaryKey: bin, Size: len(value), Format: format.Detect(value),
+		Version: version, CreateRevision: createRev, ModRevision: modRev, Lease: lease,
+		Revision: rev, LeaseTTL: -1,
+	}
+	v := value
+	if len(v) > PreviewLimit {
+		v, out.Truncated = v[:PreviewLimit], true
+	}
+	switch out.Format {
+	case format.Binary, format.Kubernetes:
+		out.Base64 = base64.StdEncoding.EncodeToString(v)
+		out.Hex = HexDump(value, hexPreviewLimit)
+	default:
+		out.Text = string(v)
+		if out.Truncated { // não cortar no meio de um caractere UTF-8
+			out.Text = strings.ToValidUTF8(out.Text, "")
+		}
+	}
+	return out
 }
 
 // HexDump formata até max bytes como "offset  hex  |ascii|".

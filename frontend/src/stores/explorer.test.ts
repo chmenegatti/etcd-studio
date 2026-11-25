@@ -64,4 +64,18 @@ describe("explorer store", () => {
     await ex.refresh("c", ["big"]);
     expect(calls.length).toBeGreaterThan(0);
   });
+
+  it("pasta virtual aparece, sobrevive a recarregar o pai e some quando a real chega", async () => {
+    const ex = useExplorer.getState();
+    total = 2;
+    await ex.expand("c", "root");
+    ex.addVirtualDir("c", "root", "nova", "root/nova/");
+    let tr = useExplorer.getState().tree("c");
+    expect(tr.dirs.root.children.map((n) => n.name)).toContain("nova");
+    expect(tr.expanded["root/nova/"]).toBe(true);
+    expect(tr.dirs["root/nova/"].loaded).toBe(true);
+    await ex.refresh("c", ["root"]);
+    tr = useExplorer.getState().tree("c");
+    expect(tr.dirs.root.children.filter((n) => n.name === "nova")).toHaveLength(1);
+  });
 });
