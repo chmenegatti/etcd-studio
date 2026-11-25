@@ -322,7 +322,10 @@ func NormalizeEndpoint(raw string, tlsEnabled bool) (string, error) {
 	return scheme + "://" + net.JoinHostPort(host, port), nil
 }
 
-// validHost aceita IP (v4/v6) ou nome DNS (letras, dígitos, '-', '_', '.').
+// ValidHost aceita IP (v4/v6) ou nome DNS (letras, dígitos, '-', '_', '.').
+// Recusa curingas e qualquer outro caractere.
+func ValidHost(h string) bool { return validHost(h) }
+
 func validHost(h string) bool {
 	if net.ParseIP(h) != nil {
 		return true

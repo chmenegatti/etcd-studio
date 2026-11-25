@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
+	"golang.org/x/crypto/ssh/knownhosts"
 
 	"etcdstudio/internal/domain"
 	"etcdstudio/internal/testutil/sshtest"
@@ -82,7 +83,7 @@ func echo(t *testing.T) string {
 func trusted(t *testing.T, srv *sshtest.Server) *HostKeys {
 	t.Helper()
 	hk := NewHostKeys(filepath.Join(t.TempDir(), "known_hosts"))
-	if err := hk.Trust(srv.Addr, b64(srv.HostKey)); err != nil {
+	if err := hk.Add(srv.Addr, srv.HostKey); err != nil {
 		t.Fatal(err)
 	}
 	return hk
@@ -244,8 +245,11 @@ func TestHostKeyUnknownTrustAndChanged(t *testing.T) {
 	if _, err := mitm.Dial(context.Background(), target); domain.CodeOf(err) != domain.CodeSSHHostChanged {
 		t.Fatalf("chave trocada deveria bloquear: %v", err)
 	}
-	if err := hk.Trust(srv.Addr, b64(impostor.HostKey)); domain.CodeOf(err) != domain.CodeSSHHostChanged {
-		t.Fatalf("Trust não pode sobrescrever chave conhecida: %v", err)
+	if err := hk.Trust(srv.Addr, b64(impostor.HostKey)); err == nil {
+		t.Fatal("Trust não pode aceitar a chave de um host com chave trocada")
+	}
+	if err := hk.Add(srv.Addr, impostor.HostKey); domain.CodeOf(err) != domain.CodeSSHHostChanged {
+		t.Fatalf("Add não pode sobrescrever chave conhecida: %v", err)
 	}
 	raw, _ := os.ReadFile(appFile)
 	if strings.Count(strings.TrimSpace(string(raw)), "\n") != 0 {
@@ -278,7 +282,7 @@ func TestProxyJump(t *testing.T) {
 	bastion, _ := sshtest.Start(sshtest.Options{User: "ops", Password: "pw"})
 	defer bastion.Stop()
 	hk := trusted(t, jump)
-	if err := hk.Trust(bastion.Addr, b64(bastion.HostKey)); err != nil {
+	if err := hk.Add(bastion.Addr, bastion.HostKey); err != nil {
 		t.Fatal(err)
 	}
 	tun, _ := New(Config{Hops: []domain.HostPort{hop(jump.Addr, "ops"), hop(bastion.Addr, "ops")}, Auth: domain.SSHAuthPassword, Password: "pw", HostKeys: hk})
@@ -324,5 +328,171 @@ func TestReconnectAfterDrop(t *testing.T) {
 	roundTrip(t, tun, target) // reconecta sozinho no próximo uso
 	if st := tun.Status(); st.State != StateUp || st.Reconnects != 1 {
 		t.Fatalf("não reconectou: %+v", tun.Status())
+	}
+}
+
+// Servidor que aceita TCP e nunca fala SSH: o handshake trava.
+func silentServer(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = c.Close() })
+		}
+	}()
+	return l.Addr().String()
+}
+
+func TestCancelInterruptsHandshakeAndDoesNotBlockStatus(t *testing.T) {
+	addr := silentServer(t)
+	tun, _ := New(Config{Hops: []domain.HostPort{hop(addr, "ops")}, Auth: domain.SSHAuthPassword, Password: "pw",
+		HostKeys: NewHostKeys(filepath.Join(t.TempDir(), "k")), DialTimeout: 60 * time.Second})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { _, err := tun.Dial(ctx, "x:1"); done <- err }()
+	time.Sleep(200 * time.Millisecond)
+
+	// Status e Close não podem esperar o handshake.
+	stStart := time.Now()
+	if st := tun.Status(); st.State != StateConnecting {
+		t.Errorf("estado durante o handshake: %+v", st)
+	}
+	if time.Since(stStart) > 100*time.Millisecond {
+		t.Fatalf("Status bloqueou %v durante o handshake", time.Since(stStart))
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if domain.CodeOf(err) != domain.CodeCanceled {
+			t.Errorf("código %v (%v)", domain.CodeOf(err), err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelar não interrompeu o handshake SSH")
+	}
+	// Cancelamento não é falha do servidor: sem backoff, próxima tentativa sai na hora.
+	if st := tun.Status(); st.ErrorCode == string(domain.CodeCanceled) {
+		t.Errorf("cancelamento não deveria virar erro do túnel: %+v", st)
+	}
+	closeStart := time.Now()
+	_ = tun.Close()
+	if time.Since(closeStart) > 100*time.Millisecond {
+		t.Fatalf("Close bloqueou %v", time.Since(closeStart))
+	}
+}
+
+func TestCloseDuringHandshakeReturnsPromptly(t *testing.T) {
+	addr := silentServer(t)
+	tun, _ := New(Config{Hops: []domain.HostPort{hop(addr, "ops")}, Auth: domain.SSHAuthPassword, Password: "pw",
+		HostKeys: NewHostKeys(filepath.Join(t.TempDir(), "k")), DialTimeout: 60 * time.Second})
+	go func() { _, _ = tun.Dial(context.Background(), "x:1") }()
+	time.Sleep(200 * time.Millisecond)
+	start := time.Now()
+	_ = tun.Close()
+	if time.Since(start) > 100*time.Millisecond {
+		t.Fatalf("Close esperou o handshake: %v", time.Since(start))
+	}
+}
+
+func TestTrustOnlyAcceptsKeyPresentedByServer(t *testing.T) {
+	srv, _ := sshtest.Start(sshtest.Options{User: "ops", Password: "pw"})
+	defer srv.Stop()
+	attacker, _ := sshtest.Start(sshtest.Options{User: "ops", Password: "pw"})
+	defer attacker.Stop()
+	hk := NewHostKeys(filepath.Join(t.TempDir(), "known_hosts"))
+
+	// Sem nenhum handshake: nada a confirmar.
+	if err := hk.Trust(srv.Addr, b64(srv.HostKey)); err == nil {
+		t.Fatal("Trust aceitou chave que nenhum servidor apresentou")
+	}
+	tun, _ := New(Config{Hops: []domain.HostPort{hop(srv.Addr, "ops")}, Auth: domain.SSHAuthPassword, Password: "pw", HostKeys: hk})
+	_, err := tun.Dial(context.Background(), "x:1")
+	_ = tun.Close()
+	if domain.CodeOf(err) != domain.CodeSSHHostUnknown {
+		t.Fatalf("esperava host desconhecido: %v", err)
+	}
+	// Chave diferente da apresentada, curinga, host sem porta: recusados.
+	for _, c := range []struct{ host, key string }{
+		{srv.Addr, b64(attacker.HostKey)},
+		{"*", b64(srv.HostKey)},
+		{"*:22", b64(srv.HostKey)},
+		{"[*]:22", b64(srv.HostKey)},
+		{"127.0.0.1", b64(srv.HostKey)},
+		{srv.Addr + ",outro", b64(srv.HostKey)},
+	} {
+		if err := hk.Trust(c.host, c.key); err == nil {
+			t.Errorf("Trust(%q) deveria recusar", c.host)
+		}
+	}
+	// A chave realmente apresentada é aceita, uma vez.
+	if err := hk.Trust(srv.Addr, b64(srv.HostKey)); err != nil {
+		t.Fatal(err)
+	}
+	// Expirada: recusa.
+	hk2 := NewHostKeys(filepath.Join(t.TempDir(), "kh2"))
+	clock := time.Now()
+	hk2.now = func() time.Time { return clock }
+	tun2, _ := New(Config{Hops: []domain.HostPort{hop(srv.Addr, "ops")}, Auth: domain.SSHAuthPassword, Password: "pw", HostKeys: hk2})
+	_, _ = tun2.Dial(context.Background(), "x:1")
+	_ = tun2.Close()
+	clock = clock.Add(pendingTTL + time.Minute)
+	if err := hk2.Trust(srv.Addr, b64(srv.HostKey)); err == nil {
+		t.Fatal("confirmação expirada deveria ser recusada")
+	}
+}
+
+func TestKeyboardInteractive(t *testing.T) {
+	target := echo(t)
+	ok, _ := sshtest.Start(sshtest.Options{User: "ops", Password: "pw", Interactive: []string{"Password: "}})
+	defer ok.Stop()
+	hk := NewHostKeys(filepath.Join(t.TempDir(), "k"))
+	_ = hk.Add(ok.Addr, ok.HostKey)
+	tun, _ := New(Config{Hops: []domain.HostPort{hop(ok.Addr, "ops")}, Auth: domain.SSHAuthPassword, Password: "pw", HostKeys: hk})
+	defer func() { _ = tun.Close() }()
+	roundTrip(t, tun, target)
+
+	// Com 2FA (segunda pergunta): não manda a senha como código.
+	otp, _ := sshtest.Start(sshtest.Options{User: "ops", Interactive: []string{"Password: ", "Código: "}, Password: "x-desligado-para-password-auth"})
+	defer otp.Stop()
+	_ = hk.Add(otp.Addr, otp.HostKey)
+	t2, _ := New(Config{Hops: []domain.HostPort{hop(otp.Addr, "ops")}, Auth: domain.SSHAuthPassword, Password: "pw", HostKeys: hk})
+	defer func() { _ = t2.Close() }()
+	if _, err := t2.Dial(context.Background(), target); domain.CodeOf(err) != domain.CodeSSHAuth {
+		t.Fatalf("2FA não suportado deveria falhar na autenticação: %v", err)
+	}
+}
+
+func TestHashedUserKnownHosts(t *testing.T) {
+	srv, _ := sshtest.Start(sshtest.Options{User: "ops", Password: "pw"})
+	defer srv.Stop()
+	userFile := filepath.Join(t.TempDir(), "known_hosts")
+	line := knownhosts.Line([]string{knownhosts.HashHostname(knownhosts.Normalize(srv.Addr))}, srv.HostKey)
+	if err := os.WriteFile(userFile, []byte("linha inválida qualquer\n"+line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hk := NewHostKeys(filepath.Join(t.TempDir(), "app"), userFile)
+	tun, _ := New(Config{Hops: []domain.HostPort{hop(srv.Addr, "ops")}, Auth: domain.SSHAuthPassword, Password: "pw", HostKeys: hk})
+	defer func() { _ = tun.Close() }()
+	roundTrip(t, tun, echo(t))
+}
+
+func TestUnreadableKnownHostsIsNotReportedAsKeyChange(t *testing.T) {
+	srv, _ := sshtest.Start(sshtest.Options{User: "ops", Password: "pw"})
+	defer srv.Stop()
+	userFile := filepath.Join(t.TempDir(), "known_hosts")
+	_ = os.WriteFile(userFile, []byte("lixo total\noutra linha ruim\n"), 0o600)
+	hk := NewHostKeys(filepath.Join(t.TempDir(), "app"), userFile)
+	tun, _ := New(Config{Hops: []domain.HostPort{hop(srv.Addr, "ops")}, Auth: domain.SSHAuthPassword, Password: "pw", HostKeys: hk})
+	defer func() { _ = tun.Close() }()
+	_, err := tun.Dial(context.Background(), "x:1")
+	if err == nil || domain.CodeOf(err) == domain.CodeSSHHostChanged || domain.CodeOf(err) == domain.CodeSSHHostUnknown {
+		t.Fatalf("known_hosts ilegível deve bloquear sem alegar troca de chave nem oferecer confiança: %v", err)
 	}
 }

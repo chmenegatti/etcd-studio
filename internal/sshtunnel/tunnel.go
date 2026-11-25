@@ -21,6 +21,9 @@ import (
 
 var errNoAgent = errors.New("ssh-agent não encontrado (SSH_AUTH_SOCK vazio ou agent parado)")
 
+// errInteractiveUnsupported: o servidor pediu mais que a senha (ex.: 2FA).
+var errInteractiveUnsupported = errors.New("o servidor SSH pede autenticação interativa além da senha (ex.: 2FA), ainda não suportada")
+
 // Config descreve o túnel. Hops: saltos na ordem (o último é o bastion
 // que alcança o etcd).
 type Config struct {
@@ -68,6 +71,10 @@ type Tunnel struct {
 	stopKA   chan struct{}
 	closed   bool
 	connects int
+	// inflight não é nil enquanto uma conexão SSH está sendo aberta (fora do
+	// mutex); quem chega espera nele. abort cancela essa abertura (Close).
+	inflight chan struct{}
+	abort    context.CancelFunc
 }
 
 // New cria o túnel (a conexão SSH só abre no primeiro Dial).
@@ -130,25 +137,62 @@ func (t *Tunnel) lastError() error {
 	return domain.NewError(domain.CodeSSHUnreachable, "túnel SSH indisponível")
 }
 
-// ensure devolve o cliente do bastion, conectando se preciso. Falhas
-// seguidas esperam (backoff de 1 s a 30 s) para não martelar o bastion
-// com as tentativas automáticas do gRPC.
+// ensure devolve o cliente do bastion, conectando se preciso. A abertura
+// acontece fora do mutex (Status e Close não esperam o handshake) e uma
+// só por vez: quem chega durante ela espera o resultado. Falhas seguidas
+// esperam (backoff de 1 s a 30 s) para não martelar o bastion com as
+// tentativas automáticas do gRPC; cancelamento não conta como falha.
 func (t *Tunnel) ensure(ctx context.Context) (*ssh.Client, error) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.closed {
-		return nil, domain.NewError(domain.CodeSSHUnreachable, "túnel encerrado")
-	}
-	if n := len(t.clients); n > 0 {
-		return t.clients[n-1], nil
+	for {
+		if t.closed {
+			t.mu.Unlock()
+			return nil, domain.NewError(domain.CodeSSHUnreachable, "túnel encerrado")
+		}
+		if n := len(t.clients); n > 0 {
+			c := t.clients[n-1]
+			t.mu.Unlock()
+			return c, nil
+		}
+		if t.inflight == nil {
+			break
+		}
+		wait := t.inflight
+		t.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, domain.Wrap(domain.CodeCanceled, "cancelado", ctx.Err())
+		}
+		t.mu.Lock()
 	}
 	if t.lastErr != nil && time.Now().Before(t.nextTry) {
-		return nil, t.lastErr
+		err := t.lastErr
+		t.mu.Unlock()
+		return nil, err
 	}
-	t.state = StateConnecting
-	clients, agentRW, err := t.connect(ctx)
+	done := make(chan struct{})
+	cctx, abort := context.WithCancel(ctx)
+	t.inflight, t.abort, t.state = done, abort, StateConnecting
+	t.mu.Unlock()
+
+	clients, agentRW, err := t.connect(cctx)
+	abort()
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.inflight, t.abort = nil, nil
+	close(done)
+	if t.closed { // Close chegou durante a abertura
+		closeClients(clients, agentRW)
+		return nil, domain.NewError(domain.CodeSSHUnreachable, "túnel encerrado")
+	}
 	if err != nil {
-		t.state, t.lastErr = StateDown, err
+		t.state = StateDown
+		if domain.CodeOf(err) == domain.CodeCanceled {
+			return nil, err // desistência de quem chamou, não falha do servidor
+		}
+		t.lastErr = err
 		t.failures++
 		backoff := time.Second << min(t.failures-1, 5)
 		t.nextTry = time.Now().Add(min(backoff, 30*time.Second))
@@ -166,6 +210,15 @@ func (t *Tunnel) ensure(ctx context.Context) (*ssh.Client, error) {
 	return bastion, nil
 }
 
+func closeClients(clients []*ssh.Client, agentRW io.Closer) {
+	for i := len(clients) - 1; i >= 0; i-- {
+		_ = clients[i].Close()
+	}
+	if agentRW != nil {
+		_ = agentRW.Close()
+	}
+}
+
 func (t *Tunnel) connect(ctx context.Context) ([]*ssh.Client, io.Closer, error) {
 	auth, agentRW, err := t.authMethods()
 	if err != nil {
@@ -173,11 +226,9 @@ func (t *Tunnel) connect(ctx context.Context) ([]*ssh.Client, io.Closer, error) 
 	}
 	var clients []*ssh.Client
 	fail := func(err error) ([]*ssh.Client, io.Closer, error) {
-		for i := len(clients) - 1; i >= 0; i-- {
-			_ = clients[i].Close()
-		}
-		if agentRW != nil {
-			_ = agentRW.Close()
+		closeClients(clients, agentRW)
+		if ctx.Err() != nil {
+			return nil, nil, domain.Wrap(domain.CodeCanceled, "cancelado", ctx.Err())
 		}
 		return nil, nil, err
 	}
@@ -206,7 +257,11 @@ func (t *Tunnel) connect(ctx context.Context) ([]*ssh.Client, io.Closer, error) 
 		if dl, ok := cctx.Deadline(); ok {
 			_ = conn.SetDeadline(dl)
 		}
+		// O handshake só olha o deadline do socket; cancelar (usuário ou
+		// Close) fecha o socket para interrompê-lo na hora.
+		stop := context.AfterFunc(cctx, func() { _ = conn.Close() })
 		c, chans, reqs, err := ssh.NewClientConn(conn, hop.Addr(), cfg)
+		stop()
 		cancel()
 		if err != nil {
 			_ = conn.Close()
@@ -224,13 +279,18 @@ func (t *Tunnel) authMethods() ([]ssh.AuthMethod, io.Closer, error) {
 		pw := t.cfg.Password
 		return []ssh.AuthMethod{
 			ssh.Password(pw),
-			// Muitos servidores pedem a senha por keyboard-interactive.
-			ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
-				answers := make([]string, len(questions))
-				for i := range answers {
-					answers[i] = pw
+			// Muitos servidores pedem a senha por keyboard-interactive. Só
+			// respondemos o caso "uma pergunta sem eco" (a senha): mandar a
+			// senha como código de 2FA/OTP queimaria tentativas e pode
+			// bloquear a conta.
+			ssh.KeyboardInteractive(func(_, _ string, questions []string, echos []bool) ([]string, error) {
+				switch {
+				case len(questions) == 0:
+					return nil, nil
+				case len(questions) == 1 && !echos[0]:
+					return []string{pw}, nil
 				}
-				return answers, nil
+				return nil, errInteractiveUnsupported
 			}),
 		}, nil, nil
 	case domain.SSHAuthKey:
@@ -289,6 +349,9 @@ func handshakeError(addr string, err error) error {
 	var de *domain.Error
 	if errors.As(err, &de) { // verificação de host (desconhecido/trocado)
 		return de
+	}
+	if errors.Is(err, errInteractiveUnsupported) || strings.Contains(err.Error(), errInteractiveUnsupported.Error()) {
+		return domain.Wrap(domain.CodeSSHAuth, errInteractiveUnsupported.Error(), err).WithDetail("host", addr)
 	}
 	if strings.Contains(err.Error(), "unable to authenticate") || strings.Contains(err.Error(), "no supported methods remain") {
 		return domain.Wrap(domain.CodeSSHAuth, "o servidor SSH recusou a autenticação", err).WithDetail("host", addr)
@@ -365,11 +428,14 @@ func (t *Tunnel) closeLocked() {
 	}
 }
 
-// Close encerra o túnel de vez.
+// Close encerra o túnel de vez (interrompe uma abertura em andamento).
 func (t *Tunnel) Close() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.closed = true
+	if t.abort != nil {
+		t.abort()
+	}
 	t.closeLocked()
 	t.state = StateDown
 	return nil

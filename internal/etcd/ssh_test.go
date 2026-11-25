@@ -2,7 +2,6 @@ package etcd
 
 import (
 	"context"
-	"encoding/base64"
 	"net"
 	"path/filepath"
 	"strconv"
@@ -28,7 +27,7 @@ func managerWithHostKeys(t *testing.T, ev *events, trust ...*sshtest.Server) (*M
 	t.Helper()
 	hk := sshtunnel.NewHostKeys(filepath.Join(t.TempDir(), "known_hosts"))
 	for _, s := range trust {
-		if err := hk.Trust(s.Addr, base64.StdEncoding.EncodeToString(s.HostKey.Marshal())); err != nil {
+		if err := hk.Add(s.Addr, s.HostKey); err != nil {
 			t.Fatal(err)
 		}
 	}

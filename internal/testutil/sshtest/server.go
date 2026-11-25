@@ -25,6 +25,9 @@ type Options struct {
 	HostKey        ssh.Signer // nil: gera ed25519
 	// DenyForward recusa encaminhamentos ("administratively prohibited").
 	DenyForward bool
+	// Interactive: autenticação keyboard-interactive com estas perguntas
+	// (a primeira sem eco espera Password; demais esperam "123456").
+	Interactive []string
 }
 
 // Server é o bastion de teste.
@@ -74,6 +77,24 @@ func Start(o Options) (*Server, error) {
 				}
 			}
 			return nil, errors.New("chave não autorizada")
+		}
+	}
+	if len(o.Interactive) > 0 {
+		cfg.KeyboardInteractiveCallback = func(c ssh.ConnMetadata, ask ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			echos := make([]bool, len(o.Interactive))
+			for i := 1; i < len(echos); i++ {
+				echos[i] = true
+			}
+			ans, err := ask(c.User(), "", o.Interactive, echos)
+			if err != nil || len(ans) != len(o.Interactive) || ans[0] != o.Password {
+				return nil, errors.New("interativo recusado")
+			}
+			for _, a := range ans[1:] {
+				if a != "123456" {
+					return nil, errors.New("código errado")
+				}
+			}
+			return nil, nil
 		}
 	}
 	cfg.AddHostKey(o.HostKey)

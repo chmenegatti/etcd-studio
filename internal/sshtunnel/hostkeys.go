@@ -8,8 +8,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -24,11 +24,24 @@ type HostKeys struct {
 	userFiles []string // ~/.ssh/known_hosts (lido, nunca alterado)
 	appFile   string
 	mu        sync.Mutex
+	// pending: chaves que servidores realmente apresentaram e que o usuário
+	// ainda não confirmou. Trust só aceita uma destas — o frontend não
+	// consegue fazer o app confiar numa chave que nenhum servidor mostrou.
+	pending map[string]pendingKey
+	now     func() time.Time
 }
+
+type pendingKey struct {
+	key string
+	at  time.Time
+}
+
+// pendingTTL: quanto tempo uma chave apresentada fica disponível para confirmação.
+const pendingTTL = 10 * time.Minute
 
 // NewHostKeys cria o verificador. userFiles inexistentes são ignorados.
 func NewHostKeys(appFile string, userFiles ...string) *HostKeys {
-	return &HostKeys{userFiles: userFiles, appFile: appFile}
+	return &HostKeys{userFiles: userFiles, appFile: appFile, pending: map[string]pendingKey{}, now: time.Now}
 }
 
 // DefaultUserKnownHosts devolve ~/.ssh/known_hosts.
@@ -55,7 +68,9 @@ func (h *HostKeys) Callback() ssh.HostKeyCallback {
 		if len(files) > 0 {
 			cb, err := knownhosts.New(files...)
 			if err != nil {
-				return domain.Wrap(domain.CodeSSHHostChanged, "known_hosts ilegível", err)
+				// Arquivo sem nenhuma linha válida: não é "chave mudou". Bloqueia
+				// (não dá para verificar) com a mensagem certa.
+				return domain.Wrap(domain.CodeInternal, "known_hosts ilegível; corrija ou remova o arquivo", err)
 			}
 			err = cb(hostname, remote, key)
 			if err == nil {
@@ -75,11 +90,15 @@ func (h *HostKeys) Callback() ssh.HostKeyCallback {
 			}
 		}
 		// Desconhecido: o usuário confirma a impressão digital (TOFU).
+		keyB64 := base64.StdEncoding.EncodeToString(key.Marshal())
+		h.mu.Lock()
+		h.pending[hostname] = pendingKey{key: keyB64, at: h.now()}
+		h.mu.Unlock()
 		return domain.NewError(domain.CodeSSHHostUnknown, "servidor SSH desconhecido").
 			WithDetail("host", hostname).
 			WithDetail("keyType", key.Type()).
 			WithDetail("fingerprint", Fingerprint(key)).
-			WithDetail("key", base64.StdEncoding.EncodeToString(key.Marshal()))
+			WithDetail("key", keyB64)
 	}
 }
 
@@ -96,10 +115,57 @@ func (h *HostKeys) existing() []string {
 	return out
 }
 
-// Trust grava a chave confirmada no known_hosts do app. hostname vem do
-// detalhe "host" do erro ssh_host_unknown (já no formato do known_hosts).
-// Recusa se o host já tem outra chave conhecida (troca exige ação manual).
+// Trust grava no known_hosts do app a chave que o usuário confirmou.
+// Só aceita a chave que o próprio servidor apresentou há pouco (erro
+// ssh_host_unknown) e recusa se o host já tem outra chave conhecida.
 func (h *HostKeys) Trust(hostname, keyB64 string) error {
+	if !validHostPort(hostname) {
+		return domain.NewError(domain.CodeInvalidArgument, "host inválido")
+	}
+	h.mu.Lock()
+	p, ok := h.pending[hostname]
+	if ok && h.now().Sub(p.at) > pendingTTL {
+		delete(h.pending, hostname)
+		ok = false
+	}
+	h.mu.Unlock()
+	if !ok || p.key != keyB64 {
+		return domain.NewError(domain.CodeInvalidArgument, "esta chave não foi apresentada pelo servidor agora há pouco; conecte de novo para conferir")
+	}
+	if err := h.add(hostname, keyB64); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	delete(h.pending, hostname)
+	h.mu.Unlock()
+	return nil
+}
+
+// Add grava uma chave conhecida sem confirmação interativa (configuração
+// explícita e testes). Recusa se o host já tem outra chave conhecida.
+func (h *HostKeys) Add(hostname string, key ssh.PublicKey) error {
+	return h.add(hostname, base64.StdEncoding.EncodeToString(key.Marshal()))
+}
+
+// validHostPort: "host:porta" com host concreto (sem curingas, que no
+// known_hosts valeriam para vários servidores).
+func validHostPort(hp string) bool {
+	host, port, err := net.SplitHostPort(hp)
+	if err != nil || port == "" {
+		return false
+	}
+	for _, r := range port {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return domain.ValidHost(host)
+}
+
+func (h *HostKeys) add(hostname, keyB64 string) error {
+	if !validHostPort(hostname) {
+		return domain.NewError(domain.CodeInvalidArgument, "host inválido")
+	}
 	raw, err := base64.StdEncoding.DecodeString(keyB64)
 	if err != nil {
 		return domain.Wrap(domain.CodeInvalidArgument, "chave inválida", err)
@@ -107,9 +173,6 @@ func (h *HostKeys) Trust(hostname, keyB64 string) error {
 	key, err := ssh.ParsePublicKey(raw)
 	if err != nil {
 		return domain.Wrap(domain.CodeInvalidArgument, "chave inválida", err)
-	}
-	if strings.ContainsAny(hostname, " \t\r\n,") || hostname == "" {
-		return domain.NewError(domain.CodeInvalidArgument, "host inválido")
 	}
 	// Confere de novo: só grava chave de host realmente desconhecido.
 	addr, _ := net.ResolveTCPAddr("tcp", "0.0.0.0:0")
