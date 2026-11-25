@@ -37,9 +37,15 @@ Visão dos componentes, responsabilidades e comunicação frontend ↔ backend. 
 | `internal/config` | Diretórios por sistema (`os.UserConfigDir`/`UserCacheDir`); `ETCD_STUDIO_HOME` concentra tudo numa pasta. |
 | `internal/logging` | `slog` JSON em arquivo com **redação** de atributos sensíveis (senha, token, chave privada, valor de chave) e rotação simples. |
 | `internal/settings` | Preferências em `settings.json`: leitura tolerante (corrompido → `.bak` + padrões), gravação atômica `0600`, normalização. |
+| `internal/fsutil` | Gravação atômica (temporário + rename) usada por todos os stores. |
+| `internal/store` | `connections.json` (perfis **sem segredos**, grupos, ordem) e exportação/importação de perfis (`etcd-studio/profiles`, sem senha nem chave). |
+| `internal/secrets` | Cofre: senhas no chaveiro do SO (`go-keyring`); chave privada importada cifrada com AES-256-GCM em `data/keys/<id>.key.enc`, chave de dados de 32 bytes no chaveiro. Sem chaveiro: senhas só na memória da sessão, nada sensível em disco. |
+| `internal/etcd` | Infraestrutura do etcd: `ClientConfig` (TLS ≥1.2 com validação sempre ligada, mTLS, auth, keepalive, discador trocável para o túnel SSH), sondagem paralela de transporte por endpoint (diagnóstico preciso: DNS, recusa, TLS, timeout), `Inspect` (status, membros, líder, auth), `ReadOnly` (recusa escritas no backend), `Manager` (várias sessões simultâneas, monitor de saúde a cada 5 s, eventos de estado). |
+| `internal/discovery` | Lista contêineres etcd pela API do Docker/Podman no socket Unix (só leitura) e sugere endpoints pelas portas publicadas. |
 | `internal/service` | Serviços expostos ao frontend. Dependem de interfaces declaradas onde são usadas (`SettingsStore`, `FileManager`). |
 | `internal/testutil/etcdtest` | etcd real embutido no processo de teste (`embed.StartEtcd`). Só testes importam. |
 | `cmd/seed` | Gera chaves de **demonstração** em `/demo/` no etcd de desenvolvimento; recusa clusters com outras chaves. |
+| `cmd/devetcd` | etcd embutido para desenvolvimento sem Docker (`-port`, `-auth`). |
 
 Regra de dependência: `service` → interfaces ← implementações (`settings`, futuramente `etcd`, `secrets`, `store`). `domain` é folha.
 
@@ -47,13 +53,29 @@ Regra de dependência: `service` → interfaces ← implementações (`settings`
 
 - **Chamadas**: métodos exportados dos serviços viram funções TypeScript geradas em `frontend/bindings` (`make bindings`). Todo método recebe `context.Context`: cancelar a promise no frontend cancela o contexto no Go.
 - **Erros**: `domain.MarshalError` serializa qualquer erro como `{code, message, details}`; o Wails entrega em `err.cause`. O frontend traduz `code` (`lib/errors.ts` + i18n) e mostra `message` só como detalhe técnico.
-- **Eventos**: registrados com `application.RegisterEvent` (a partir da E1: status de conexão, watch, progresso de operações).
+- **Erros (detalhe)**: no Wails v3 o `MarshalError` global não vale para serviços; cada serviço é registrado com `NewServiceWithOptions(svc, serviceOpts)` — chamada direta, com o tipo concreto, para o gerador de bindings enxergar.
+- **Eventos**: registrados com `application.RegisterEvent`. `connection:status` leva `etcd.StatusEvent{id, state, info, errorCode}` a cada mudança e a cada checagem de saúde.
+
+### Conexões (E1)
+
+```
+Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS de todos os endpoints em paralelo
+           ─► clientv3.New ─► Inspect (Status nos alcançáveis, Get p/ validar auth, MemberList)
+           ─► Session{Client, KV (ReadOnly se marcado)} ─► monitor (5 s) ─► eventos connection:status
+```
+
+- Sem senha disponível e com usuário configurado: erro `password_required` → o frontend pede a senha (opção de guardar no chaveiro).
+- Somente leitura é aplicado no `KV` da sessão: `Put`, `Delete` e `Txn` com escrita devolvem `read_only` antes de chegar ao etcd.
+- Editar uma conexão fecha a sessão aberta (a configuração antiga deixa de valer).
 
 ### Arquivos do usuário
 
 | Caminho | Conteúdo |
 |---------|----------|
 | `<UserConfigDir>/etcd-studio/settings.json` | idioma, tema, animações, layout |
+| `<UserConfigDir>/etcd-studio/connections.json` | perfis de conexão e grupos — nunca senhas nem chaves |
+| `<UserConfigDir>/etcd-studio/data/keys/<id>.key.enc` | chaves privadas importadas, cifradas (AES-256-GCM) |
+| chaveiro do sistema, serviço `etcd-studio` | `conn/<id>/password` e `data-key` |
 | `<UserConfigDir>/etcd-studio/data/` | bancos locais (histórico, audit trail — próximas etapas) |
 | `<UserCacheDir>/etcd-studio/logs/etcd-studio.log` | log JSON redigido (rotaciona acima de 5 MB) |
 
@@ -63,8 +85,8 @@ Regra de dependência: `service` → interfaces ← implementações (`settings`
 |-------|------------------|
 | `src/components/ui` | Design system da referência visual (`design/DESIGN.md`): `Button` (normal, selected, selected-2, highlight, ghost, danger), `Segmented`, `Switch`, `Card`, `Skeleton`, `Kbd`, `Toaster`. |
 | `src/components/layout` | Shell: `TopBar`, `Sidebar`, `Workspace` (abas), `BottomPanel` (atividade), `StatusBar`, `AppShell` (painéis redimensionáveis/recolhíveis com `react-resizable-panels`). |
-| `src/features/*` | Telas por área (`welcome`, `settings`; nas próximas etapas `connections`, `explorer`, `editor`…). |
-| `src/stores` | Zustand: `settings` (carrega/salva com debounce e proteção contra resposta fora de ordem), `tabs`, `activity` (painel + avisos), `layout` (ações dos painéis). |
+| `src/features/*` | Telas por área: `welcome` (ações e recentes), `settings`, `connections` (lista com grupos/favoritas/filtro, editor com teste cancelável e descoberta de contêineres, seletor por ambiente, visão geral do cluster, senha, confirmação com digitação para PROD). |
+| `src/stores` | Zustand: `settings` (carrega/salva com debounce e proteção contra resposta fora de ordem), `tabs` (abas por conexão), `activity` (painel + avisos), `layout`, `connections` (perfis + estado das sessões via evento), `dialogs`. |
 | `src/lib/i18n` | Dicionários `pt-BR` (referência) e `en`; o tipo `Record<MessageKey, string>` e um teste garantem que nenhum idioma fica sem chave. |
 | `src/lib/theme.ts` | Resolve tema (sistema/escuro/claro) e aplica `data-theme`, `data-motion` e `lang` no `<html>`. |
 | `src/index.css` | Tokens de tema como variáveis CSS, expostos ao Tailwind (`bg-surface`, `text-muted`, `border-line`…). Animações respeitam `prefers-reduced-motion` e a preferência do app. |
@@ -74,5 +96,6 @@ Erros de renderização ficam isolados por aba (`ErrorBoundary`) e, como erros g
 ## Desenvolvimento e verificação
 
 - `make check` = CI local (vet, golangci-lint, testes com `-race`, typecheck, vitest). `.github/workflows/ci.yml` faz o mesmo em Linux/Windows/macOS quando houver repositório próprio.
-- `dev/docker-compose.yml`: etcd de nó único (12379), cluster de 3 (12381–12383), mTLS (12389) e bastion SSH (12222) com etcd privado.
+- `dev/docker-compose.yml`: etcd de nó único (12379), cluster de 3 (12381–12383), mTLS (12389) e bastion SSH (12222) com etcd privado. Sem Docker: `go run ./cmd/devetcd`.
+- `ETCD_STUDIO_KEYRING=memory` usa um chaveiro em memória (verificação sem tocar no chaveiro real).
 - Capturas e checagens de interface: `ETCD_STUDIO_HOME=<tmp> ETCD_STUDIO_SCRIPT=<js> ETCD_STUDIO_QUIT_AFTER=10 GDK_BACKEND=x11 ./bin/etcd-studio` e `import -window` (o Wayland não aceita cliques do `xdotool`).

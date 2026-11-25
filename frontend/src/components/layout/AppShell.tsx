@@ -3,7 +3,9 @@ import { Group, Panel, Separator, usePanelRef, type PanelSize } from "react-resi
 import { useSettings } from "@/stores/settings";
 import { useLayout } from "@/stores/layout";
 import { TopBar } from "./TopBar";
-import { Sidebar } from "./Sidebar";
+import { ConnectionList } from "@/features/connections/ConnectionList";
+import { useConnections } from "@/stores/connections";
+import { envColor } from "@/lib/env";
 import { Workspace } from "./Workspace";
 import { BottomPanel } from "./BottomPanel";
 import { StatusBar } from "./StatusBar";
@@ -16,6 +18,7 @@ export function AppShell() {
   const epoch = useSettings((s) => s.layoutEpoch);
   const updateLayout = useSettings((s) => s.updateLayout);
   const register = useLayout((s) => s.register);
+  const activeEnv = useConnections((s) => s.connections.find((c) => c.id === s.activeId)?.environment ?? "");
   const sidebar = usePanelRef();
   const panel = usePanelRef();
 
@@ -42,7 +45,12 @@ export function AppShell() {
     };
 
   return (
-    <div className="flex h-full flex-col">
+    <div
+      className="flex h-full flex-col"
+      // PROD (e os demais ambientes, mais discretos) marcam a janela inteira.
+      style={activeEnv ? { boxShadow: `inset 0 ${activeEnv === "prod" ? 3 : 2}px 0 ${envColor(activeEnv)}` } : undefined}
+      data-env={activeEnv || undefined}
+    >
       <TopBar />
       <Group key={epoch} orientation="horizontal" className="min-h-0 flex-1">
         <Panel
@@ -54,7 +62,7 @@ export function AppShell() {
           collapsible
           onResize={track("sidebarSize", "sidebarCollapsed")}
         >
-          <Sidebar />
+          <ConnectionList />
         </Panel>
         <Separator className={separator} />
         <Panel id="main" minSize="40">

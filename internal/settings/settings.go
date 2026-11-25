@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"sync"
+
+	"etcdstudio/internal/fsutil"
 )
 
 // Valores aceitos. "system" segue o sistema operacional.
@@ -107,23 +108,5 @@ func (s *Store) Save(st Settings) (Settings, error) {
 	if err != nil {
 		return st, err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return st, err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".settings-*.json")
-	if err != nil {
-		return st, err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(b); err != nil {
-		_ = tmp.Close()
-		return st, err
-	}
-	if err := tmp.Close(); err != nil {
-		return st, err
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		return st, err
-	}
-	return st, os.Rename(tmp.Name(), s.path)
+	return st, fsutil.WriteFileAtomic(s.path, b, 0o600)
 }

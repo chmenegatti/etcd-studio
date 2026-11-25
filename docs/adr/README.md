@@ -6,3 +6,4 @@ Uma decisão por arquivo, numerada. Decisões novas ou revistas entram aqui; o r
 |---|---------|--------|
 | [0001](0001-decisoes-iniciais.md) | Decisões iniciais D1–D16 (Wails v3, clientv3, CodeMirror, Txn, chaveiro, SSH…) | aceita |
 | [0002](0002-erros-e-cancelamento.md) | Modelo de erro com código e cancelamento via contexto | aceita |
+| [0003](0003-conexoes-e-segredos.md) | Conexões: cofre de segredos, diagnóstico por sondagem, somente leitura no backend | aceita |

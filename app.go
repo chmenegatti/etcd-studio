@@ -4,15 +4,27 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"etcdstudio/internal/config"
+	"etcdstudio/internal/discovery"
 	"etcdstudio/internal/domain"
+	"etcdstudio/internal/etcd"
 	"etcdstudio/internal/logging"
+	"etcdstudio/internal/secrets"
 	"etcdstudio/internal/service"
 	"etcdstudio/internal/settings"
+	"etcdstudio/internal/store"
 )
+
+func init() {
+	application.RegisterEvent[etcd.StatusEvent](service.EventConnectionStatus)
+}
+
+// healthInterval: frequência da checagem de saúde das sessões abertas.
+const healthInterval = 5 * time.Second
 
 // appID é usado pelo GTK/Wayland e pela instância única.
 const appID = "com.cesarmenegatti.etcdstudio"
@@ -38,6 +50,21 @@ func run() error {
 	settingsSvc := service.NewSettingsService(settings.NewStore(paths.SettingsFile()), log)
 
 	var app *application.App
+	var kr secrets.Keyring = secrets.OSKeyring{}
+	if os.Getenv("ETCD_STUDIO_KEYRING") == "memory" { // verificação/testes: nada vai ao chaveiro real
+		kr = secrets.NewMemoryKeyring()
+	}
+	vault := secrets.New(kr, paths.KeysDir())
+	if !vault.Available() {
+		log.Warn("chaveiro do sistema indisponível: senhas ficam só na sessão")
+	}
+	sessions := etcd.NewManager(log, func(ev etcd.StatusEvent) {
+		if app != nil {
+			app.Event.Emit(service.EventConnectionStatus, ev)
+		}
+	}, healthInterval)
+	connSvc := service.NewConnectionService(store.NewConnections(paths.ConnectionsFile()), vault, sessions,
+		discovery.Sockets(os.Getenv), log)
 	appSvc := service.NewAppService(service.AppInfo{
 		Name:      "ETCD Studio",
 		Version:   version,
@@ -50,9 +77,11 @@ func run() error {
 		Description: "Gerenciador desktop de clusters etcd",
 		Logger:      log,
 		Services: []application.Service{
-			application.NewService(settingsSvc),
-			application.NewService(appSvc),
+			application.NewServiceWithOptions(settingsSvc, serviceOpts),
+			application.NewServiceWithOptions(appSvc, serviceOpts),
+			application.NewServiceWithOptions(connSvc, serviceOpts),
 		},
+		OnShutdown:   sessions.CloseAll,
 		MarshalError: domain.MarshalError,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -89,6 +118,12 @@ func run() error {
 	}
 	return nil
 }
+
+// serviceOpts dá a todo serviço o formato de erro do app ({code, message,
+// details}). No Wails v3 o MarshalError global não vale para serviços:
+// precisa estar nas opções de cada um (e a chamada precisa ser direta, com
+// o tipo concreto, para o gerador de bindings enxergar o serviço).
+var serviceOpts = application.ServiceOptions{MarshalError: domain.MarshalError}
 
 // fileManager adia o acesso ao *application.App, criado depois dos serviços.
 type fileManager struct{ app func() *application.App }

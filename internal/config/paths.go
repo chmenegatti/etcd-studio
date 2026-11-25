@@ -17,8 +17,10 @@ type Paths struct {
 	LogDir    string
 }
 
-func (p Paths) SettingsFile() string { return filepath.Join(p.ConfigDir, "settings.json") }
-func (p Paths) LogFile() string      { return filepath.Join(p.LogDir, "etcd-studio.log") }
+func (p Paths) SettingsFile() string    { return filepath.Join(p.ConfigDir, "settings.json") }
+func (p Paths) LogFile() string         { return filepath.Join(p.LogDir, "etcd-studio.log") }
+func (p Paths) ConnectionsFile() string { return filepath.Join(p.ConfigDir, "connections.json") }
+func (p Paths) KeysDir() string         { return filepath.Join(p.DataDir, "keys") }
 
 // Resolve calcula os diretórios. ETCD_STUDIO_HOME, se definido, concentra
 // tudo numa pasta só (testes e verificações sem tocar nos dados reais).

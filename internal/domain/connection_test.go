@@ -1,0 +1,79 @@
+package domain
+
+import "testing"
+
+func TestNormalizeEndpoint(t *testing.T) {
+	ok := []struct {
+		in   string
+		tls  bool
+		want string
+	}{
+		{"localhost:2379", false, "http://localhost:2379"},
+		{"10.0.0.5", false, "http://10.0.0.5:2379"},
+		{"etcd.prod.internal:2379", true, "https://etcd.prod.internal:2379"},
+		{"http://127.0.0.1:12379", false, "http://127.0.0.1:12379"},
+		{"https://h:2379/", true, "https://h:2379"},
+		{"[::1]:2379", false, "http://[::1]:2379"},
+		{"[fe80::1]", false, "http://[fe80::1]:2379"},
+	}
+	for _, c := range ok {
+		got, err := NormalizeEndpoint(c.in, c.tls)
+		if err != nil || got != c.want {
+			t.Errorf("%q tls=%v: got %q, %v; want %q", c.in, c.tls, got, err, c.want)
+		}
+	}
+	bad := []struct {
+		in  string
+		tls bool
+	}{
+		{"http://h:2379", true},   // contradiz TLS
+		{"https://h:2379", false}, // idem
+		{"ftp://h:21", false},
+		{"h:99999", false},
+		{"h:abc", false},
+		{"", false},
+		{"http://h:2379/v3", false},
+		{"fe80::1", false}, // IPv6 sem colchetes
+	}
+	for _, c := range bad {
+		if got, err := NormalizeEndpoint(c.in, c.tls); err == nil {
+			t.Errorf("%q tls=%v deveria falhar, got %q", c.in, c.tls, got)
+		}
+	}
+}
+
+func TestConnectionValidate(t *testing.T) {
+	base := Connection{Name: "dev", Endpoints: []string{"localhost:2379"}}.Normalize()
+	if err := base.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]func(c *Connection){
+		"name":        func(c *Connection) { c.Name = "" },
+		"endpoints":   func(c *Connection) { c.Endpoints = nil },
+		"bad ep":      func(c *Connection) { c.Endpoints = []string{"x:0"} },
+		"environment": func(c *Connection) { c.Environment = "staging" },
+		"cert sem key": func(c *Connection) {
+			c.TLS = TLS{Enabled: true, CertPath: "/c.pem"}
+		},
+		"separator": func(c *Connection) { c.Separator = "::" },
+	}
+	for name, mut := range cases {
+		c := base
+		mut(&c)
+		if err := c.Validate(); CodeOf(err) != CodeInvalidArgument {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	withStoredKey := base
+	withStoredKey.TLS = TLS{Enabled: true, CertPath: "/c.pem", KeyStored: true}
+	if err := withStoredKey.Validate(); err != nil {
+		t.Errorf("chave no cofre deveria valer: %v", err)
+	}
+}
+
+func TestNormalizeDefaults(t *testing.T) {
+	c := Connection{Name: "  x ", Endpoints: []string{" a:1 ", ""}, TLS: TLS{CAPath: "/ca"}}.Normalize()
+	if c.Name != "x" || len(c.Endpoints) != 1 || c.Separator != "/" || c.DialTimeoutSec != DefaultDialTimeoutSec || c.TLS.CAPath != "" || c.Kind != KindRemote {
+		t.Fatalf("got %+v", c)
+	}
+}

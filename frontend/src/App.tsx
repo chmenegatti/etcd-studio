@@ -6,6 +6,11 @@ import { useSettings, useResolvedTheme } from "@/stores/settings";
 import { applyDocument } from "@/lib/theme";
 import { resolveLocale } from "@/lib/i18n";
 import { useShortcuts } from "@/hooks/useShortcuts";
+import { useConnections } from "@/stores/connections";
+import { ConnectionEditor } from "@/features/connections/ConnectionEditor";
+import { PasswordPrompt } from "@/features/connections/PasswordPrompt";
+import { ConfirmDialog } from "@/features/connections/ConfirmDialog";
+import { PromptDialog } from "@/features/connections/PromptDialog";
 
 export function App() {
   const loaded = useSettings((s) => s.settings !== null);
@@ -15,9 +20,11 @@ export function App() {
   const theme = useResolvedTheme();
   useShortcuts();
 
+  const loadConnections = useConnections((s) => s.load);
   useEffect(() => {
     load().catch(() => useSettings.setState({ settings: null }));
-  }, [load]);
+    loadConnections().catch(() => useConnections.setState({ loaded: true }));
+  }, [load, loadConnections]);
 
   useEffect(() => applyDocument(theme, locale, animations), [theme, locale, animations]);
 
@@ -26,6 +33,10 @@ export function App() {
     <>
       <AppShell />
       <Toaster />
+      <ConnectionEditor />
+      <PasswordPrompt />
+      <ConfirmDialog />
+      <PromptDialog />
     </>
   );
 }

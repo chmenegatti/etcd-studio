@@ -1,0 +1,14 @@
+import { Copy, CopyPlus, Download, Info, Pencil, Plug, Star, Trash2, Unplug } from "lucide-react";
+
+const cls = "h-3.5 w-3.5";
+export const menuIcons = {
+  connect: <Plug className={cls} />,
+  disconnect: <Unplug className={cls} />,
+  overview: <Info className={cls} />,
+  edit: <Pencil className={cls} />,
+  duplicate: <CopyPlus className={cls} />,
+  favorite: <Star className={cls} />,
+  copy: <Copy className={cls} />,
+  export: <Download className={cls} />,
+  delete: <Trash2 className={cls} />,
+};

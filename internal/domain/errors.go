@@ -17,6 +17,20 @@ const (
 	CodeInvalidArgument Code = "invalid_argument"
 	CodeNotFound        Code = "not_found"
 	CodeCanceled        Code = "canceled"
+	CodeReadOnly        Code = "read_only"
+
+	// Conexão: o teste de conexão e o connect usam estes códigos para o
+	// diagnóstico legível no frontend.
+	CodeConnDNS            Code = "conn_dns"
+	CodeConnRefused        Code = "conn_refused"
+	CodeConnTLS            Code = "conn_tls"
+	CodeConnAuth           Code = "conn_auth"
+	CodeConnTimeout        Code = "conn_timeout"
+	CodeConnUnavailable    Code = "conn_unavailable"
+	CodeConnCertFile       Code = "conn_cert_file"
+	CodePasswordRequired   Code = "password_required"
+	CodeSecretsUnavailable Code = "secrets_unavailable"
+	CodeNotConnected       Code = "not_connected"
 )
 
 // Error é o erro devolvido pelos serviços ao frontend.
@@ -39,6 +53,15 @@ func (e *Error) Unwrap() error { return e.cause }
 // NewError cria um erro com código e mensagem técnica.
 func NewError(code Code, message string) *Error {
 	return &Error{Code: code, Message: message}
+}
+
+// WithDetail devolve o erro com um detalhe extra (ex.: endpoint, arquivo).
+func (e *Error) WithDetail(k, v string) *Error {
+	if e.Details == nil {
+		e.Details = map[string]string{}
+	}
+	e.Details[k] = v
+	return e
 }
 
 // Wrap anexa um código a um erro existente.

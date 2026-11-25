@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { useLayout } from "@/stores/layout";
 import { useTabs } from "@/stores/tabs";
 import { useT } from "@/stores/settings";
+import { ConnectionSwitcher } from "@/features/connections/ConnectionSwitcher";
 
 export function TopBar() {
   const t = useT();
@@ -17,7 +18,9 @@ export function TopBar() {
         <Logo />
         <span className="text-sm font-semibold tracking-tight">{t("app.name")}</span>
       </div>
-      <div className="flex-1" />
+      <div className="flex flex-1 justify-center">
+        <ConnectionSwitcher />
+      </div>
       <Button variant="ghost" size="icon" onClick={togglePanel} title={t("topbar.togglePanel")} aria-label={t("topbar.togglePanel")}>
         <PanelBottom className="h-4 w-4" />
       </Button>

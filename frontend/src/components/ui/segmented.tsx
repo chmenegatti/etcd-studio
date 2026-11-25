@@ -15,7 +15,7 @@ interface Props<T extends string> {
 /** Abas em pílula (referência: "Menu 01 / Selected"). */
 export function Segmented<T extends string>({ value, options, onChange, label }: Props<T>) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-full border border-line-strong bg-bg/50 p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex self-start rounded-full border border-line-strong bg-bg/50 p-0.5">
       {options.map((o) => {
         const active = o.value === value;
         return (

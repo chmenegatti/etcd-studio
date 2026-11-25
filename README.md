@@ -10,7 +10,7 @@ Administrar etcd hoje é `etcdctl` no terminal ou ferramentas web/Electron pesad
 
 ## Status
 
-`em-andamento` — Etapa 0 (fundação) concluída; próxima: E1 (conexões e ambientes).
+`em-andamento` — E0 (fundação) e E1 (conexões e ambientes) concluídas; próxima: E2 (túnel SSH).
 
 ## Notas
 
@@ -29,7 +29,7 @@ Pré-requisitos: Go 1.26+, Node 22+, `wails3` v3.1 (`go install github.com/wails
 
 ```bash
 make deps        # dependências do frontend
-make etcd-up     # etcd de desenvolvimento em localhost:12379
+make etcd-up     # etcd de desenvolvimento em localhost:12379 (sem Docker: go run ./cmd/devetcd)
 make seed        # chaves de demonstração em /demo/
 make dev         # app com hot reload
 make check       # vet + lint + testes (-race) + typecheck + vitest (= CI)

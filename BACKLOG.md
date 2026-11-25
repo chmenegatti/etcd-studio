@@ -11,28 +11,28 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 1. Gerenciamento de conexões
 
-- [ ] **1.1** Cadastro de múltiplas conexões etcd. `E1`
-- [ ] **1.2** Conexões locais. `E1`
-- [ ] **1.3** Conexões remotas por IP ou hostname. `E1`
-- [ ] **1.4** Conexões com instâncias em containers. `E1`
-- [ ] **1.5** Suporte a Docker e ambientes compatíveis. `E1`
-- [ ] **1.6** Conexões via HTTP e HTTPS. `E1`
-- [ ] **1.7** Autenticação por usuário e senha. `E1`
-- [ ] **1.8** Autenticação mTLS. `E1`
-- [ ] **1.9** Configuração de certificados CA. `E1`
-- [ ] **1.10** Configuração de certificados de cliente. `E1`
-- [ ] **1.11** Configuração de chaves privadas. `E1`
-- [ ] **1.12** Configuração de timeout. `E1`
-- [ ] **1.13** Configuração de KeepAlive. `E1`
-- [ ] **1.14** Teste de conectividade. `E1`
-- [ ] **1.15** Reconexão automática. `E1`
-- [ ] **1.16** Identificação visual do estado da conexão. `E1`
-- [ ] **1.17** Cadastro de grupos de conexões. `E1`
-- [ ] **1.18** Duplicação de conexões. `E1`
-- [ ] **1.19** Importação e exportação de perfis. `E1`
-- [ ] **1.20** Identificação de ambientes: DEV, HML, QA e PROD. `E1`
-- [ ] **1.21** Indicadores visuais diferenciando ambientes. `E1`
-- [ ] **1.22** Armazenamento seguro de credenciais usando o Keychain, Credential Manager ou Secret Service. `E1`
+- [x] **1.1** Cadastro de múltiplas conexões etcd. `E1`
+- [x] **1.2** Conexões locais. `E1`
+- [x] **1.3** Conexões remotas por IP ou hostname. `E1`
+- [x] **1.4** Conexões com instâncias em containers. `E1`
+- [x] **1.5** Suporte a Docker e ambientes compatíveis. `E1` — Docker e Podman via socket (Linux/macOS); Windows: endpoint manual.
+- [x] **1.6** Conexões via HTTP e HTTPS. `E1`
+- [x] **1.7** Autenticação por usuário e senha. `E1`
+- [x] **1.8** Autenticação mTLS. `E1`
+- [x] **1.9** Configuração de certificados CA. `E1`
+- [x] **1.10** Configuração de certificados de cliente. `E1`
+- [x] **1.11** Configuração de chaves privadas. `E1`
+- [x] **1.12** Configuração de timeout. `E1`
+- [x] **1.13** Configuração de KeepAlive. `E1`
+- [x] **1.14** Teste de conectividade. `E1`
+- [x] **1.15** Reconexão automática. `E1`
+- [x] **1.16** Identificação visual do estado da conexão. `E1`
+- [x] **1.17** Cadastro de grupos de conexões. `E1`
+- [x] **1.18** Duplicação de conexões. `E1`
+- [x] **1.19** Importação e exportação de perfis. `E1`
+- [x] **1.20** Identificação de ambientes: DEV, HML, QA e PROD. `E1`
+- [x] **1.21** Indicadores visuais diferenciando ambientes. `E1`
+- [x] **1.22** Armazenamento seguro de credenciais usando o Keychain, Credential Manager ou Secret Service. `E1`
 
 ## 2. Explorador de chaves — Key Explorer
 
@@ -118,7 +118,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 ## 5. Comparação entre ambientes — Environment Diff
 
 > Grande diferencial.
-- [ ] **5.1** Conectar múltiplos clusters simultaneamente. `E1`
+- [x] **5.1** Conectar múltiplos clusters simultaneamente. `E1`
 - [ ] **5.2** Comparar DEV com HML. `E9`
 - [ ] **5.3** Comparar HML com PROD. `E9`
 - [ ] **5.4** Comparar qualquer combinação de ambientes. `E9`
@@ -142,7 +142,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **5.22** Confirmação explícita antes de modificar o destino. `E10`
 - [ ] **5.23** Detecção de conflitos. `E10`
 - [ ] **5.24** Relatório de operações concluídas e falhas. `E10`
-- [ ] **5.25** Modo somente leitura para ambientes de produção. `E1`
+- [x] **5.25** Modo somente leitura para ambientes de produção. `E1`
 >
 > Exemplo:
 >
@@ -154,7 +154,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 6. Histórico e MVCC
 
-- [ ] **6.1** Consultar revision atual. `E1`
+- [x] **6.1** Consultar revision atual. `E1`
 - [ ] **6.2** Consultar histórico de alterações. `E11`
 - [ ] **6.3** Visualizar versões anteriores de uma chave. `E11`
 - [ ] **6.4** Consultar valores por revisão. `E11`
@@ -272,7 +272,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **12.2** Atalhos de teclado. `E8`
 - [ ] **12.3** Busca rápida de comandos. `E8`
 - [ ] **12.4** Favoritos de chaves. `E3`
-- [ ] **12.5** Favoritos de conexões. `E1`
+- [x] **12.5** Favoritos de conexões. `E1`
 - [ ] **12.6** Histórico de operações. `E5`
 - [ ] **12.7** Histórico de navegação. `E3`
 - [ ] **12.8** Abas persistentes. `E8`
@@ -280,28 +280,28 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [ ] **12.10** Ações rápidas no menu contextual. `E3`
 - [ ] **12.11** Copiar caminho com um clique. `E3`
 - [ ] **12.12** Abrir chave por caminho. `E3`
-- [ ] **12.13** Alternar rapidamente entre conexões. `E1`
-- [ ] **12.14** Alternar entre ambientes. `E1`
-- [ ] **12.15** Tela inicial com conexões recentes. `E1`
+- [x] **12.13** Alternar rapidamente entre conexões. `E1`
+- [x] **12.14** Alternar entre ambientes. `E1`
+- [x] **12.15** Tela inicial com conexões recentes. `E1`
 
 ## 13. Segurança e integridade
 
-- [ ] **13.1** Armazenamento seguro de credenciais. `E1`
-- [ ] **13.2** Validação de certificados. `E1`
-- [ ] **13.3** TLS seguro por padrão. `E1`
-- [ ] **13.4** Ocultação de informações sensíveis. `E1`
+- [x] **13.1** Armazenamento seguro de credenciais. `E1`
+- [x] **13.2** Validação de certificados. `E1`
+- [x] **13.3** TLS seguro por padrão. `E1`
+- [x] **13.4** Ocultação de informações sensíveis. `E1`
 - [x] **13.5** Não registrar senhas nos logs. `E0`
 - [ ] **13.6** Proteção contra sobrescritas acidentais. `E4`
 - [ ] **13.7** Detecção de conflitos de revision. `E4`
 - [ ] **13.8** Operações transacionais quando aplicável. `E4`
 - [ ] **13.9** Confirmação para exclusões. `E4`
 - [ ] **13.10** Confirmação para operações em lote. `E5`
-- [ ] **13.11** Modo somente leitura. `E1`
-- [ ] **13.12** Identificação destacada de produção. `E1`
+- [x] **13.11** Modo somente leitura. `E1`
+- [x] **13.12** Identificação destacada de produção. `E1`
 - [ ] **13.13** Histórico de operações. `E5`
 - [x] **13.14** Registro de erros. `E0`
-- [ ] **13.15** Cancelamento de operações. `E1`
-- [ ] **13.16** Timeout configurável. `E1`
+- [x] **13.15** Cancelamento de operações. `E1`
+- [x] **13.16** Timeout configurável. `E1`
 
 ## 14. Distribuição e instalação
 

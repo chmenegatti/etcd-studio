@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { MessageKey } from "@/lib/i18n";
 import { useLayout } from "@/stores/layout";
 import { useTabs } from "@/stores/tabs";
+import { useDialogs } from "@/stores/dialogs";
 
 interface Shortcut {
   combo: string;
@@ -12,6 +13,7 @@ interface Shortcut {
 
 /** Atalhos globais. A lista é a fonte da tela de boas-vindas. */
 export const shortcuts: Shortcut[] = [
+  { combo: "Ctrl+N", key: "n", label: "shortcut.newConnection", run: () => useDialogs.getState().openEditor(null) },
   { combo: "Ctrl+B", key: "b", label: "shortcut.toggleSidebar", run: () => useLayout.getState().toggleSidebar() },
   { combo: "Ctrl+J", key: "j", label: "shortcut.togglePanel", run: () => useLayout.getState().togglePanel() },
   { combo: "Ctrl+,", key: ",", label: "shortcut.settings", run: () => useTabs.getState().open("settings") },

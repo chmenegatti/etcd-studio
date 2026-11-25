@@ -1,0 +1,272 @@
+// Package secrets guarda senhas e chaves privadas fora dos arquivos de
+// configuração: senhas no chaveiro do sistema (Secret Service, Keychain,
+// Credential Manager); chaves privadas importadas em arquivo cifrado com
+// AES-256-GCM, cuja chave de dados fica no chaveiro (o Credential Manager do
+// Windows não aceita itens grandes). Sem chaveiro, senhas ficam só na
+// memória da sessão e nada sensível vai para o disco.
+package secrets
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/zalando/go-keyring"
+
+	"etcdstudio/internal/domain"
+	"etcdstudio/internal/fsutil"
+)
+
+// Service é o nome do app no chaveiro.
+const Service = "etcd-studio"
+
+// ErrNotFound: item inexistente no chaveiro.
+var ErrNotFound = keyring.ErrNotFound
+
+// Keyring é o chaveiro do sistema (ou um falso, em testes).
+type Keyring interface {
+	Get(service, user string) (string, error)
+	Set(service, user, secret string) error
+	Delete(service, user string) error
+}
+
+// OSKeyring usa o chaveiro do sistema operacional.
+type OSKeyring struct{}
+
+func (OSKeyring) Get(s, u string) (string, error) { return keyring.Get(s, u) }
+func (OSKeyring) Set(s, u, p string) error        { return keyring.Set(s, u, p) }
+func (OSKeyring) Delete(s, u string) error        { return keyring.Delete(s, u) }
+
+// MemoryKeyring guarda em memória. Só testes e verificação
+// (ETCD_STUDIO_KEYRING=memory): nada persiste entre execuções.
+type MemoryKeyring struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func NewMemoryKeyring() *MemoryKeyring { return &MemoryKeyring{m: map[string]string{}} }
+
+func (k *MemoryKeyring) Get(s, u string) (string, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	v, ok := k.m[s+"\x00"+u]
+	if !ok {
+		return "", ErrNotFound
+	}
+	return v, nil
+}
+
+func (k *MemoryKeyring) Set(s, u, p string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.m[s+"\x00"+u] = p
+	return nil
+}
+
+func (k *MemoryKeyring) Delete(s, u string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if _, ok := k.m[s+"\x00"+u]; !ok {
+		return ErrNotFound
+	}
+	delete(k.m, s+"\x00"+u)
+	return nil
+}
+
+// Vault é o cofre do app.
+type Vault struct {
+	kr        Keyring
+	keysDir   string
+	available bool
+	mu        sync.Mutex
+	session   map[string]string // senhas quando não há chaveiro
+}
+
+// New testa o chaveiro e devolve o cofre. keysDir guarda as chaves privadas cifradas.
+func New(kr Keyring, keysDir string) *Vault {
+	v := &Vault{kr: kr, keysDir: keysDir, session: map[string]string{}}
+	v.available = probe(kr)
+	return v
+}
+
+func probe(kr Keyring) bool {
+	const user = "probe"
+	if err := kr.Set(Service, user, "ok"); err != nil {
+		return false
+	}
+	got, err := kr.Get(Service, user)
+	_ = kr.Delete(Service, user)
+	return err == nil && got == "ok"
+}
+
+// Available diz se o chaveiro do sistema está acessível.
+func (v *Vault) Available() bool { return v.available }
+
+func passwordUser(connID string) string { return "conn/" + connID + "/password" }
+
+// SetPassword guarda a senha. Devolve false se ela ficou só na sessão.
+func (v *Vault) SetPassword(connID, password string) (persisted bool, err error) {
+	if v.available {
+		if err := v.kr.Set(Service, passwordUser(connID), password); err != nil {
+			return false, domain.Wrap(domain.CodeSecretsUnavailable, "gravar senha no chaveiro", err)
+		}
+		return true, nil
+	}
+	v.mu.Lock()
+	v.session[connID] = password
+	v.mu.Unlock()
+	return false, nil
+}
+
+// SetSessionPassword guarda só na memória (senha digitada para esta sessão).
+func (v *Vault) SetSessionPassword(connID, password string) {
+	v.mu.Lock()
+	v.session[connID] = password
+	v.mu.Unlock()
+}
+
+// Password devolve a senha; ok=false se não houver.
+func (v *Vault) Password(connID string) (string, bool, error) {
+	v.mu.Lock()
+	p, ok := v.session[connID]
+	v.mu.Unlock()
+	if ok {
+		return p, true, nil
+	}
+	if !v.available {
+		return "", false, nil
+	}
+	p, err := v.kr.Get(Service, passwordUser(connID))
+	if errors.Is(err, ErrNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, domain.Wrap(domain.CodeSecretsUnavailable, "ler senha do chaveiro", err)
+	}
+	return p, true, nil
+}
+
+// DeletePassword remove a senha (sessão e chaveiro).
+func (v *Vault) DeletePassword(connID string) error {
+	v.mu.Lock()
+	delete(v.session, connID)
+	v.mu.Unlock()
+	if !v.available {
+		return nil
+	}
+	if err := v.kr.Delete(Service, passwordUser(connID)); err != nil && !errors.Is(err, ErrNotFound) {
+		return domain.Wrap(domain.CodeSecretsUnavailable, "apagar senha do chaveiro", err)
+	}
+	return nil
+}
+
+func (v *Vault) keyFile(connID string) string { return filepath.Join(v.keysDir, connID+".key.enc") }
+
+// StoreKey cifra e guarda uma chave privada importada.
+func (v *Vault) StoreKey(connID string, pem []byte) error {
+	if !v.available {
+		return domain.NewError(domain.CodeSecretsUnavailable, "sem chaveiro do sistema, a chave privada não pode ser importada; use o caminho do arquivo")
+	}
+	ct, err := v.encrypt(pem)
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(v.keyFile(connID), ct, 0o600)
+}
+
+// LoadKey decifra a chave privada importada.
+func (v *Vault) LoadKey(connID string) ([]byte, error) {
+	ct, err := os.ReadFile(v.keyFile(connID))
+	if err != nil {
+		return nil, domain.Wrap(domain.CodeNotFound, "chave privada importada não encontrada", err)
+	}
+	return v.decrypt(ct)
+}
+
+// DeleteKey apaga a chave privada importada (se houver).
+func (v *Vault) DeleteKey(connID string) error {
+	if err := os.Remove(v.keyFile(connID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// DeleteAll apaga todos os segredos de uma conexão.
+func (v *Vault) DeleteAll(connID string) error {
+	return errors.Join(v.DeletePassword(connID), v.DeleteKey(connID))
+}
+
+const dataKeyUser = "data-key"
+
+func (v *Vault) dataKey() ([]byte, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	s, err := v.kr.Get(Service, dataKeyUser)
+	if errors.Is(err, ErrNotFound) {
+		k := make([]byte, 32)
+		if _, err := rand.Read(k); err != nil {
+			return nil, err
+		}
+		if err := v.kr.Set(Service, dataKeyUser, base64.StdEncoding.EncodeToString(k)); err != nil {
+			return nil, domain.Wrap(domain.CodeSecretsUnavailable, "gravar chave de dados", err)
+		}
+		return k, nil
+	}
+	if err != nil {
+		return nil, domain.Wrap(domain.CodeSecretsUnavailable, "ler chave de dados", err)
+	}
+	k, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(k) != 32 {
+		return nil, domain.NewError(domain.CodeSecretsUnavailable, "chave de dados inválida no chaveiro")
+	}
+	return k, nil
+}
+
+// encrypt: nonce || AES-256-GCM(plain). Exportado para o histórico local (E4).
+func (v *Vault) encrypt(plain []byte) ([]byte, error) {
+	gcm, err := v.gcm()
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return gcm.Seal(nonce, nonce, plain, []byte(Service)), nil
+}
+
+func (v *Vault) decrypt(ct []byte) ([]byte, error) {
+	gcm, err := v.gcm()
+	if err != nil {
+		return nil, err
+	}
+	if len(ct) < gcm.NonceSize() {
+		return nil, fmt.Errorf("arquivo cifrado curto demais")
+	}
+	plain, err := gcm.Open(nil, ct[:gcm.NonceSize()], ct[gcm.NonceSize():], []byte(Service))
+	if err != nil {
+		return nil, domain.Wrap(domain.CodeSecretsUnavailable, "não foi possível decifrar (chave de dados diferente?)", err)
+	}
+	return plain, nil
+}
+
+func (v *Vault) gcm() (cipher.AEAD, error) {
+	if !v.available {
+		return nil, domain.NewError(domain.CodeSecretsUnavailable, "chaveiro do sistema indisponível")
+	}
+	k, err := v.dataKey()
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(k)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}

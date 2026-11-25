@@ -204,6 +204,8 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 
 **Pronto quando:** conecta sem TLS, com TLS + mTLS e com auth; conexão somente leitura recusa escrita em teste de integração; nenhuma senha em arquivo ou log (teste procura).
 
+**Concluída em 2026-11-24.** Notas: descoberta de contêineres só via socket Unix (Linux/macOS); no Windows, endpoint à mão. Sondagem paralela de transporte antes do gRPC (ADR 0003) para diagnóstico preciso e para não travar em endpoint morto. `cmd/devetcd` criado porque a rede Docker do host de desenvolvimento não alcança contêineres novos.
+
 #### E2 — Túnel SSH
 - Conforme §3.5: chave/senha/agent, ProxyJump, `~/.ssh/config`, known_hosts com confirmação, status do túnel, reconexão, teste em duas fases.
 

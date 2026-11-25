@@ -6,27 +6,50 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
+	"go.etcd.io/etcd/client/pkg/v3/transport"
 	clientv3 "go.etcd.io/etcd/client/v3"
 	"go.etcd.io/etcd/server/v3/embed"
 )
 
 // Server é um etcd embutido de um nó.
 type Server struct {
-	Endpoint string // http://127.0.0.1:porta
+	Endpoint string // http(s)://127.0.0.1:porta
+	Certs    *Certs // com TLS
 	etcd     *embed.Etcd
+	cfg      *embed.Config
+	mu       sync.Mutex
+	closed   bool
+}
+
+// Options configura StartWith.
+type Options struct {
+	TLS            bool // servidor HTTPS com certificados gerados
+	ClientCertAuth bool // exige certificado de cliente (mTLS)
 }
 
 // Start sobe o etcd num diretório temporário e o derruba no fim do teste.
-func Start(t testing.TB) *Server {
+func Start(t testing.TB) *Server { return StartWith(t, Options{}) }
+
+// StartWith sobe o etcd com opções (TLS, mTLS).
+func StartWith(t testing.TB, o Options) *Server {
 	t.Helper()
 	cfg := embed.NewConfig()
 	cfg.Dir = t.TempDir()
 	cfg.LogLevel = "error"
 	cfg.Logger = "zap"
-	clientURL := mustURL(t, freePort(t))
+	scheme := "http"
+	var certs *Certs
+	if o.TLS {
+		c := GenCerts(t)
+		certs = &c
+		scheme = "https"
+		cfg.ClientTLSInfo = transport.TLSInfo{CertFile: c.ServerCert, KeyFile: c.ServerKey, TrustedCAFile: c.CA, ClientCertAuth: o.ClientCertAuth}
+	}
+	clientURL := mustURLScheme(t, scheme, freePort(t))
 	peerURL := mustURL(t, freePort(t))
 	cfg.ListenClientUrls = []url.URL{clientURL}
 	cfg.AdvertiseClientUrls = []url.URL{clientURL}
@@ -44,14 +67,62 @@ func Start(t testing.TB) *Server {
 		e.Close()
 		t.Fatal("etcd embutido não ficou pronto em 30s")
 	}
-	t.Cleanup(e.Close)
-	return &Server{Endpoint: clientURL.String(), etcd: e}
+	s := &Server{Endpoint: clientURL.String(), Certs: certs, etcd: e, cfg: cfg}
+	t.Cleanup(s.Stop)
+	return s
+}
+
+// Stop derruba o servidor antes do fim do teste (testa reconexão/queda).
+func (s *Server) Stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed {
+		s.etcd.Close()
+		s.closed = true
+	}
+}
+
+// Restart derruba e sobe de novo no mesmo endereço e diretório (testa reconexão).
+func (s *Server) Restart(t testing.TB) {
+	t.Helper()
+	s.Stop()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var e *embed.Etcd
+	var err error
+	for i := 0; i < 50; i++ { // a porta pode demorar a liberar
+		if e, err = embed.StartEtcd(s.cfg); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatalf("reiniciar etcd: %v", err)
+	}
+	select {
+	case <-e.Server.ReadyNotify():
+	case <-time.After(30 * time.Second):
+		t.Fatal("etcd reiniciado não ficou pronto")
+	}
+	s.etcd, s.closed = e, false
+}
+
+func (s *Server) clientConfig() clientv3.Config {
+	cfg := clientv3.Config{Endpoints: []string{s.Endpoint}, DialTimeout: 5 * time.Second}
+	if s.Certs != nil {
+		info := transport.TLSInfo{CertFile: s.Certs.ClientCert, KeyFile: s.Certs.ClientKey, TrustedCAFile: s.Certs.CA}
+		tc, err := info.ClientConfig()
+		if err == nil {
+			cfg.TLS = tc
+		}
+	}
+	return cfg
 }
 
 // Client devolve um cliente conectado, fechado no fim do teste.
 func (s *Server) Client(t testing.TB) *clientv3.Client {
 	t.Helper()
-	c, err := clientv3.New(clientv3.Config{Endpoints: []string{s.Endpoint}, DialTimeout: 5 * time.Second})
+	c, err := clientv3.New(s.clientConfig())
 	if err != nil {
 		t.Fatalf("cliente etcd: %v", err)
 	}
@@ -69,9 +140,11 @@ func freePort(t testing.TB) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-func mustURL(t testing.TB, port int) url.URL {
+func mustURL(t testing.TB, port int) url.URL { return mustURLScheme(t, "http", port) }
+
+func mustURLScheme(t testing.TB, scheme string, port int) url.URL {
 	t.Helper()
-	u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
+	u, err := url.Parse(fmt.Sprintf("%s://127.0.0.1:%d", scheme, port))
 	if err != nil {
 		t.Fatal(err)
 	}
