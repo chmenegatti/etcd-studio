@@ -286,6 +286,20 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
       const actions = [];
       if (editable && e.hasAfter) actions.push({ label: t("history.useAfter"), variant: "normal" as const, run: () => editor.current?.replaceAll(v.after) });
       if (editable && e.hasBefore) actions.push({ label: t("history.useBefore"), variant: "normal" as const, run: () => editor.current?.replaceAll(v.before) });
+      // Chave excluída (lote ou exclusão simples): recriar com o valor guardado.
+      // Revisão 0 = só grava se a chave continuar inexistente.
+      if (status === "missing" && !readOnlyConn && e.hasBefore)
+        actions.push({
+          label: t("history.recreate"),
+          variant: "selected" as const,
+          run: async () => {
+            await EditService.Save(connId, keyId, v.before, 0);
+            setWrites((w) => w + 1);
+            useOperations.getState().bump();
+            notify("success", t("history.recreated"), path);
+            await load("manual");
+          },
+        });
       setDiff({
         title: t(`history.action.${e.action}` as MessageKey),
         description: new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "medium" }).format(new Date(e.at)),
@@ -369,7 +383,22 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           <Skeleton className="h-64" />
         </div>
       )}
-      {status === "missing" && <Empty icon={<FileX className="h-6 w-6" />} text={t("viewer.missing")} />}
+      {status === "missing" && (
+        <div className="flex min-h-0 flex-1">
+          <div className="flex flex-1 flex-col">
+            <Empty icon={<FileX className="h-6 w-6" />} text={t("viewer.missing")} />
+            {!historyOpen && (
+              <div className="flex justify-center pb-8">
+                <Button size="sm" onClick={() => setHistoryOpen(true)}>
+                  <HistoryIcon className="h-3.5 w-3.5" />
+                  {t("history.title")}
+                </Button>
+              </div>
+            )}
+          </div>
+          {historyOpen && <HistoryPanel connId={connId} keyId={keyId} version={writes} onOpen={(e) => void openHistoryEntry(e)} onClose={() => setHistoryOpen(false)} />}
+        </div>
+      )}
       {status === "error" && <Empty icon={<AlertTriangle className="h-6 w-6 text-danger" />} text={err} />}
 
       {status === "ok" && kv && (

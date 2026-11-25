@@ -94,7 +94,7 @@ func run() error {
 	}
 	defer func() { _ = auditLog.Close() }()
 	editSvc := service.NewEditService(sessions, hist, auditLog, log)
-	batchSvc := service.NewBatchService(sessions, auditLog, func(p service.BatchProgress) {
+	batchSvc := service.NewBatchService(sessions, auditLog, hist, func(p service.BatchProgress) {
 		if app != nil {
 			app.Event.Emit(service.EventBatchProgress, p)
 		}

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"etcdstudio/internal/domain"
 	"etcdstudio/internal/explorer"
@@ -43,21 +45,25 @@ func key(k string) Source { return Source{ID: explorer.ID(k)} }
 type faultyWriter struct {
 	*clientv3.Client
 	poison string
+	err    error // nil: erro genérico
+	reads  bool  // também falha leituras da chave
 }
 
 func (f faultyWriter) Txn(ctx context.Context) clientv3.Txn {
-	return &faultyTxn{Txn: f.Client.Txn(ctx), poison: f.poison}
+	return &faultyTxn{Txn: f.Client.Txn(ctx), poison: f.poison, err: f.err, reads: f.reads}
 }
 
 type faultyTxn struct {
 	clientv3.Txn
 	poison string
+	err    error
+	reads  bool
 	hit    bool
 }
 
 func (t *faultyTxn) Then(ops ...clientv3.Op) clientv3.Txn {
 	for _, op := range ops {
-		if !op.IsGet() && string(op.KeyBytes()) == t.poison {
+		if (t.reads || !op.IsGet()) && string(op.KeyBytes()) == t.poison {
 			t.hit = true
 		}
 	}
@@ -69,6 +75,9 @@ func (t *faultyTxn) If(cs ...clientv3.Cmp) clientv3.Txn { t.Txn = t.Txn.If(cs...
 
 func (t *faultyTxn) Commit() (*clientv3.TxnResponse, error) {
 	if t.hit {
+		if t.err != nil {
+			return nil, t.err
+		}
 		return nil, errors.New("falha injetada")
 	}
 	return t.Txn.Commit()
@@ -99,7 +108,7 @@ func TestDeleteBatchInjectedFailureIsExact(t *testing.T) {
 	put(t, c, map[string]string{"/app/k120": "mudou"})
 
 	var progress []int
-	rep := Apply(ctx, faultyWriter{c, "/app/k077"}, p, func(done, total int) { progress = append(progress, done) })
+	rep := Apply(ctx, faultyWriter{Client: c, poison: "/app/k077"}, p, func(done, total int) { progress = append(progress, done) })
 	if rep.Done != 150 || rep.Failed != 2 || rep.Skipped != 1 || rep.Total != 153 {
 		t.Fatalf("relatório: done=%d failed=%d skipped=%d", rep.Done, rep.Failed, rep.Skipped)
 	}
@@ -261,5 +270,45 @@ func TestApplyCanceledAndUnavailable(t *testing.T) {
 	// 3 grupos falham (abortAfter) e o resto é pulado com o motivo
 	if rep.Done != 0 || rep.Failed != 3*deleteGroup || rep.Skipped != rep.Total-3*deleteGroup || rep.Results[rep.Total-1].ErrorCode == "" {
 		t.Fatalf("indisponível: done=%d failed=%d skipped=%d", rep.Done, rep.Failed, rep.Skipped)
+	}
+}
+
+// RBAC do etcd é por prefixo: permissão negada numa chave não interrompe o
+// lote nem derruba as vizinhas; leitura negada no grupo de mover falha só a
+// origem recusada.
+func TestPermissionDeniedIsPerKey(t *testing.T) {
+	srv := etcdtest.Start(t)
+	c := srv.Client(t)
+	ctx := context.Background()
+	kv := map[string]string{}
+	for i := range 10 {
+		kv[fmt.Sprintf("/p/k%d", i)] = "v"
+	}
+	put(t, c, kv)
+	denied := status.Error(codes.PermissionDenied, "etcdserver: permission denied")
+
+	p, _ := PlanDelete(ctx, c, []Source{dir("/p/")})
+	rep := Apply(ctx, faultyWriter{Client: c, poison: "/p/k3", err: denied}, p, nil)
+	if rep.Done != 9 || rep.Failed != 1 || rep.Skipped != 0 {
+		t.Fatalf("excluir: done=%d failed=%d skipped=%d", rep.Done, rep.Failed, rep.Skipped)
+	}
+	for _, r := range rep.Results {
+		if r.Status == Failed && (r.Key != "/p/k3" || r.ErrorCode != string(domain.CodePermissionDenied)) {
+			t.Fatalf("falha errada: %+v", r)
+		}
+	}
+
+	put(t, c, map[string]string{"/m/a": "1", "/m/b": "2", "/m/c": "3"})
+	tgt, _ := MoveTarget([]Source{dir("/m/")}, "/n/", '/')
+	p, _ = PlanMove(ctx, c, []Source{dir("/m/")}, tgt, Options{})
+	rep = Apply(ctx, faultyWriter{Client: c, poison: "/m/b", err: denied, reads: true}, p, nil)
+	if rep.Done != 2 || rep.Failed != 1 {
+		t.Fatalf("mover com leitura negada: done=%d failed=%d", rep.Done, rep.Failed)
+	}
+	if v, _ := get(t, c, "/n/m/a"); v != "1" { // a pasta vai junto: /m/a → /n/m/a
+		t.Fatal("vizinha não foi movida")
+	}
+	if _, ok := get(t, c, "/m/b"); !ok {
+		t.Fatal("origem recusada sumiu")
 	}
 }

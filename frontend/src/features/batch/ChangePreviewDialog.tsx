@@ -110,6 +110,7 @@ function Body() {
               <Count icon={<CircleSlash className="h-3.5 w-3.5 text-faint" />} label={t("batch.skip")} n={preview.counts.skip} />
             </div>
             <p className="text-xs text-muted">{preview.atomic ? t("batch.atomic") : t("batch.notAtomic")}</p>
+            {preview.kind === "batch-delete" && preview.counts.delete > 0 && <p className="text-xs text-muted">{t("batch.deleteHistory")}</p>}
             {req!.hasOptions && phase === "preview" && (
               <div className="flex flex-wrap gap-6 rounded-xl border border-line bg-surface/40 px-3 py-2">
                 <Switch label={t("batch.overwrite")} checked={options.overwrite} onCheckedChange={(overwrite) => void setOptions({ ...options, overwrite })} />

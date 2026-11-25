@@ -12,10 +12,17 @@ import (
 	"etcdstudio/internal/domain"
 	"etcdstudio/internal/etcd"
 	"etcdstudio/internal/explorer"
+	"etcdstudio/internal/history"
+	"etcdstudio/internal/secrets"
 	"etcdstudio/internal/testutil/etcdtest"
 )
 
 func batchFixture(t *testing.T, readOnly bool) (*BatchService, *audit.Store, *etcdtest.Server) {
+	svc, a, _, srv := batchFixtureH(t, readOnly)
+	return svc, a, srv
+}
+
+func batchFixtureH(t *testing.T, readOnly bool) (*BatchService, *audit.Store, *history.Store, *etcdtest.Server) {
 	t.Helper()
 	srv := etcdtest.Start(t)
 	m := etcd.NewManager(quietLog(), nil, time.Hour)
@@ -29,7 +36,34 @@ func batchFixture(t *testing.T, readOnly bool) (*BatchService, *audit.Store, *et
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
-	return NewBatchService(m, a, nil, quietLog()), a, srv
+	dir := t.TempDir()
+	h, err := history.Open(context.Background(), filepath.Join(dir, "h.db"), secrets.New(secrets.NewMemoryKeyring(), dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+	return NewBatchService(m, a, h, nil, quietLog()), a, h, srv
+}
+
+// Exclusão em lote guarda os valores no histórico local (como a simples).
+func TestBatchDeleteKeepsValuesInHistory(t *testing.T) {
+	svc, _, h, srv := batchFixtureH(t, false)
+	c := srv.Client(t)
+	ctx := context.Background()
+	_, _ = c.Put(ctx, "/h/a", `{"senha":"x"}`)
+	_, _ = c.Put(ctx, "/h/b", "2")
+	pv, _ := svc.PlanDelete(ctx, "c1", []batch.Source{{ID: explorer.ID("/h/"), IsDir: true}})
+	if rep, err := svc.Apply(ctx, pv.PlanID); err != nil || rep.Done != 2 {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	l, _ := h.List(ctx, "c1", explorer.ID("/h/a"), 0)
+	if len(l) != 1 || l[0].Action != history.ActionDelete || l[0].RevBefore == 0 {
+		t.Fatalf("histórico: %+v", l)
+	}
+	v, err := h.Values(ctx, "c1", l[0].ID)
+	if err != nil || v.Before != `{"senha":"x"}` {
+		t.Fatalf("valor recuperável: %+v %v", v, err)
+	}
 }
 
 func TestBatchServiceReportAndAudit(t *testing.T) {

@@ -91,3 +91,36 @@ func TestStatusOf(t *testing.T) {
 		}
 	}
 }
+
+func TestPruneByItems(t *testing.T) {
+	ctx := context.Background()
+	s, _ := Open(ctx, filepath.Join(t.TempDir(), "audit.db"))
+	defer func() { _ = s.Close() }()
+	big := func() []Item {
+		items := make([]Item, KeepItems/3+1)
+		for i := range items {
+			items[i] = Item{Key: "k", Status: ItemDone}
+		}
+		return items
+	}
+	var ids []int64
+	for range 4 {
+		id, err := s.Record(ctx, Operation{ConnID: "c", Kind: KindBatchDelete}, big())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	// 4 × (1/3 do teto + 1) passa do teto: as duas mais antigas saem.
+	for i, want := range []bool{false, false, true, true} {
+		_, err := s.Items(ctx, ids[i], true, 1)
+		if (err == nil) != want {
+			t.Fatalf("operação %d: presente=%v, quer %v", i, err == nil, want)
+		}
+	}
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM items`).Scan(&n)
+	if n > KeepItems {
+		t.Fatalf("itens acima do teto: %d", n)
+	}
+}

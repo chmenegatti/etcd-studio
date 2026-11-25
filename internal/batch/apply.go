@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"etcdstudio/internal/domain"
@@ -46,6 +47,11 @@ type Result struct {
 	Status    string `json:"status"`
 	ErrorCode string `json:"errorCode,omitempty"`
 	Error     string `json:"error,omitempty"`
+
+	// Before: valor excluído (para o histórico local cifrado; nunca vai ao frontend).
+	Before []byte `json:"-"`
+	// Rev: mod_revision vista na prévia (histórico: revisão antes).
+	Rev int64 `json:"-"`
 }
 
 // Report é o relatório por chave (backlog: concluída/falhou/pulada).
@@ -72,7 +78,7 @@ func Apply(ctx context.Context, w explorer.Writer, p *Plan, progress Progress) *
 	rep := &Report{Total: len(p.Changes), Results: make([]Result, len(p.Changes))}
 	var work []int
 	for i, c := range p.Changes {
-		rep.Results[i] = Result{Change: c}
+		rep.Results[i] = Result{Change: c, Rev: c.rev}
 		if c.Action == Skip {
 			rep.Results[i].Status, rep.Results[i].ErrorCode = Skipped, c.Reason
 			continue
@@ -139,12 +145,21 @@ type prepared struct {
 func (a *applier) group(ctx context.Context, idx []int) {
 	items, err := a.prepare(ctx, idx)
 	if err != nil {
-		if fatal(ctx, err) {
+		switch {
+		case fatal(ctx, err):
 			a.failTransport(ctx, idx, err)
-		} else {
+		case len(idx) > 1:
+			// Leitura do grupo recusada (ex.: RBAC nega uma das origens):
+			// uma a uma, para só a chave recusada falhar.
 			for _, i := range idx {
-				a.fail(i, err)
+				if ctx.Err() != nil || a.aborted != nil {
+					a.skipRest([]int{i}, ctx)
+					continue
+				}
+				a.group(ctx, []int{i})
 			}
+		default:
+			a.fail(idx[0], err)
 		}
 		return
 	}
@@ -160,8 +175,10 @@ func (a *applier) group(ctx context.Context, idx []int) {
 	resp, err := a.commit(ctx, cmps, ops)
 	if err == nil && resp.Succeeded {
 		a.transport = 0
+		at := 0
 		for _, it := range items {
-			a.rep.Results[it.idx].Status = Done
+			a.done(it, resp.Responses[at:at+len(it.ops)])
+			at += len(it.ops)
 		}
 		return
 	}
@@ -185,7 +202,7 @@ func (a *applier) group(ctx context.Context, idx []int) {
 			a.fail(it.idx, domain.NewError(domain.CodeConflict, "a chave (origem ou destino) mudou depois da prévia"))
 		default:
 			a.transport = 0
-			a.rep.Results[it.idx].Status = Done
+			a.done(it, resp.Responses)
 		}
 	}
 }
@@ -201,7 +218,7 @@ func (a *applier) prepare(ctx context.Context, idx []int) ([]prepared, error) {
 			k, _ := explorer.FromID(c.KeyID)
 			out = append(out, prepared{idx: i,
 				cmps: []clientv3.Cmp{clientv3.Compare(clientv3.ModRevision(k), "=", c.rev)},
-				ops:  []clientv3.Op{clientv3.OpDelete(k)}})
+				ops:  []clientv3.Op{clientv3.OpDelete(k, clientv3.WithPrevKV())}})
 			continue
 		}
 		moves = append(moves, i)
@@ -245,6 +262,18 @@ func (a *applier) prepare(ctx context.Context, idx []int) ([]prepared, error) {
 			ops:  []clientv3.Op{clientv3.OpPut(dst, string(kv.Value), putOpts...), clientv3.OpDelete(src)}})
 	}
 	return out, nil
+}
+
+// done marca a linha como concluída e guarda o valor excluído (se houver).
+func (a *applier) done(it prepared, resps []*etcdserverpb.ResponseOp) {
+	r := &a.rep.Results[it.idx]
+	r.Status = Done
+	if r.FromID != "" || len(resps) == 0 {
+		return
+	}
+	if dr := resps[0].GetResponseDeleteRange(); dr != nil && len(dr.PrevKvs) > 0 {
+		r.Before = dr.PrevKvs[0].Value
+	}
 }
 
 func (a *applier) commit(ctx context.Context, cmps []clientv3.Cmp, ops []clientv3.Op) (*clientv3.TxnResponse, error) {

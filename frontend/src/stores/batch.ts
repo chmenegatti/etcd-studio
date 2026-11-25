@@ -36,19 +36,25 @@ interface BatchState {
 }
 
 let running: CancellablePromise<BatchReport> | null = null;
+/** Sobe a cada prévia pedida; respostas de pedidos anteriores são descartadas. */
+let seq = 0;
 
 export const useBatch = create<BatchState>((set, get) => {
   const build = async () => {
     const { req, options } = get();
     if (!req) return;
+    const mine = ++seq;
     set({ phase: "loading", error: "" });
     try {
       const preview = await req.build(options);
-      if (get().req !== req) {
-        void BatchService.Discard(preview.planId); // fechado enquanto montava
+      // Fechado, ou outra prévia pedida enquanto esta montava (opções
+      // trocadas): a resposta antiga não pode virar o plano aplicado.
+      if (get().req !== req || mine !== seq) {
+        void BatchService.Discard(preview.planId);
         return;
       }
-      set({ preview, phase: "preview" });
+      // As opções mostradas passam a ser as do plano que será aplicado.
+      set({ preview, phase: "preview", options: preview.options });
     } catch (err) {
       set({ phase: "error", error: `${t(errorKey(err))} — ${errorDetail(err)}` });
     }

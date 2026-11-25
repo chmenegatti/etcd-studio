@@ -382,7 +382,7 @@ export const en: Record<MessageKey, string> = {
   "settings.treeSort": "Tree sorting",
   "error.permission_denied": "No permission for this operation in etcd (user RBAC)",
   "tree.autoUnavailable": "Auto refresh unavailable on this connection",
-  "error.conflict": "The key changed since it was loaded",
+  "error.conflict": "The key changed since it was read (in the editor or in the preview)",
   "error.already_exists": "A key with that name already exists",
   "error.not_editable": "Binary value: not editable as text",
   "error.value_too_large": "Value too large (editor or server limit)",
@@ -565,4 +565,8 @@ export const en: Record<MessageKey, string> = {
   "ops.status.partial": "partial",
   "ops.status.failed": "failed",
   "ops.status.canceled": "stopped",
+  "batch.deleteHistory": "Deleted values are kept in each key's encrypted local history (if the system keyring is available).",
+  "history.recreate": "Recreate with 'before'",
+  "history.recreated": "Key recreated from local history",
+  "ops.openKey": "Open the key (even if deleted: local history lets you recreate it)",
 };

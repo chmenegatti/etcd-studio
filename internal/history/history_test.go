@@ -96,3 +96,28 @@ type brokenKeyring struct{}
 func (brokenKeyring) Get(string, string) (string, error) { return "", errors.New("sem dbus") }
 func (brokenKeyring) Set(string, string, string) error   { return errors.New("sem dbus") }
 func (brokenKeyring) Delete(string, string) error        { return errors.New("sem dbus") }
+
+func TestRecordMany(t *testing.T) {
+	s, _ := open(t, secrets.NewMemoryKeyring())
+	ctx := context.Background()
+	ws := []Write{
+		{Entry: Entry{ConnID: "c", KeyID: "a", Action: ActionDelete, RevBefore: 3}, Before: []byte("va")},
+		{Entry: Entry{ConnID: "c", KeyID: "b", Action: ActionDelete, RevBefore: 4}, Before: []byte("vb")},
+	}
+	for range KeepPerKey { // a poda por chave vale também no lote
+		ws = append(ws, Write{Entry: Entry{ConnID: "c", KeyID: "a", Action: ActionSave}, After: []byte("x")})
+	}
+	if err := s.RecordMany(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := s.List(ctx, "c", "b", 0)
+	if len(b) != 1 || b[0].Action != ActionDelete || b[0].RevBefore != 4 {
+		t.Fatalf("b: %+v", b)
+	}
+	if v, err := s.Values(ctx, "c", b[0].ID); err != nil || v.Before != "vb" || v.After != "" {
+		t.Fatalf("valor de b: %+v %v", v, err)
+	}
+	if a, _ := s.List(ctx, "c", "a", 0); len(a) != KeepPerKey {
+		t.Fatalf("poda de a: %d", len(a))
+	}
+}

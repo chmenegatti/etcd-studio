@@ -14,6 +14,7 @@ import (
 	"etcdstudio/internal/domain"
 	"etcdstudio/internal/etcd"
 	"etcdstudio/internal/explorer"
+	"etcdstudio/internal/history"
 )
 
 // EventBatchProgress informa o andamento de um lote em aplicação.
@@ -70,6 +71,7 @@ type BatchReport struct {
 type BatchService struct {
 	sessions SessionSource
 	audit    AuditRecorder
+	history  BatchHistory
 	emit     func(BatchProgress)
 	log      *slog.Logger
 	now      func() time.Time
@@ -84,8 +86,13 @@ type storedPlan struct {
 	expires time.Time
 }
 
-func NewBatchService(s SessionSource, a AuditRecorder, emit func(BatchProgress), log *slog.Logger) *BatchService {
-	return &BatchService{sessions: s, audit: a, emit: emit, log: log, now: time.Now, plans: map[string]*storedPlan{}}
+// BatchHistory guarda no histórico local os valores excluídos pelo lote.
+type BatchHistory interface {
+	RecordMany(ctx context.Context, ws []history.Write) error
+}
+
+func NewBatchService(s SessionSource, a AuditRecorder, h BatchHistory, emit func(BatchProgress), log *slog.Logger) *BatchService {
+	return &BatchService{sessions: s, audit: a, history: h, emit: emit, log: log, now: time.Now, plans: map[string]*storedPlan{}}
 }
 
 // writable devolve a sessão se ela aceitar escrita (prévia de conexão
@@ -208,8 +215,22 @@ func (s *BatchService) Apply(ctx context.Context, planID string) (BatchReport, e
 		Kind: sp.plan.Kind, Summary: sp.plan.Summary, Total: rep.Total, Done: rep.Done, Failed: rep.Failed, Skipped: rep.Skipped,
 		Status: audit.StatusOf(rep.Total, rep.Done, rep.Failed, rep.Skipped, rep.Canceled),
 	}
-	// O lote já aconteceu no cluster: gravar o registro não depende do ctx da chamada.
-	id, err := s.audit.Record(context.WithoutCancel(ctx), op, items)
+	// O lote já aconteceu no cluster: gravar os registros não depende do ctx da chamada.
+	rctx := context.WithoutCancel(ctx)
+	// Valores excluídos vão para o histórico local cifrado, como na exclusão
+	// simples: dá para recuperar o conteúdo de uma pasta apagada.
+	if s.history != nil {
+		var ws []history.Write
+		for _, r := range rep.Results {
+			if r.Status == batch.Done && r.Before != nil {
+				ws = append(ws, history.Write{Entry: history.Entry{ConnID: sp.connID, KeyID: r.KeyID, Action: history.ActionDelete, RevBefore: r.Rev}, Before: r.Before})
+			}
+		}
+		if err := s.history.RecordMany(rctx, ws); err != nil {
+			s.log.Warn("histórico local do lote", "conn", sp.connID, "err", err)
+		}
+	}
+	id, err := s.audit.Record(rctx, op, items)
 	if err != nil {
 		s.log.Warn("audit trail", "conn", sp.connID, "kind", op.Kind, "err", err)
 	}

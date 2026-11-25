@@ -41,8 +41,14 @@ const (
 	ItemSkipped = "skipped"
 )
 
-// KeepOperations: operações mantidas (as mais antigas saem com seus itens).
-const KeepOperations = 2000
+// Retenção: as operações mais antigas saem (com seus itens) quando passar
+// de KeepOperations operações ou de KeepItems linhas de chave no total. Só
+// o número de operações não basta: uma exclusão de 100 mil chaves ocupa
+// ~9 MB, e 2.000 delas seriam ~18 GB.
+const (
+	KeepOperations = 2000
+	KeepItems      = 1_000_000
+)
 
 // Operation é uma operação registrada.
 type Operation struct {
@@ -192,6 +198,20 @@ func (s *Store) Record(ctx context.Context, op Operation, items []Item) (int64, 
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM operations WHERE id <= ?`, id-KeepOperations); err != nil {
 		return 0, err
+	}
+	// A operação mais nova a partir da qual a soma de itens passa do teto
+	// (a recém-gravada fica sempre, mesmo que sozinha passe).
+	var cut sql.NullInt64
+	err = tx.QueryRowContext(ctx, `SELECT MAX(id) FROM (
+		SELECT id, SUM(total) OVER (ORDER BY id DESC) AS acc FROM operations
+	) WHERE acc > ? AND id < ?`, KeepItems, id).Scan(&cut)
+	if err != nil {
+		return 0, err
+	}
+	if cut.Valid {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM operations WHERE id <= ?`, cut.Int64); err != nil {
+			return 0, err
+		}
 	}
 	return id, tx.Commit()
 }

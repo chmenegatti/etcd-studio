@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { errorDetail, errorKey } from "@/lib/errors";
 import { useConnections } from "@/stores/connections";
 import { useOperations } from "@/stores/operations";
+import { useTabs } from "@/stores/tabs";
+import { textToId } from "@/lib/keys";
 import { currentLocale, useT } from "@/stores/settings";
 import type { MessageKey } from "@/lib/i18n";
 import { reasonText } from "@/features/batch/ChangePreviewDialog";
@@ -127,7 +129,10 @@ function OperationItems({ op }: { op: Operation }) {
               {t(`batch.status.${it.status}` as MessageKey)}
             </span>
             {it.from && <span className="truncate text-muted">{it.from} →</span>}
-            <span className="truncate text-fg">{it.key}</span>
+            <button className="truncate text-left text-fg hover:text-accent hover:underline" title={t("ops.openKey")}
+              onClick={() => useTabs.getState().open("key", op.connId, textToId(it.key))}>
+              {it.key}
+            </button>
             {it.errorCode && <span className="ml-auto shrink-0 truncate font-sans text-muted" title={it.error}>{reasonText(t, it.errorCode)}</span>}
           </li>
         ))}

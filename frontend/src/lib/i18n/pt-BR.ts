@@ -382,7 +382,7 @@ export const ptBR = {
   "settings.treeSort": "Ordenação da árvore",
   "error.permission_denied": "Sem permissão para esta operação no etcd (RBAC do usuário)",
   "tree.autoUnavailable": "Atualização automática indisponível nesta conexão",
-  "error.conflict": "A chave mudou desde que foi carregada",
+  "error.conflict": "A chave mudou desde que foi lida (no editor ou na prévia)",
   "error.already_exists": "Já existe uma chave com esse nome",
   "error.not_editable": "Valor binário: não é editável como texto",
   "error.value_too_large": "Valor grande demais (limite do editor ou do servidor)",
@@ -565,6 +565,10 @@ export const ptBR = {
   "ops.status.partial": "parcial",
   "ops.status.failed": "falhou",
   "ops.status.canceled": "interrompida",
+  "batch.deleteHistory": "Os valores excluídos ficam no histórico local cifrado de cada chave (se o chaveiro do sistema estiver disponível).",
+  "history.recreate": "Recriar com o 'antes'",
+  "history.recreated": "Chave recriada a partir do histórico local",
+  "ops.openKey": "Abrir a chave (mesmo excluída: o histórico local permite recriar)",
 } as const;
 
 export type MessageKey = keyof typeof ptBR;
