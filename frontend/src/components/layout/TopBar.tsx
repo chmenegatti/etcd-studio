@@ -1,4 +1,5 @@
-import { PanelBottom, PanelLeft, Settings } from "lucide-react";
+import { PanelBottom, PanelLeft, Search, Settings } from "lucide-react";
+import { openSearch } from "@/features/search/open-search";
 import { Button } from "@/components/ui/button";
 import { useLayout } from "@/stores/layout";
 import { useTabs } from "@/stores/tabs";
@@ -21,6 +22,9 @@ export function TopBar() {
       <div className="flex flex-1 justify-center">
         <ConnectionSwitcher />
       </div>
+      <Button variant="ghost" size="icon" onClick={() => openSearch()} title={`${t("tabs.search")} (Ctrl+Shift+F)`} aria-label={t("tabs.search")}>
+        <Search className="h-4 w-4" />
+      </Button>
       <Button variant="ghost" size="icon" onClick={togglePanel} title={t("topbar.togglePanel")} aria-label={t("topbar.togglePanel")}>
         <PanelBottom className="h-4 w-4" />
       </Button>

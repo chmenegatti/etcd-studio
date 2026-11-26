@@ -9,6 +9,7 @@ import { useActivity } from "@/stores/activity";
 import { bookmarkOf, isMarked, useExplorer } from "@/stores/explorer";
 import { useTabs } from "@/stores/tabs";
 import { useConnections } from "@/stores/connections";
+import { openSearch } from "@/features/search/open-search";
 import { createKey, createPrefix, deleteKey, duplicateKey } from "./write-actions";
 import { deleteItems, moveItems, renameItem, sourcesOf } from "@/features/batch/batch-actions";
 import { t } from "@/stores/settings";
@@ -64,6 +65,7 @@ export function nodeMenu(connId: string, n: Node, icons: Record<string, React.Re
   if (n.isDir) {
     items.push({ label: t("tree.openDir"), icon: icons.dir, onSelect: () => openDir(connId, n.prefixId) });
     items.push({ label: t("tree.refresh"), icon: icons.refresh, onSelect: () => void ex.loadDir(connId, n.prefixId) });
+    items.push({ label: t("search.inFolder"), icon: icons.search, onSelect: () => openSearch(connId, n.prefixId) });
   }
   items.push({ label: t("tree.copyPath"), icon: icons.copy, separatorBefore: true, shortcut: "Ctrl+C", onSelect: () => void copyText(path) });
   if (n.hasValue) items.push({ label: t("tree.copyValue"), icon: icons.copy, onSelect: () => void copyValue(connId, n.id) });

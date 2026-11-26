@@ -75,6 +75,9 @@ func Detect(v []byte) Format {
 	return Text
 }
 
+// IsKubernetes: valor protobuf gravado pelo kube-apiserver.
+func IsKubernetes(v []byte) bool { return bytes.HasPrefix(v, k8sMagic) }
+
 // IsText: UTF-8 válido e sem caracteres de controle além de tab/CR/LF.
 func IsText(v []byte) bool {
 	sample := v

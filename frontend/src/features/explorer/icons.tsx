@@ -1,4 +1,4 @@
-import { Copy, CopyPlus, FolderInput, PencilLine, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Pin, RefreshCw, Star, Trash2 } from "lucide-react";
+import { Search, Copy, CopyPlus, FolderInput, PencilLine, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Pin, RefreshCw, Star, Trash2 } from "lucide-react";
 
 const cls = "h-3.5 w-3.5";
 export const treeIcons = {
@@ -14,4 +14,5 @@ export const treeIcons = {
   delete: <Trash2 className={cls} />,
   rename: <PencilLine className={cls} />,
   move: <FolderInput className={cls} />,
+  search: <Search className={cls} />,
 };

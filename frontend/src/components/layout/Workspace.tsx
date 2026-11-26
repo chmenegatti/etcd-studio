@@ -1,9 +1,10 @@
-import { Database, File, Folder, Home, Settings, X } from "lucide-react";
+import { Database, File, Folder, Home, Search, Settings, X } from "lucide-react";
 import { useTabs, type Tab, type TabKind } from "@/stores/tabs";
 import { breadcrumb, displayOf } from "@/lib/keys";
 import { KeyEditor } from "@/features/editor/KeyEditor";
 import { useEditors } from "@/stores/editors";
-import { useDialogs } from "@/stores/dialogs";
+import { requestCloseTab } from "@/features/editor/close-tab";
+import { SearchTab } from "@/features/search/SearchTab";
 import { DirView } from "@/features/explorer/DirView";
 import { useT } from "@/stores/settings";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ const meta: Record<TabKind, { icon: typeof Home; title: MessageKey }> = {
   connection: { icon: Database, title: "tabs.connection" },
   key: { icon: File, title: "tabs.key" },
   dir: { icon: Folder, title: "tree.root" },
+  search: { icon: Search, title: "tabs.search" },
 };
 
 /** Título da aba: conexão, último segmento da chave ou da pasta. */
@@ -37,25 +39,12 @@ function tabTitle(tab: Tab, connName: string | undefined, fallback: string, sep?
 /** Área central: barra de abas + conteúdo da aba ativa. */
 export function Workspace() {
   const t = useT();
-  const { tabs, activeId, activate, close, open } = useTabs();
+  const { tabs, activeId, activate, open } = useTabs();
   const active = tabs.find((x) => x.id === activeId);
   const connections = useConnections((s) => s.connections);
   const setActiveConn = useConnections((s) => s.setActive);
   const dirty = useEditors((s) => s.dirty);
-  // Fechar aba com alteração não salva pede confirmação.
-  const closeTab = (tab: Tab) => {
-    if (!dirty[tab.id]) return close(tab.id);
-    useDialogs.getState().askConfirm({
-      title: t("editor.closeDirtyTitle"),
-      message: t("editor.closeDirtyMessage", { key: tab.ref !== undefined ? displayOf(tab.ref) : "" }),
-      confirmLabel: t("editor.closeDirtyConfirm"),
-      danger: true,
-      onConfirm: () => {
-        useEditors.getState().setDirty(tab.id, false);
-        close(tab.id);
-      },
-    });
-  };
+  const closeTab = (tab: Tab) => requestCloseTab(tab.id);
   const keyTabs = tabs.filter((x) => x.kind === "key" && x.connId && x.ref !== undefined);
   return (
     <main className="flex h-full flex-col">
@@ -118,6 +107,7 @@ export function Workspace() {
           <ErrorBoundary key={active.id} source={active.kind}>
             {active.kind === "welcome" && <WelcomeTab />}
             {active.kind === "settings" && <SettingsTab />}
+            {active.kind === "search" && <SearchTab />}
             {active.kind === "connection" && active.connId && <ConnectionOverview connId={active.connId} />}
             {active.kind === "dir" && active.connId && active.ref !== undefined && (
               <DirView tabId={active.id} connId={active.connId} prefixId={active.ref} />

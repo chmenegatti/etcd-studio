@@ -27,6 +27,7 @@ func init() {
 	application.RegisterEvent[etcd.StatusEvent](service.EventConnectionStatus)
 	application.RegisterEvent[service.KeysChanged](service.EventKeysChanged)
 	application.RegisterEvent[service.BatchProgress](service.EventBatchProgress)
+	application.RegisterEvent[service.SearchUpdate](service.EventSearchUpdate)
 }
 
 // healthInterval: frequência da checagem de saúde das sessões abertas.
@@ -100,6 +101,11 @@ func run() error {
 		}
 	}, log)
 	auditSvc := service.NewAuditService(auditLog)
+	searchSvc := service.NewSearchService(sessions, store.NewSearches(paths.SearchesFile()), func(u service.SearchUpdate) {
+		if app != nil {
+			app.Event.Emit(service.EventSearchUpdate, u)
+		}
+	}, log)
 	service.ConfigureOnDelete(connSvc, func(id string) {
 		if err := keyPrefs.DeleteConnection(id); err != nil {
 			log.Warn("apagar marcações", "conn", id, "err", err)
@@ -127,6 +133,7 @@ func run() error {
 			application.NewServiceWithOptions(editSvc, serviceOpts),
 			application.NewServiceWithOptions(batchSvc, serviceOpts),
 			application.NewServiceWithOptions(auditSvc, serviceOpts),
+			application.NewServiceWithOptions(searchSvc, serviceOpts),
 		},
 		OnShutdown:   sessions.CloseAll,
 		MarshalError: domain.MarshalError,

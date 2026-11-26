@@ -98,22 +98,22 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 4. Busca e filtros avançados
 
-- [ ] **4.1** Busca por nome de chave. `E6`
-- [ ] **4.2** Busca por prefixo. `E6`
-- [ ] **4.3** Busca por conteúdo. `E6`
-- [ ] **4.4** Busca parcial. `E6`
-- [ ] **4.5** Busca case-sensitive. `E6`
-- [ ] **4.6** Busca case-insensitive. `E6`
-- [ ] **4.7** Filtros por diretório. `E6`
-- [ ] **4.8** Filtros por ambiente. `E6`
-- [ ] **4.9** Filtros por conexão. `E6`
-- [ ] **4.10** Expressões regulares. `E6`
-- [ ] **4.11** Histórico de pesquisas. `E6`
-- [ ] **4.12** Favoritar pesquisas. `E6`
-- [ ] **4.13** Navegação entre resultados. `E6`
-- [ ] **4.14** Busca global entre prefixos. `E6`
-- [ ] **4.15** Busca simultânea em múltiplos clusters. `E6`
-- [ ] **4.16** Exportação dos resultados. `E6`
+- [x] **4.1** Busca por nome de chave. `E6`
+- [x] **4.2** Busca por prefixo. `E6`
+- [x] **4.3** Busca por conteúdo. `E6`
+- [x] **4.4** Busca parcial. `E6`
+- [x] **4.5** Busca case-sensitive. `E6`
+- [x] **4.6** Busca case-insensitive. `E6`
+- [x] **4.7** Filtros por diretório. `E6`
+- [x] **4.8** Filtros por ambiente. `E6`
+- [x] **4.9** Filtros por conexão. `E6`
+- [x] **4.10** Expressões regulares. `E6`
+- [x] **4.11** Histórico de pesquisas. `E6`
+- [x] **4.12** Favoritar pesquisas. `E6`
+- [x] **4.13** Navegação entre resultados. `E6`
+- [x] **4.14** Busca global entre prefixos. `E6`
+- [x] **4.15** Busca simultânea em múltiplos clusters. `E6`
+- [x] **4.16** Exportação dos resultados. `E6`
 
 ## 5. Comparação entre ambientes — Environment Diff
 

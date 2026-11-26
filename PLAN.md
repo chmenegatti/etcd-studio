@@ -256,6 +256,8 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 
 **Pronto quando:** cancelar para a varredura em < 200 ms; busca em 3 clusters retorna agrupada; testes com 100 mil chaves.
 
+**Concluída em 2026-11-25.** 100 mil chaves no etcd embutido: busca por nome em ~0,45 s e por conteúdo em ~2,5 s. Cancelar com leitura em andamento para em 0,1 a 0,3 ms. Teste com 3 clusters (mais uma conexão fechada) retorna os resultados agrupados por conexão, sem misturar. No app real, a busca em DEV e HML ao mesmo tempo voltou agrupada, a regex no conteúdo destacou o trecho e F3 abriu o resultado. Decisões em `docs/adr/0008`.
+
 #### E7 — Importação, exportação e backup
 - Exportar chave, várias ou prefixo em JSON, YAML e **formato próprio** (`.etcdstudio`: metadados, revisões, checksums).
 - Importar JSON, YAML e arquivos de configuração (`.env`, `.properties`, `.toml` mapeados para chaves); prévia pelo Change Preview; conflitos; estratégia de sobrescrita (pular, sobrescrever com comparação, só novas).
