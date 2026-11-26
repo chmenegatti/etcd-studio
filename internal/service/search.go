@@ -72,6 +72,7 @@ type SearchService struct {
 type runningSearch struct {
 	cancel context.CancelFunc
 	mu     sync.Mutex
+	order  []string // conexões na ordem pedida (exportação estável)
 	conns  map[string]*connResults
 	wg     sync.WaitGroup
 }
@@ -129,6 +130,7 @@ func (s *SearchService) Start(ctx context.Context, req SearchRequest) (string, e
 		seen[connID] = true
 		cr := &connResults{state: "running"}
 		rs.conns[connID] = cr
+		rs.order = append(rs.order, connID)
 		sess, err := s.sessions.Session(connID)
 		if err != nil {
 			cr.state = "error"
@@ -209,7 +211,8 @@ func (s *SearchService) Export(ctx context.Context, searchID, path, format strin
 	}
 	var rows []row
 	rs.mu.Lock()
-	for _, cr := range rs.conns {
+	for _, id := range rs.order {
+		cr := rs.conns[id]
 		for _, r := range cr.results {
 			rows = append(rows, row{cr.name, cr.env, r.Key, r.MatchIn, r.Snippet, r.Size, r.ModRevision})
 		}

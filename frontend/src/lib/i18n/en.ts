@@ -565,7 +565,7 @@ export const en: Record<MessageKey, string> = {
   "ops.status.partial": "partial",
   "ops.status.failed": "failed",
   "ops.status.canceled": "stopped",
-  "batch.deleteHistory": "Deleted values are kept in each key's encrypted local history (if the system keyring is available).",
+  "batch.deleteHistory": "Deleted values (up to 64 MB per operation) are kept in each key's encrypted local history, if the system keyring is available.",
   "history.recreate": "Recreate with 'before'",
   "history.recreated": "Key recreated from local history",
   "ops.openKey": "Open the key (even if deleted: local history lets you recreate it)",
@@ -611,4 +611,6 @@ export const en: Record<MessageKey, string> = {
   "search.canceled": "stopped",
   "search.truncated": "limit reached",
   "search.truncatedHint": "Stopped at the scan or result limit; refine the search or raise the limit.",
+  "error.compacted": "etcd compacted the revision in the middle of the read: run the operation again",
+  "batch.valuesNotKept": "{n} large value(s) were not kept in local history (64 MB limit per operation); each key's record is in the operations panel.",
 };

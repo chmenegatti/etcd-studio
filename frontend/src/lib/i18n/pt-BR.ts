@@ -565,7 +565,7 @@ export const ptBR = {
   "ops.status.partial": "parcial",
   "ops.status.failed": "falhou",
   "ops.status.canceled": "interrompida",
-  "batch.deleteHistory": "Os valores excluídos ficam no histórico local cifrado de cada chave (se o chaveiro do sistema estiver disponível).",
+  "batch.deleteHistory": "Os valores excluídos (até 64 MB por operação) ficam no histórico local cifrado de cada chave, se o chaveiro do sistema estiver disponível.",
   "history.recreate": "Recriar com o 'antes'",
   "history.recreated": "Chave recriada a partir do histórico local",
   "ops.openKey": "Abrir a chave (mesmo excluída: o histórico local permite recriar)",
@@ -611,6 +611,8 @@ export const ptBR = {
   "search.canceled": "parada",
   "search.truncated": "limite atingido",
   "search.truncatedHint": "Parou no limite de chaves varridas ou de resultados; refine a busca ou aumente o limite.",
+  "error.compacted": "O etcd compactou a revisão no meio da leitura: refaça a operação",
+  "batch.valuesNotKept": "{n} valor(es) grande(s) não foram guardados no histórico local (limite de 64 MB por operação); o registro de cada chave está no painel de operações.",
 } as const;
 
 export type MessageKey = keyof typeof ptBR;

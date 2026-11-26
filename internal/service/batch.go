@@ -39,6 +39,11 @@ const (
 	planTTL        = 15 * time.Minute
 )
 
+// historyBudget: valores excluídos por operação guardados no histórico
+// local. Acima disso só o registro (sem valor) — uma pasta de 1 GB não pode
+// virar 1 GB em memória e em disco. Variável só para os testes.
+var historyBudget int64 = 64 << 20
+
 // Preview é o Change Preview mostrado antes de aplicar.
 type Preview struct {
 	PlanID    string         `json:"planId"`
@@ -64,6 +69,8 @@ type BatchReport struct {
 	DurationMs  int64          `json:"durationMs"`
 	Results     []batch.Result `json:"results"`   // todas as falhas e pulos + até maxReportDone concluídas
 	Truncated   bool           `json:"truncated"` // concluídas omitidas (estão no audit trail)
+	// ValuesNotKept: chaves excluídas sem o valor no histórico local (teto por operação).
+	ValuesNotKept int `json:"valuesNotKept"`
 }
 
 // BatchService monta prévias e aplica operações em lote (excluir, mover,
@@ -88,6 +95,7 @@ type storedPlan struct {
 
 // BatchHistory guarda no histórico local os valores excluídos pelo lote.
 type BatchHistory interface {
+	Enabled() bool
 	RecordMany(ctx context.Context, ws []history.Write) error
 }
 
@@ -192,12 +200,15 @@ func (s *BatchService) Apply(ctx context.Context, planID string) (BatchReport, e
 		return BatchReport{}, err
 	}
 	started := s.now()
+	if s.history != nil && s.history.Enabled() && sp.plan.Kind == audit.KindBatchDelete {
+		sp.plan.KeepValues = historyBudget
+	}
 	rep := batch.Apply(ctx, sess.KV, sp.plan, func(done, total int) {
 		if s.emit != nil {
 			s.emit(BatchProgress{PlanID: planID, Done: done, Total: total})
 		}
 	})
-	out := BatchReport{Done: rep.Done, Failed: rep.Failed, Skipped: rep.Skipped, Total: rep.Total, Canceled: rep.Canceled, DurationMs: rep.DurationMs}
+	out := BatchReport{Done: rep.Done, Failed: rep.Failed, Skipped: rep.Skipped, Total: rep.Total, Canceled: rep.Canceled, DurationMs: rep.DurationMs, ValuesNotKept: rep.ValuesNotKept}
 	items := make([]audit.Item, len(rep.Results))
 	done := 0
 	for i, r := range rep.Results {

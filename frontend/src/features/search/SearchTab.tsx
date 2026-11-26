@@ -11,7 +11,6 @@ import { errorCodes } from "@/lib/errors";
 import { connState, useConnections } from "@/stores/connections";
 import { useDialogs } from "@/stores/dialogs";
 import { flatResults, useSearch, type Field, type Match } from "@/stores/search";
-import { useTabs } from "@/stores/tabs";
 import { currentLocale, useT } from "@/stores/settings";
 import type { MessageKey } from "@/lib/i18n";
 
@@ -240,35 +239,23 @@ function ResultsList() {
   }, [groups, order]);
   const v = useVirtualizer({ count: rows.length, getScrollElement: () => ref.current, estimateSize: (i) => (rows[i].kind === "group" ? 36 : rows[i].kind === "result" && (rows[i] as Extract<Row, { kind: "result" }>).result.snippet ? 46 : ROW), overscan: 15 });
 
-  const open = (i: number) => {
-    const it = flat[i];
-    if (!it) return;
-    setCursor(i);
-    useConnections.getState().setActive(it.connId);
-    useTabs.getState().open("key", it.connId, it.result.keyId);
-  };
-  const go = (i: number, openIt: boolean) => {
+  const open = (i: number) => useSearch.getState().openResult(i);
+  const go = (i: number) => {
     const n = Math.max(0, Math.min(flat.length - 1, i));
     setCursor(n);
     const ri = rows.findIndex((r) => r.kind === "result" && r.index === n);
     if (ri >= 0) v.scrollToIndex(ri, { align: "auto" });
-    if (openIt) open(n);
   };
-  // F3 / Shift+F3: próximo / anterior (abre a chave), com a aba de busca ativa.
+  // Mantém o resultado em foco visível quando o F3 (global) anda pela lista.
   useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "F3" || useTabs.getState().activeId !== "search") return;
-      e.preventDefault();
-      go(useSearch.getState().cursor + (e.shiftKey ? -1 : 1), true);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const ri = rows.findIndex((r) => r.kind === "result" && r.index === cursor);
+    if (ri >= 0) v.scrollToIndex(ri, { align: "auto" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flat.length, rows]);
+  }, [cursor]);
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); go(cursor + 1, false); }
-    if (e.key === "ArrowUp") { e.preventDefault(); go(cursor - 1, false); }
+    if (e.key === "ArrowDown") { e.preventDefault(); go(cursor + 1); }
+    if (e.key === "ArrowUp") { e.preventDefault(); go(cursor - 1); }
     if (e.key === "Enter" && cursor >= 0) open(cursor);
   };
 

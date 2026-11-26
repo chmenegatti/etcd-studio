@@ -163,6 +163,7 @@ function Body() {
               {report.failed || report.canceled ? <AlertTriangle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
               {report.canceled ? t("batch.reportCanceled") : report.failed ? t("batch.reportPartial", { n: report.failed }) : t("batch.reportOk")}
             </p>
+            {report.valuesNotKept > 0 && <p className="text-xs text-warning">{t("batch.valuesNotKept", { n: report.valuesNotKept })}</p>}
             <ResultList rows={results} />
             {report.truncated && filter === "all" && <p className="text-xs text-faint">{t("batch.reportTruncated")}</p>}
           </>

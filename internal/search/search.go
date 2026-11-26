@@ -39,7 +39,11 @@ const (
 const (
 	DefaultMaxScanned = 500_000
 	DefaultMaxResults = 2_000
-	MaxPattern        = 1_000
+	// Tetos máximos aceitos (o usuário pode pedir mais que o padrão, não ilimitado):
+	// os resultados ficam em memória para exportar e vão todos ao frontend.
+	CapMaxScanned = 20_000_000
+	CapMaxResults = 50_000
+	MaxPattern    = 1_000
 	// maxValueScan: valores maiores são lidos só até aqui na busca por conteúdo.
 	maxValueScan  = 1 << 20
 	snippetRadius = 60
@@ -171,6 +175,7 @@ func Run(ctx context.Context, r explorer.Reader, sep byte, q Query, emit Emit) (
 	if q.MaxResults <= 0 {
 		q.MaxResults = DefaultMaxResults
 	}
+	q.MaxScanned, q.MaxResults = min(q.MaxScanned, CapMaxScanned), min(q.MaxResults, CapMaxResults)
 	scope, err := explorer.FromID(q.PrefixID)
 	if err != nil {
 		return Progress{}, err

@@ -51,6 +51,20 @@ describe("search store", () => {
     expect(atob(q.prefixId.replace(/-/g, "+").replace(/_/g, "/"))).toBe("/app/");
   });
 
+  it("F3 anda pelos resultados de qualquer aba (abre a chave da conexão certa)", async () => {
+    const { useTabs } = await import("./tabs");
+    useSearch.setState({ cursor: -1 });
+    expect(useSearch.getState().step(1)).toBe(true);
+    expect(useTabs.getState().activeId).toBe(`key:a:${"/app/a1"}`);
+    // com a aba da chave ativa (a de busca nem está montada), o próximo F3 continua
+    expect(useSearch.getState().step(1)).toBe(true);
+    expect(useTabs.getState().activeId).toBe(`key:a:${"/app/a2"}`);
+    expect(useSearch.getState().step(1)).toBe(true); // no fim, fica no último
+    expect(useSearch.getState().cursor).toBe(1);
+    expect(useSearch.getState().step(-1)).toBe(true);
+    expect(useSearch.getState().cursor).toBe(0);
+  });
+
   it("aplicar pesquisa salva restaura o formulário", () => {
     useSearch.getState().apply({
       id: "1", name: "n", at: 0, connIds: ["c"], envs: ["prod"],

@@ -7,6 +7,8 @@ import type { SavedSearch, Searches } from "@bindings/store/models";
 import { errorDetail, errorKey } from "@/lib/errors";
 import { displayOf, textToId } from "@/lib/keys";
 import { useActivity } from "./activity";
+import { useConnections } from "./connections";
+import { useTabs } from "./tabs";
 import { t } from "./settings";
 
 export type Field = "name" | "key" | "value" | "any";
@@ -53,6 +55,10 @@ interface SearchState {
   clearHistory: () => Promise<void>;
   apply: (s: SavedSearch) => void;
   setCursor: (i: number) => void;
+  /** Abre o resultado i (aba da chave, conexão ativa). */
+  openResult: (i: number) => void;
+  /** Próximo/anterior a partir do cursor, abrindo a chave (F3 / Shift+F3). */
+  step: (delta: number) => boolean;
 }
 
 export const defaultForm = (): SearchForm => ({
@@ -199,6 +205,19 @@ export const useSearch = create<SearchState>((set, get) => {
       }));
     },
     setCursor: (cursor) => set({ cursor }),
+    openResult: (i) => {
+      const it = flatResults(get())[i];
+      if (!it) return;
+      set({ cursor: i });
+      useConnections.getState().setActive(it.connId);
+      useTabs.getState().open("key", it.connId, it.result.keyId);
+    },
+    step: (delta) => {
+      const n = flatResults(get()).length;
+      if (n === 0) return false;
+      get().openResult(Math.max(0, Math.min(n - 1, get().cursor + delta)));
+      return true;
+    },
   };
 });
 

@@ -79,6 +79,8 @@ func classify(err error) error {
 		return domain.Wrap(domain.CodeCanceled, "cancelado", err)
 	case errors.Is(err, rpctypes.ErrPermissionDenied) || strings.Contains(msg, "permission denied"):
 		return domain.Wrap(domain.CodePermissionDenied, "sem permissão para esta operação no etcd", err)
+	case errors.Is(err, rpctypes.ErrCompacted) || errors.Is(err, rpctypes.ErrGRPCCompacted) || strings.Contains(msg, "required revision has been compacted"):
+		return domain.Wrap(domain.CodeCompacted, "a revisão da leitura foi compactada no meio; refaça a operação", err)
 	case errors.Is(err, rpctypes.ErrRequestTooLarge) || strings.Contains(msg, "request is too large") || strings.Contains(msg, "larger than max"):
 		return domain.Wrap(domain.CodeValueTooLarge, "valor maior que o limite do servidor (--max-request-bytes)", err)
 	case errors.As(err, &dnsErr) || strings.Contains(msg, "no such host"):

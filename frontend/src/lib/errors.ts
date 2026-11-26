@@ -17,6 +17,7 @@ export const errorCodes = [
   "too_many_keys",
   "plan_expired",
   "invalid_move",
+  "compacted",
   "conn_dns",
   "conn_refused",
   "conn_tls",

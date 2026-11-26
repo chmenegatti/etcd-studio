@@ -79,6 +79,9 @@ type Plan struct {
 	Options  Options
 	Changes  []Change
 	Counts   Counts
+	// KeepValues: bytes de valores excluídos a devolver para o histórico
+	// local (0 = nenhum). Limita memória e disco numa exclusão grande.
+	KeepValues int64
 }
 
 func (p *Plan) count() {

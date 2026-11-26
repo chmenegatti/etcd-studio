@@ -11,6 +11,7 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"etcdstudio/internal/domain"
+	"etcdstudio/internal/etcd"
 	"etcdstudio/internal/explorer"
 	"etcdstudio/internal/testutil/etcdtest"
 )
@@ -229,4 +230,39 @@ func FuzzMatcher(f *testing.F) {
 			check([]byte(text), []byte(text), '/', fld, fn)
 		}
 	})
+}
+
+// Compactação no meio de uma varredura paginada (revisão fixa): erro
+// próprio ("refaça a operação"), não "servidor indisponível".
+func TestCompactedMidScan(t *testing.T) {
+	srv := etcdtest.Start(t)
+	c := srv.Client(t)
+	ctx := context.Background()
+	fill(t, c, 2500, func(i int) string { return fmt.Sprintf("/z/k%05d", i) }, func(int) string { return "v" })
+	pages := 0
+	_, err := Run(ctx, c, '/', Query{Text: "nada", Field: FieldName, Match: MatchContains}, func(_ []Result, p Progress) {
+		if pages++; pages == 1 {
+			// alguém grava e compacta além da revisão fixa da varredura
+			r, _ := c.Put(ctx, "/z/novo", "x")
+			if _, err := c.Compact(ctx, r.Header.Revision); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if domain.CodeOf(etcd.Classify(err)) != domain.CodeCompacted {
+		t.Fatalf("quer compacted, veio %v (%s)", err, domain.CodeOf(etcd.Classify(err)))
+	}
+}
+
+func TestLimitCaps(t *testing.T) {
+	srv := etcdtest.Start(t)
+	c := srv.Client(t)
+	put(t, c, map[string]string{"/a": "1"})
+	var got Progress
+	// pedir "infinito" é limitado no backend (resultados ficam em memória)
+	_, err := Run(context.Background(), c, '/', Query{Text: "a", Field: FieldKey, Match: MatchContains, MaxResults: 1 << 40, MaxScanned: 1 << 40},
+		func(_ []Result, p Progress) { got = p })
+	if err != nil || got.Found != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
 }

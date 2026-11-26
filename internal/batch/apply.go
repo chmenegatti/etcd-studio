@@ -56,13 +56,16 @@ type Result struct {
 
 // Report é o relatório por chave (backlog: concluída/falhou/pulada).
 type Report struct {
-	Results    []Result `json:"results"`
-	Done       int      `json:"done"`
-	Failed     int      `json:"failed"`
-	Skipped    int      `json:"skipped"`
-	Total      int      `json:"total"`
-	Canceled   bool     `json:"canceled"`
-	DurationMs int64    `json:"durationMs"`
+	Results []Result `json:"results"`
+	// ValuesNotKept: chaves excluídas cujo valor passou do orçamento do
+	// histórico (Plan.KeepValues) e não foi guardado.
+	ValuesNotKept int   `json:"valuesNotKept"`
+	Done          int   `json:"done"`
+	Failed        int   `json:"failed"`
+	Skipped       int   `json:"skipped"`
+	Total         int   `json:"total"`
+	Canceled      bool  `json:"canceled"`
+	DurationMs    int64 `json:"durationMs"`
 }
 
 // Progress é chamado depois de cada grupo (concluídas, total).
@@ -89,7 +92,7 @@ func Apply(ctx context.Context, w explorer.Writer, p *Plan, progress Progress) *
 	if hasMoves(p) {
 		size = moveGroup
 	}
-	a := applier{w: w, p: p, rep: rep}
+	a := applier{w: w, p: p, rep: rep, budget: p.KeepValues}
 	processed := 0
 	for g := 0; g < len(work); g += size {
 		group := work[g:min(g+size, len(work))]
@@ -128,6 +131,7 @@ func hasMoves(p *Plan) bool {
 }
 
 type applier struct {
+	budget    int64 // bytes de valores excluídos que ainda cabem no histórico
 	w         explorer.Writer
 	p         *Plan
 	rep       *Report
@@ -216,9 +220,13 @@ func (a *applier) prepare(ctx context.Context, idx []int) ([]prepared, error) {
 		c := a.p.Changes[i]
 		if c.FromID == "" { // excluir
 			k, _ := explorer.FromID(c.KeyID)
+			var opts []clientv3.OpOption
+			if a.budget > 0 { // orçamento esgotado: nem pede os valores ao etcd
+				opts = append(opts, clientv3.WithPrevKV())
+			}
 			out = append(out, prepared{idx: i,
 				cmps: []clientv3.Cmp{clientv3.Compare(clientv3.ModRevision(k), "=", c.rev)},
-				ops:  []clientv3.Op{clientv3.OpDelete(k, clientv3.WithPrevKV())}})
+				ops:  []clientv3.Op{clientv3.OpDelete(k, opts...)}})
 			continue
 		}
 		moves = append(moves, i)
@@ -271,8 +279,17 @@ func (a *applier) done(it prepared, resps []*etcdserverpb.ResponseOp) {
 	if r.FromID != "" || len(resps) == 0 {
 		return
 	}
-	if dr := resps[0].GetResponseDeleteRange(); dr != nil && len(dr.PrevKvs) > 0 {
+	dr := resps[0].GetResponseDeleteRange()
+	if dr == nil {
+		return
+	}
+	if len(dr.PrevKvs) > 0 && int64(len(dr.PrevKvs[0].Value)) <= a.budget {
 		r.Before = dr.PrevKvs[0].Value
+		a.budget -= int64(len(r.Before))
+		return
+	}
+	if a.p.KeepValues > 0 {
+		a.rep.ValuesNotKept++
 	}
 }
 

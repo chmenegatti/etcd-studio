@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -158,5 +159,38 @@ func TestEditServiceWritesAudit(t *testing.T) {
 	ops, _ := a.List(ctx, audit.Filter{})
 	if len(ops) != 2 || ops[0].Kind != audit.KindSave || ops[1].Kind != audit.KindCreate || ops[0].Summary != "/novo" {
 		t.Fatalf("audit das edições: %+v", ops)
+	}
+}
+
+// Excluir valores grandes em lote: o histórico guarda até o teto por
+// operação; o resto é contado no relatório (memória e disco limitados).
+func TestBatchDeleteHistoryBudget(t *testing.T) {
+	defer func(b int64) { historyBudget = b }(historyBudget)
+	historyBudget = 3 << 20
+	svc, _, h, srv := batchFixtureH(t, false)
+	c := srv.Client(t)
+	ctx := context.Background()
+	v := strings.Repeat("x", 1<<20)
+	for i := range 5 {
+		if _, err := c.Put(ctx, fmt.Sprintf("/big/k%d", i), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pv, _ := svc.PlanDelete(ctx, "c1", []batch.Source{{ID: explorer.ID("/big/"), IsDir: true}})
+	rep, err := svc.Apply(ctx, pv.PlanID)
+	if err != nil || rep.Done != 5 || rep.ValuesNotKept != 2 {
+		t.Fatalf("relatório: done=%d naoGuardados=%d err=%v", rep.Done, rep.ValuesNotKept, err)
+	}
+	kept := 0
+	for i := range 5 {
+		l, _ := h.List(ctx, "c1", explorer.ID(fmt.Sprintf("/big/k%d", i)), 0)
+		for _, e := range l {
+			if e.HasBefore {
+				kept += e.SizeBefore
+			}
+		}
+	}
+	if kept > 3<<20 {
+		t.Fatalf("histórico passou do teto: %d bytes", kept)
 	}
 }

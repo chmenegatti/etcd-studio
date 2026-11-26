@@ -33,6 +33,10 @@ const (
 	CodePlanExpired Code = "plan_expired"  // prévia expirou ou já foi aplicada
 	CodeInvalidMove Code = "invalid_move"  // mover pasta para dentro dela mesma etc.
 
+	// CodeCompacted: a revisão de uma leitura paginada foi compactada no
+	// meio (prévia, busca, listagem): refazer a operação resolve.
+	CodeCompacted Code = "compacted"
+
 	// Conexão: o teste de conexão e o connect usam estes códigos para o
 	// diagnóstico legível no frontend.
 	CodeConnDNS            Code = "conn_dns"

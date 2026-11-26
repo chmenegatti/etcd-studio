@@ -5,6 +5,7 @@ import { useTabs } from "@/stores/tabs";
 import { useDialogs } from "@/stores/dialogs";
 import { requestCloseTab } from "@/features/editor/close-tab";
 import { openSearch } from "@/features/search/open-search";
+import { useSearch } from "@/stores/search";
 
 interface Shortcut {
   combo: string;
@@ -41,6 +42,12 @@ export const shortcuts: Shortcut[] = [
 export function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // F3 / Shift+F3: próximo/anterior resultado da busca, de qualquer aba.
+      // Dentro do editor, fica com o "buscar próximo" do CodeMirror.
+      if (e.key === "F3" && !e.ctrlKey && !e.altKey && !(e.target as HTMLElement)?.closest?.(".cm-editor")) {
+        if (useSearch.getState().step(e.shiftKey ? -1 : 1)) e.preventDefault();
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const s = shortcuts.find((x) => x.key === e.key.toLowerCase() && !!x.shift === e.shiftKey);
       if (!s) return;
