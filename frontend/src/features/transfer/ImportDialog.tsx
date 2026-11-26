@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, FileUp, Loader2, ShieldCheck, ShieldX } from "lucide-react";
 import * as TransferService from "@bindings/service/transferservice";
 import type { FileInfo } from "@bindings/service/models";
@@ -41,14 +41,26 @@ function Body({ connId, initialPrefix }: { connId: string; initialPrefix: string
   const [remapTo, setRemapTo] = useState("");
 
   const parse = () => ({ mapping, prefix: withSep(prefix, sep), separator: sep, dotsAsSeparator: dots });
+  // Inspeções seguidas (troca de mapeamento, prefixo): só a última vale.
+  const seq = useRef(0);
   const inspect = async (p: string) => {
+    const my = ++seq.current;
     setBusy(true);
+    let next: FileInfo;
     try {
-      setInfo(await TransferService.Inspect(p, parse()));
+      next = await TransferService.Inspect(p, parse());
     } catch (err) {
-      setInfo({ path: p, name: p.split(/[/\\]/).pop() ?? p, kind: "", size: 0, entries: 0, valid: false, errorCode: "not_found", message: String((err as Error)?.message ?? err), sample: [] } as FileInfo);
-    } finally {
-      setBusy(false);
+      next = { path: p, name: p.split(/[/\\]/).pop() ?? p, kind: "", size: 0, entries: 0, valid: false, errorCode: "not_found", message: String((err as Error)?.message ?? err), sample: [] } as FileInfo;
+    }
+    if (my !== seq.current) return;
+    setInfo(next);
+    setBusy(false);
+    // "Importar para esta pasta…" com chaves completas: sugere a troca da
+    // pasta comum do arquivo pela pasta escolhida (o prefixo de destino só
+    // vale para árvore e arquivos de configuração).
+    if (next.valid && next.mapping === "keys" && initialPrefix && next.commonPrefix && next.commonPrefix !== initialPrefix) {
+      setRemapFrom((v) => v || next.commonPrefix!);
+      setRemapTo((v) => v || initialPrefix);
     }
   };
   const choose = async () => {
@@ -68,7 +80,9 @@ function Body({ connId, initialPrefix }: { connId: string; initialPrefix: string
   }, [mapping, dots]);
 
   const studio = info?.kind === "etcdstudio";
-  const keysMode = studio || ((info?.kind === "json" || info?.kind === "yaml") && mapping === "keys");
+  // Mapeamento resolvido pelo backend (no "auto", decide se a exportação é
+  // um mapa de chaves completas ou uma árvore).
+  const keysMode = info?.mapping === "keys";
   const tree = !!info && !keysMode && info.kind !== "";
   const preview = () => {
     if (!info?.valid) return;
@@ -194,7 +208,7 @@ function Body({ connId, initialPrefix }: { connId: string; initialPrefix: string
             {keysMode && (
               <div className="grid grid-cols-2 gap-3">
                 <Field label={t("transfer.remapFrom")} htmlFor="im-from" hint={t("transfer.remapHint")}>
-                  <Input id="im-from" value={remapFrom} onChange={(e) => setRemapFrom(e.target.value)} className="font-mono" placeholder={info.meta?.prefixes?.[0] ?? ""} />
+                  <Input id="im-from" value={remapFrom} onChange={(e) => setRemapFrom(e.target.value)} className="font-mono" placeholder={info.commonPrefix || info.meta?.prefixes?.[0] || ""} />
                 </Field>
                 <Field label={t("transfer.remapTo")} htmlFor="im-to">
                   <Input id="im-to" value={remapTo} onChange={(e) => setRemapTo(e.target.value)} className="font-mono" />

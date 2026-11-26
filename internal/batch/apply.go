@@ -33,6 +33,12 @@ const (
 	moveGroup   = 32
 )
 
+// groupBytes: teto de bytes (chaves + valores) de um grupo de gravações. O
+// servidor recusa pedidos acima de --max-request-bytes (1,5 MiB por padrão);
+// sem o teto, todo grupo com valores grandes falharia e seria refeito chave a
+// chave (o dobro do tráfego).
+const groupBytes = 1 << 20
+
 // opTimeout: prazo de cada transação (sem ele, com o cluster fora do ar o
 // cliente tenta para sempre e o relatório nunca chega).
 var opTimeout = 10 * time.Second
@@ -91,16 +97,14 @@ func Apply(ctx context.Context, w explorer.Writer, p *Plan, progress Progress) *
 		}
 		work = append(work, i)
 	}
-	size := deleteGroup
-	if hasMoves(p) {
-		size = moveGroup
-	}
 	a := applier{w: w, p: p, rep: rep, budget: p.KeepValues}
 	processed := 0
-	for g := 0; g < len(work); g += size {
-		group := work[g:min(g+size, len(work))]
+	groups := split(p, work)
+	for g, group := range groups {
 		if ctx.Err() != nil || a.aborted != nil {
-			a.skipRest(work[g:], ctx)
+			for _, rest := range groups[g:] {
+				a.skipRest(rest, ctx)
+			}
 			break
 		}
 		a.group(ctx, group)
@@ -122,6 +126,30 @@ func Apply(ctx context.Context, w explorer.Writer, p *Plan, progress Progress) *
 	rep.Canceled = ctx.Err() != nil
 	rep.DurationMs = time.Since(start).Milliseconds()
 	return rep
+}
+
+// split divide o trabalho em grupos por quantidade e, nas gravações, por
+// bytes (um item sozinho maior que o teto vai num grupo só dele).
+func split(p *Plan, work []int) [][]int {
+	size := deleteGroup
+	if hasMoves(p) {
+		size = moveGroup
+	}
+	var out [][]int
+	start, bytes := 0, 0
+	for i, w := range work {
+		c := p.Changes[w]
+		n := len(c.value) + len(c.KeyID)
+		if i > start && (i-start >= size || bytes+n > groupBytes) {
+			out = append(out, work[start:i])
+			start, bytes = i, 0
+		}
+		bytes += n
+	}
+	if start < len(work) {
+		out = append(out, work[start:])
+	}
+	return out
 }
 
 func hasMoves(p *Plan) bool {
@@ -410,15 +438,11 @@ func errMessage(err error) string {
 // Groups conta as transações que o plano usará (1 = atômico, se nenhum
 // grupo precisar ser refeito chave a chave).
 func Groups(p *Plan) int {
-	n := 0
-	for _, c := range p.Changes {
+	var work []int
+	for i, c := range p.Changes {
 		if c.Action != Skip {
-			n++
+			work = append(work, i)
 		}
 	}
-	size := deleteGroup
-	if hasMoves(p) {
-		size = moveGroup
-	}
-	return (n + size - 1) / size
+	return len(split(p, work))
 }

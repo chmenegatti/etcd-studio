@@ -381,6 +381,9 @@ func PlanPut(ctx context.Context, r explorer.Writer, puts []Put, overwrite bool)
 		default:
 			c.Action, c.Reason = Skip, ReasonExists
 		}
+		if c.Action == Skip {
+			c.value = nil // não será gravado: não segura o valor na prévia guardada
+		}
 		seen[in.Key] = true
 		p.Changes = append(p.Changes, c)
 	}

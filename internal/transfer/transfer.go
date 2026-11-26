@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/pelletier/go-toml/v2"
@@ -503,8 +504,17 @@ func baseName(p string) string {
 // Parse transforma um arquivo de importação em entradas (chaves já com o
 // prefixo de destino). O formato próprio é lido com ReadStudio.
 func Parse(kind string, data []byte, o ParseOptions) ([]Entry, error) {
+	e, _, err := ParseMapping(kind, data, o)
+	return e, err
+}
+
+// ParseMapping é Parse e devolve também o mapeamento usado em JSON/YAML/TOML
+// (MapKeys ou MapTree, já resolvido quando o pedido era MapAuto): a tela
+// precisa saber se o prefixo de destino vale (árvore) ou se as chaves são
+// completas (troca de prefixo).
+func ParseMapping(kind string, data []byte, o ParseOptions) ([]Entry, string, error) {
 	if len(data) > MaxFile {
-		return nil, domain.NewError(domain.CodeValueTooLarge, "arquivo grande demais para importar")
+		return nil, "", domain.NewError(domain.CodeValueTooLarge, "arquivo grande demais para importar")
 	}
 	if o.Separator == "" {
 		o.Separator = "/"
@@ -519,18 +529,18 @@ func Parse(kind string, data []byte, o ParseOptions) ([]Entry, error) {
 			d.UseNumber() // números mantêm o texto original (sem 1e+06)
 			err = d.Decode(&v)
 		case KindYAML:
-			err = yaml.Unmarshal(data, &v)
+			v, err = decodeYAML(data)
 		case KindTOML:
 			var m map[string]any
 			err = toml.Unmarshal(data, &m)
 			v = m
 		}
 		if err != nil {
-			return nil, domain.Wrap(domain.CodeInvalidFormat, "arquivo inválido no formato "+kind, err)
+			return nil, "", domain.Wrap(domain.CodeInvalidFormat, "arquivo inválido no formato "+kind, err)
 		}
 		m, ok := v.(map[string]any)
 		if !ok {
-			return nil, domain.NewError(domain.CodeInvalidFormat, "o arquivo precisa ser um objeto (mapa) no nível de cima")
+			return nil, "", domain.NewError(domain.CodeInvalidFormat, "o arquivo precisa ser um objeto (mapa) no nível de cima")
 		}
 		mapping := o.Mapping
 		if kind == KindTOML {
@@ -540,18 +550,145 @@ func Parse(kind string, data []byte, o ParseOptions) ([]Entry, error) {
 			mapping = guessMapping(m, o.Separator)
 		}
 		if mapping == MapKeys {
-			return flatKeys(m, o)
+			e, err := flatKeys(m, o)
+			return e, MapKeys, err
 		}
 		var out []Entry
 		flatten(m, o.Prefix, o.Separator, &out)
 		sortEntries(out)
-		return out, nil
+		// "a/b" no nível de cima e {"a": {"b": ...}} dão a mesma chave: vale a última
+		return dedupe(out), MapTree, nil
 	case KindEnv:
-		return parseEnv(data, o)
+		e, err := parseEnv(data, o)
+		return e, "", err
 	case KindProperties:
-		return parseProperties(data, o)
+		e, err := parseProperties(data, o)
+		return e, "", err
 	}
-	return nil, domain.NewError(domain.CodeInvalidArgument, "formato de importação inválido").WithDetail("format", kind)
+	return nil, "", domain.NewError(domain.CodeInvalidArgument, "formato de importação inválido").WithDetail("format", kind)
+}
+
+// decodeYAML lê o YAML pela árvore de nós para manter o texto original dos
+// escalares: decodificar direto para any transformaria "1.10" em 1.1,
+// "0x1F" em 31 e "1e3" em 1000 (configuração importada errada). Mapas viram
+// map[string]any (chaves pelo texto, merge "<<" aplicado), escalares viram
+// string (null vira nil) e listas ficam decodificadas (viram JSON numa chave).
+func decodeYAML(data []byte) (any, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	if doc.Kind == 0 || len(doc.Content) == 0 { // arquivo vazio
+		return map[string]any{}, nil
+	}
+	return yamlValue(doc.Content[0], 0)
+}
+
+func yamlValue(n *yaml.Node, depth int) (any, error) {
+	if depth > 1000 {
+		return nil, fmt.Errorf("YAML aninhado demais")
+	}
+	for n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	switch n.Kind {
+	case yaml.MappingNode:
+		out := map[string]any{}
+		if err := yamlMerge(out, n, depth); err != nil {
+			return nil, err
+		}
+		return out, nil
+	case yaml.ScalarNode:
+		switch n.ShortTag() {
+		case "!!null":
+			return nil, nil
+		case "!!binary":
+			b, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(n.Value), ""))
+			if err != nil {
+				return nil, err
+			}
+			return string(b), nil
+		}
+		return n.Value, nil
+	default: // listas
+		var v any
+		if err := n.Decode(&v); err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+}
+
+// yamlMerge preenche out com os pares do mapa; "<<" (merge) entra primeiro e
+// os pares explícitos prevalecem.
+func yamlMerge(out map[string]any, n *yaml.Node, depth int) error {
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		if k.Kind != yaml.ScalarNode || k.ShortTag() != "!!merge" {
+			continue
+		}
+		for v.Kind == yaml.AliasNode {
+			v = v.Alias
+		}
+		srcs := []*yaml.Node{v}
+		if v.Kind == yaml.SequenceNode {
+			srcs = v.Content
+		}
+		for _, src := range srcs {
+			for src.Kind == yaml.AliasNode {
+				src = src.Alias
+			}
+			if src.Kind != yaml.MappingNode {
+				return fmt.Errorf("merge (<<) precisa de um mapa")
+			}
+			if err := yamlMerge(out, src, depth+1); err != nil {
+				return err
+			}
+		}
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		if k.Kind == yaml.ScalarNode && k.ShortTag() == "!!merge" {
+			continue
+		}
+		key := k.Value
+		if k.Kind != yaml.ScalarNode { // chave complexa: o texto JSON dela
+			kv, err := yamlValue(k, depth+1)
+			if err != nil {
+				return err
+			}
+			key = scalar(kv)
+		}
+		val, err := yamlValue(v, depth+1)
+		if err != nil {
+			return err
+		}
+		out[key] = val
+	}
+	return nil
+}
+
+// CommonPrefix: maior pasta comum a todas as chaves (até o último separador),
+// ou vazio. Sugere a origem da troca de prefixo ao importar chaves completas.
+func CommonPrefix(entries []Entry, sep string) string {
+	if len(entries) == 0 || sep == "" {
+		return ""
+	}
+	p := entries[0].Key
+	for _, e := range entries[1:] {
+		n := 0
+		for n < len(p) && n < len(e.Key) && p[n] == e.Key[n] {
+			n++
+		}
+		p = p[:n]
+		if p == "" {
+			return ""
+		}
+	}
+	if i := strings.LastIndex(p, sep); i >= 0 {
+		return p[:i+len(sep)]
+	}
+	return ""
 }
 
 // guessMapping: mapa plano em que todo valor é texto (ou o marcador base64)
@@ -774,12 +911,19 @@ func unescapeProperty(s string) string {
 		case 'f':
 			b.WriteByte('\f')
 		case 'u':
-			if i+4 < len(s) {
-				if r, err := strconv.ParseUint(s[i+1:i+5], 16, 32); err == nil {
-					b.WriteRune(rune(r))
-					i += 4
-					continue
+			if r, ok := hex4(s, i+1); ok {
+				i += 4
+				// par substituto (\uD83D\uDE00): o Java grava assim fora do BMP
+				if utf16.IsSurrogate(r) && i+6 < len(s) && s[i+1] == '\\' && s[i+2] == 'u' {
+					if r2, ok := hex4(s, i+3); ok {
+						if d := utf16.DecodeRune(r, r2); d != utf8.RuneError {
+							r = d
+							i += 6
+						}
+					}
 				}
+				b.WriteRune(r)
+				continue
 			}
 			b.WriteByte('u')
 		default:
@@ -787,6 +931,15 @@ func unescapeProperty(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// hex4 lê 4 dígitos hexadecimais em s[i:].
+func hex4(s string, i int) (rune, bool) {
+	if i+4 > len(s) {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(s[i:i+4], 16, 32)
+	return rune(v), err == nil
 }
 
 // dedupe: a mesma chave repetida no arquivo — vale a última (como os parsers fazem).

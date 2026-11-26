@@ -96,12 +96,19 @@ func (s *TransferService) Export(ctx context.Context, connID string, items []bat
 		meta := transfer.StudioMeta{App: s.version, CreatedAt: started.UnixMilli(), Connection: sess.Conn.Name,
 			Environment: string(sess.Conn.Environment), Prefixes: prefixes}
 		var w transfer.Writer
-		seen := map[string]bool{}
+		// Itens que se sobrepõem (pasta e chave dentro dela) dariam a mesma
+		// chave duas vezes; com um item só não há como, e o mapa não cresce.
+		var seen map[string]struct{}
+		if len(items) > 1 {
+			seen = map[string]struct{}{}
+		}
 		err := collect(ctx, sess.KV, items, func(r int64) { rev = r }, func(e transfer.Entry) error {
-			if seen[e.Key] {
-				return nil
+			if seen != nil {
+				if _, dup := seen[e.Key]; dup {
+					return nil
+				}
+				seen[e.Key] = struct{}{}
 			}
-			seen[e.Key] = true
 			if w == nil { // o cabeçalho leva a revisão da leitura
 				meta.Revision = rev
 				var err error
@@ -230,8 +237,11 @@ type FileInfo struct {
 	ErrorKey  string               `json:"errorKey,omitempty"` // chave que falhou na integridade
 	Meta      *transfer.StudioMeta `json:"meta,omitempty"`
 	SHA256    string               `json:"sha256,omitempty"`  // declarado no .etcdstudio
-	Mapping   string               `json:"mapping,omitempty"` // JSON/YAML: chaves completas ou árvore (auto)
-	Sample    []string             `json:"sample"`            // primeiras chaves (exibíveis)
+	Mapping   string               `json:"mapping,omitempty"` // JSON/YAML/TOML: "keys" ou "tree" (auto já resolvido)
+	// CommonPrefix: pasta comum a todas as chaves completas (origem sugerida
+	// para a troca de prefixo).
+	CommonPrefix string   `json:"commonPrefix,omitempty"`
+	Sample       []string `json:"sample"` // primeiras chaves (exibíveis)
 }
 
 // ImportRequest descreve uma importação ou restauração.
@@ -247,31 +257,40 @@ type ImportRequest struct {
 }
 
 // readImport lê e interpreta o arquivo (o .etcdstudio é validado inteiro).
-func (s *TransferService) readImport(req ImportRequest) ([]transfer.Entry, string, *transfer.StudioFile, error) {
+// imported é um arquivo de importação lido.
+type imported struct {
+	entries []transfer.Entry
+	kind    string
+	mapping string // JSON/YAML/TOML: transfer.MapKeys ou MapTree
+	studio  *transfer.StudioFile
+}
+
+func (s *TransferService) readImport(req ImportRequest) (imported, error) {
 	st, err := os.Stat(req.Path)
 	if err != nil {
-		return nil, "", nil, domain.Wrap(domain.CodeNotFound, "arquivo não encontrado", err).WithDetail("file", req.Path)
+		return imported{}, domain.Wrap(domain.CodeNotFound, "arquivo não encontrado", err).WithDetail("file", req.Path)
 	}
 	if st.Size() > transfer.MaxFile {
-		return nil, "", nil, domain.NewError(domain.CodeValueTooLarge, "arquivo grande demais para importar").WithDetail("file", req.Path)
+		return imported{}, domain.NewError(domain.CodeValueTooLarge, "arquivo grande demais para importar").WithDetail("file", req.Path)
 	}
 	data, err := os.ReadFile(req.Path)
 	if err != nil {
-		return nil, "", nil, domain.Wrap(domain.CodeInternal, "ler arquivo", err).WithDetail("file", req.Path)
+		return imported{}, domain.Wrap(domain.CodeInternal, "ler arquivo", err).WithDetail("file", req.Path)
 	}
-	kind := req.Kind
-	if kind == "" {
-		kind = transfer.DetectKind(req.Path, data)
+	im := imported{kind: req.Kind}
+	if im.kind == "" {
+		im.kind = transfer.DetectKind(req.Path, data)
 	}
-	if kind == transfer.KindStudio {
-		sf, err := transfer.ReadStudio(data)
+	if im.kind == transfer.KindStudio {
+		im.studio, err = transfer.ReadStudio(data)
 		if err != nil {
-			return nil, kind, nil, err
+			return im, err
 		}
-		return sf.Entries, kind, sf, nil
+		im.entries, im.mapping = im.studio.Entries, transfer.MapKeys
+		return im, nil
 	}
-	entries, err := transfer.Parse(kind, data, req.Parse)
-	return entries, kind, nil, err
+	im.entries, im.mapping, err = transfer.ParseMapping(im.kind, data, req.Parse)
+	return im, err
 }
 
 // Inspect lê o arquivo, detecta o formato e valida (integridade do
@@ -281,8 +300,8 @@ func (s *TransferService) Inspect(ctx context.Context, path string, parse transf
 	if st, err := os.Stat(path); err == nil {
 		info.Size = st.Size()
 	}
-	entries, kind, sf, err := s.readImport(ImportRequest{Path: path, Parse: parse})
-	info.Kind = kind
+	im, err := s.readImport(ImportRequest{Path: path, Parse: parse})
+	info.Kind = im.kind
 	if err != nil {
 		var de *domain.Error
 		if errors.As(err, &de) {
@@ -294,14 +313,18 @@ func (s *TransferService) Inspect(ctx context.Context, path string, parse transf
 		}
 		return info, err
 	}
-	info.Valid, info.Entries = true, len(entries)
-	if sf != nil {
-		info.Meta, info.SHA256 = &sf.Meta, sf.SHA256
+	info.Valid, info.Entries, info.Mapping = true, len(im.entries), im.mapping
+	if im.studio != nil {
+		info.Meta, info.SHA256 = &im.studio.Meta, im.studio.SHA256
 	}
-	if kind == transfer.KindJSON || kind == transfer.KindYAML {
-		info.Mapping = parse.Mapping
+	if im.mapping == transfer.MapKeys {
+		sep := parse.Separator
+		if sep == "" {
+			sep = "/"
+		}
+		info.CommonPrefix, _ = explorer.Display(transfer.CommonPrefix(im.entries, sep))
 	}
-	for _, e := range entries[:min(len(entries), 20)] {
+	for _, e := range im.entries[:min(len(im.entries), 20)] {
 		d, _ := explorer.Display(e.Key)
 		info.Sample = append(info.Sample, d)
 	}
@@ -318,12 +341,13 @@ func (s *TransferService) PlanImport(ctx context.Context, connID string, req Imp
 	if req.Parse.Separator == "" {
 		req.Parse.Separator = string(sep(sess))
 	}
-	entries, kind, _, err := s.readImport(req)
+	im, err := s.readImport(req)
 	if err != nil {
 		return Preview{}, err
 	}
-	puts := make([]batch.Put, len(entries))
-	for i, e := range entries {
+	kind := im.kind
+	puts := make([]batch.Put, len(im.entries))
+	for i, e := range im.entries {
 		k := e.Key
 		if req.RemapFrom != "" && strings.HasPrefix(k, req.RemapFrom) {
 			k = req.RemapTo + strings.TrimPrefix(k, req.RemapFrom)
@@ -431,11 +455,23 @@ func (s *TransferService) RestoreConfig(ctx context.Context, path string) (int, 
 		}
 		decoded[name] = v
 	}
+	// Cópia dos atuais antes de trocar qualquer um: se a cópia falhar, nada é
+	// substituído (restaurar sem poder voltar atrás perderia as configurações).
+	for name := range decoded {
+		p := s.configFiles[name]
+		cur, err := os.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			err = fsutil.WriteFileAtomic(p+".antes-da-restauracao", cur, 0o600)
+		}
+		if err != nil {
+			return 0, domain.Wrap(domain.CodeInternal, "guardar a configuração atual antes de restaurar", err).WithDetail("file", p)
+		}
+	}
 	for name, v := range decoded {
 		p := s.configFiles[name]
-		if cur, err := os.ReadFile(p); err == nil {
-			_ = fsutil.WriteFileAtomic(p+".antes-da-restauracao", cur, 0o600)
-		}
 		if err := fsutil.WriteFileAtomic(p, v, 0o600); err != nil {
 			return 0, domain.Wrap(domain.CodeInternal, "gravar configuração", err).WithDetail("file", p)
 		}

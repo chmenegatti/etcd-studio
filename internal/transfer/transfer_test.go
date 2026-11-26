@@ -222,3 +222,66 @@ func FuzzParsers(f *testing.F) {
 		_, _ = ReadStudio([]byte(s))
 	})
 }
+
+// Revisão da E7: o YAML de configuração mantém o texto original dos
+// escalares (1.10 não vira 1.1), aplica âncoras e merge, e chaves que não são
+// texto viram pasta pelo texto.
+func TestParseYAMLKeepsScalarText(t *testing.T) {
+	src := `
+base: &b
+  timeout: 30s
+  retries: 3
+svc:
+  <<: *b
+  retries: 5
+  version: 1.10
+  hex: 0x1F
+  exp: 1e3
+  off: false
+  nada: ~
+  quoted: "007"
+  ports:
+    80: http
+  tags: [a, b]
+  bin: !!binary AAH+/w==
+`
+	es, mapping, err := ParseMapping(KindYAML, []byte(src), ParseOptions{Prefix: "/cfg/"})
+	if err != nil || mapping != MapTree {
+		t.Fatalf("%v %s", err, mapping)
+	}
+	got := asMap(es)
+	want := map[string]string{
+		"/cfg/base/timeout": "30s", "/cfg/base/retries": "3",
+		"/cfg/svc/timeout": "30s", "/cfg/svc/retries": "5", "/cfg/svc/version": "1.10",
+		"/cfg/svc/hex": "0x1F", "/cfg/svc/exp": "1e3", "/cfg/svc/off": "false", "/cfg/svc/nada": "",
+		"/cfg/svc/quoted": "007", "/cfg/svc/ports/80": "http", "/cfg/svc/tags": `["a","b"]`,
+		"/cfg/svc/bin": "\x00\x01\xfe\xff",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestParseMappingResolvedAndTreeDedupe(t *testing.T) {
+	exported := write(t, KindJSON, tricky)
+	if _, m, err := ParseMapping(KindJSON, exported, ParseOptions{Mapping: MapAuto}); err != nil || m != MapKeys {
+		t.Fatalf("exportação em auto deveria resolver para chaves: %s %v", m, err)
+	}
+	es, m, err := ParseMapping(KindJSON, []byte(`{"a/b":"1","a":{"b":"2"}}`), ParseOptions{Mapping: MapTree})
+	if err != nil || m != MapTree || len(es) != 1 {
+		t.Fatalf("árvore com chave repetida: %v %s %v", es, m, err)
+	}
+	if got := CommonPrefix(tricky[:10], "/"); got != "/app/" {
+		t.Fatalf("prefixo comum: %q", got)
+	}
+	if got := CommonPrefix([]Entry{{Key: "/a/x"}, {Key: "/ab/y"}}, "/"); got != "/" {
+		t.Fatalf("prefixo comum corta no separador: %q", got)
+	}
+}
+
+func TestPropertiesSurrogatePair(t *testing.T) {
+	es, err := Parse(KindProperties, []byte(`emoji=😀 e ç`), ParseOptions{})
+	if err != nil || len(es) != 1 || string(es[0].Value) != "😀 e ç" {
+		t.Fatalf("%v %v", es, err)
+	}
+}

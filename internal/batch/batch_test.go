@@ -1,6 +1,7 @@
 package batch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -361,4 +362,64 @@ func TestPlanPutImport(t *testing.T) {
 			t.Fatal("criar não tem valor anterior")
 		}
 	}
+}
+
+// Revisão da E7: gravações com valores grandes vão em grupos abaixo do
+// limite de bytes do servidor (sem falhar e refazer chave a chave).
+func TestPutGroupsBoundedByBytes(t *testing.T) {
+	srv := etcdtest.Start(t)
+	c := srv.Client(t)
+	ctx := context.Background()
+	big := bytes.Repeat([]byte("x"), 400<<10)
+	var puts []Put
+	for i := 0; i < 10; i++ {
+		puts = append(puts, Put{Key: fmt.Sprintf("/g/%02d", i), Value: big})
+	}
+	for i := 0; i < 100; i++ {
+		puts = append(puts, Put{Key: fmt.Sprintf("/g/small/%03d", i), Value: []byte("v")})
+	}
+	p, err := PlanPut(ctx, c, puts, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := Groups(p); g < 5 || g > 7 {
+		t.Fatalf("grupos: %d", g)
+	}
+	cw := &countingWriter{Client: c}
+	rep := Apply(ctx, cw, p, nil)
+	commits := cw.writes
+	if rep.Done != len(puts) || rep.Failed != 0 {
+		t.Fatalf("done=%d failed=%d", rep.Done, rep.Failed)
+	}
+	if commits != Groups(p) {
+		t.Fatalf("transações: %d, esperado %d (algum grupo foi refeito)", commits, Groups(p))
+	}
+}
+
+// countingWriter conta as transações com gravação.
+type countingWriter struct {
+	*clientv3.Client
+	writes int
+}
+
+func (w *countingWriter) Txn(ctx context.Context) clientv3.Txn {
+	return &countingTxn{Txn: w.Client.Txn(ctx), w: w}
+}
+
+type countingTxn struct {
+	clientv3.Txn
+	w *countingWriter
+}
+
+func (t *countingTxn) If(cs ...clientv3.Cmp) clientv3.Txn { t.Txn = t.Txn.If(cs...); return t }
+
+func (t *countingTxn) Then(ops ...clientv3.Op) clientv3.Txn {
+	for _, op := range ops {
+		if op.IsPut() {
+			t.w.writes++
+			break
+		}
+	}
+	t.Txn = t.Txn.Then(ops...)
+	return t
 }

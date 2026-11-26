@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -197,5 +198,55 @@ func TestConfigBackupRestore(t *testing.T) {
 	_ = os.WriteFile(backup, []byte(tampered), 0o600)
 	if _, err := tsvc.RestoreConfig(ctx, backup); domain.CodeOf(err) != domain.CodeIntegrity {
 		t.Fatalf("backup adulterado: %v", err)
+	}
+}
+
+// Revisão da E7: a inspeção devolve o mapeamento resolvido (a tela decide
+// entre prefixo de destino e troca de prefixo) e a pasta comum; a exportação
+// pagina pastas grandes sem perder chaves.
+func TestInspectResolvedMappingAndPagedExport(t *testing.T) {
+	bsvc, a, srv := batchFixture(t, false)
+	c := srv.Client(t)
+	ctx := context.Background()
+	for i := 0; i < 450; i++ {
+		if _, err := c.Put(ctx, fmt.Sprintf("/big/svc/%04d", i), "v"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tsvc := NewTransferService(bsvc.sessions, bsvc, a, "test", nil, quietLog())
+	path := filepath.Join(t.TempDir(), "big.json")
+	res, err := tsvc.Export(ctx, "c1", []batch.Source{{ID: explorer.ID("/big/"), IsDir: true}, {ID: explorer.ID("/big/svc/0001")}}, transfer.KindJSON, path)
+	if err != nil || res.Keys != 450 {
+		t.Fatalf("exportar (pasta + chave dentro dela): %+v %v", res, err)
+	}
+	info, err := tsvc.Inspect(ctx, path, transfer.ParseOptions{Mapping: transfer.MapAuto})
+	if err != nil || info.Mapping != transfer.MapKeys || info.CommonPrefix != "/big/svc/" || info.Entries != 450 {
+		t.Fatalf("inspecionar: %+v %v", info, err)
+	}
+	tree := filepath.Join(t.TempDir(), "cfg.yaml")
+	_ = os.WriteFile(tree, []byte("db:\n  host: x\n"), 0o600)
+	if info, _ := tsvc.Inspect(ctx, tree, transfer.ParseOptions{Mapping: transfer.MapAuto}); info.Mapping != transfer.MapTree || info.CommonPrefix != "" {
+		t.Fatalf("árvore: %+v", info)
+	}
+}
+
+// Revisão da E7: se a cópia do arquivo atual falhar, nada é substituído.
+func TestConfigRestoreAbortsWhenCopyFails(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{"settings.json": filepath.Join(dir, "settings.json")}
+	_ = os.WriteFile(files["settings.json"], []byte(`{"language":"pt-BR"}`), 0o600)
+	tsvc := NewTransferService(nil, nil, nil, "test", files, quietLog())
+	ctx := context.Background()
+	backup := filepath.Join(dir, "b.etcdstudio-config")
+	if _, err := tsvc.BackupConfig(ctx, backup); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(files["settings.json"], []byte(`{"language":"en"}`), 0o600)
+	_ = os.Mkdir(files["settings.json"]+".antes-da-restauracao", 0o700) // a cópia não tem onde ir
+	if _, err := tsvc.RestoreConfig(ctx, backup); err == nil {
+		t.Fatal("deveria recusar sem a cópia do atual")
+	}
+	if b, _ := os.ReadFile(files["settings.json"]); string(b) != `{"language":"en"}` {
+		t.Fatalf("substituiu sem cópia: %s", b)
 	}
 }
