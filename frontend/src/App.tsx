@@ -15,6 +15,7 @@ import { ConfirmDialog } from "@/features/connections/ConfirmDialog";
 import { CreateKeyDialog } from "@/features/editor/CreateKeyDialog";
 import { ChangePreviewDialog } from "@/features/batch/ChangePreviewDialog";
 import { ImportDialog } from "@/features/transfer/ImportDialog";
+import { ExportProgress } from "@/features/transfer/ExportProgress";
 import { PromptDialog } from "@/features/connections/PromptDialog";
 import { HostKeyDialog } from "@/features/connections/HostKeyDialog";
 
@@ -50,6 +51,7 @@ export function App() {
       <CreateKeyDialog />
       <ChangePreviewDialog />
       <ImportDialog />
+      <ExportProgress />
       <HostKeyDialog />
     </>
   );

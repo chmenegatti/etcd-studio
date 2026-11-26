@@ -38,10 +38,24 @@ type TransferService struct {
 	configFiles map[string]string
 	log         *slog.Logger
 	now         func() time.Time
+	progress    func(TransferProgress) // pode ser nil
 }
 
-func NewTransferService(s SessionSource, b *BatchService, a AuditRecorder, appVersion string, configFiles map[string]string, log *slog.Logger) *TransferService {
-	return &TransferService{sessions: s, batch: b, audit: a, version: appVersion, configFiles: configFiles, log: log, now: time.Now}
+// EventTransferProgress informa o andamento de uma exportação.
+const EventTransferProgress = "transfer:progress"
+
+// TransferProgress é o andamento de Export (por arquivo de destino).
+type TransferProgress struct {
+	Path  string `json:"path"`
+	Keys  int    `json:"keys"`
+	Bytes int64  `json:"bytes"`
+}
+
+// progressEvery: intervalo mínimo entre avisos de andamento.
+var progressEvery = 200 * time.Millisecond
+
+func NewTransferService(s SessionSource, b *BatchService, a AuditRecorder, appVersion string, configFiles map[string]string, progress func(TransferProgress), log *slog.Logger) *TransferService {
+	return &TransferService{sessions: s, batch: b, audit: a, version: appVersion, configFiles: configFiles, progress: progress, log: log, now: time.Now}
 }
 
 // ExportResult resume um arquivo gravado.
@@ -70,7 +84,9 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 
 // Export grava as chaves e pastas selecionadas em JSON, YAML ou .etcdstudio.
 // Lê em páginas numa revisão fixa e grava em fluxo; o arquivo só aparece no
-// caminho final se tudo der certo.
+// caminho final se tudo der certo. O andamento vai pelo evento
+// transfer:progress; cancelar a chamada (contexto) interrompe entre páginas e
+// não deixa arquivo nenhum.
 func (s *TransferService) Export(ctx context.Context, connID string, items []batch.Source, format, path string) (ExportResult, error) {
 	sess, err := s.sessions.Session(connID)
 	if err != nil {
@@ -98,6 +114,7 @@ func (s *TransferService) Export(ctx context.Context, connID string, items []bat
 		var w transfer.Writer
 		// Itens que se sobrepõem (pasta e chave dentro dela) dariam a mesma
 		// chave duas vezes; com um item só não há como, e o mapa não cresce.
+		var lastProgress time.Time
 		var seen map[string]struct{}
 		if len(items) > 1 {
 			seen = map[string]struct{}{}
@@ -117,7 +134,14 @@ func (s *TransferService) Export(ctx context.Context, connID string, items []bat
 				}
 			}
 			res.Keys++
-			return w.Write(e)
+			if err := w.Write(e); err != nil {
+				return err
+			}
+			if s.progress != nil && s.now().Sub(lastProgress) >= progressEvery {
+				lastProgress = s.now()
+				s.progress(TransferProgress{Path: path, Keys: res.Keys, Bytes: cw.n})
+			}
+			return nil
 		})
 		if err != nil {
 			return err
@@ -135,10 +159,16 @@ func (s *TransferService) Export(ctx context.Context, connID string, items []bat
 		return nil
 	})
 	if err != nil {
+		if ctx.Err() != nil {
+			return res, domain.NewError(domain.CodeCanceled, "exportação cancelada")
+		}
 		if domain.CodeOf(err) == domain.CodeInternal {
 			return res, wrapExportErr(err, path)
 		}
 		return res, err
+	}
+	if s.progress != nil {
+		s.progress(TransferProgress{Path: path, Keys: res.Keys, Bytes: res.Bytes})
 	}
 	s.record(ctx, audit.Operation{ConnID: connID, ConnName: sess.Conn.Name, Environment: string(sess.Conn.Environment), Kind: audit.KindExport,
 		Summary: sourcesSummary(items) + " → " + filepath.Base(path), Total: res.Keys, Done: res.Keys, Status: audit.StatusOK, At: started.UnixMilli(),

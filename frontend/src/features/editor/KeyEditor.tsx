@@ -75,7 +75,11 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   const [kv, setKv] = useState<KeyValue | null>(null);
   const [status, setStatus] = useState<Status>("loading");
   const [err, setErr] = useState("");
-  const [dirty, setDirty] = useState(false);
+  // Alterações no editor bruto e na visão formatada (editável) contam juntas.
+  const [rawDirty, setRawDirty] = useState(false);
+  const [fmtDirty, setFmtDirty] = useState(false);
+  const dirty = rawDirty || fmtDirty;
+  const [fmtNonce, setFmtNonce] = useState(0);
   const [fmtOverride, setFmtOverride] = useState<EditFormat | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [view, setView] = useState<"raw" | "formatted">("raw");
@@ -87,6 +91,11 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   const [writes, setWrites] = useState(0);
 
   const editor = useRef<CodeEditorHandle>(null);
+  const fmtEditor = useRef<CodeEditorHandle>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const fmtDirtyRef = useRef(false);
+  fmtDirtyRef.current = fmtDirty;
   const kvRef = useRef<KeyValue | null>(null);
   kvRef.current = kv;
   const dirtyRef = useRef(false);
@@ -107,14 +116,14 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           ? "editor.lockReadOnly"
           : null;
 
-  const onDirtyChange = useCallback(
-    (d: boolean) => {
-      setDirty(d);
-      setDirtyStore(tabId, d);
-    },
-    [tabId, setDirtyStore],
-  );
+  const onDirtyChange = useCallback((d: boolean) => setRawDirty(d), []);
+  useEffect(() => setDirtyStore(tabId, dirty), [tabId, dirty, setDirtyStore]);
   useEffect(() => () => setDirtyStore(tabId, false), [tabId, setDirtyStore]);
+
+  /** Texto do editor em uso: a visão formatada, se foi editada; senão o bruto. */
+  const activeText = () =>
+    viewRef.current === "formatted" && fmtDirtyRef.current && fmtEditor.current ? fmtEditor.current.getText() : (editor.current?.getText() ?? "");
+  const activeEditor = () => (viewRef.current === "formatted" && fmtEditor.current ? fmtEditor.current : editor.current);
 
   /** Aplica um valor lido do servidor como nova base (descarta edições). */
   const adopt = (v: KeyValue) => {
@@ -123,6 +132,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
     setStatus("ok");
     setOutside(null);
     setFormatted(null);
+    setFmtDirty(false);
     editor.current?.resetTo(v.text);
   };
 
@@ -173,7 +183,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   const scheduleValidate = useCallback(() => {
     clearTimeout(validateTimer.current);
     validateTimer.current = setTimeout(() => {
-      const text = editor.current?.getText() ?? "";
+      const text = activeText();
       if (text.length <= LIVE_VALIDATE_MAX) void validateNow(text, fmt);
     }, VALIDATE_DELAY_MS);
   }, [fmt, validateNow]);
@@ -183,19 +193,69 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fmt, status, kv?.modRevision]);
 
-  // Visualização formatada (somente leitura).
+  /** JSON guardado numa linha só: editar formatado oferece salvar compacto. */
+  const rawIsCompact = () => {
+    const raw = editor.current?.getText() ?? "";
+    return fmt === "json" && raw.trim() !== "" && !raw.includes("\n");
+  };
+
+  /**
+   * Leva as edições da visão formatada para o editor bruto, no estilo dele
+   * (JSON compacto continua compacto). Chamado ao voltar para o bruto ou
+   * antes de reformatar (troca de formato ou de indentação).
+   */
+  const foldIntoRaw = async () => {
+    if (!fmtDirtyRef.current || !fmtEditor.current) return;
+    const edited = fmtEditor.current.getText();
+    let text = edited;
+    if (rawIsCompact()) {
+      try {
+        text = await EditService.Minify(backendFormat(fmt), edited);
+      } catch {
+        /* inválido: vai como está */
+      }
+      // Descartou, salvou ou continuou editando enquanto o backend
+      // compactava: o resultado já não vale.
+      if (!fmtDirtyRef.current || fmtEditor.current?.getText() !== edited) return;
+    }
+    editor.current?.replaceAll(text);
+    fmtDirtyRef.current = false;
+    setFmtDirty(false);
+  };
+
+  const changeView = async (v: "raw" | "formatted") => {
+    if (v === "raw") {
+      await foldIntoRaw();
+      if (fmtDirtyRef.current) return; // a dobra foi interrompida (edição no meio): fica no formatado
+    }
+    setView(v);
+  };
+
+  // Visualização formatada: editável quando a chave é; salvar daqui grava o
+  // texto formatado (ou compacto, se o original era).
   useEffect(() => {
     if (view !== "formatted" || !kv) return;
-    const text = editor.current?.getText() ?? kv.text;
-    if (fmt === "text") {
-      setFormatted({ error: t("editor.noFormatter") });
-      return;
-    }
-    EditService.Pretty(backendFormat(fmt), text, indentOf(indent).backend)
-      .then((out) => setFormatted({ text: out }))
-      .catch((e) => setFormatted({ error: `${t(errorKey(e))} — ${errorDetail(e)}` }));
+    let stale = false;
+    void (async () => {
+      await foldIntoRaw();
+      const text = editor.current?.getText() ?? kv.text;
+      if (fmt === "text") {
+        setFormatted({ error: t("editor.noFormatter") });
+        return;
+      }
+      try {
+        const out = await EditService.Pretty(backendFormat(fmt), text, indentOf(indent).backend);
+        if (!stale) setFormatted({ text: out });
+      } catch (e) {
+        if (!stale) setFormatted({ error: `${t(errorKey(e))} — ${errorDetail(e)}` });
+      }
+      if (!stale) setFmtDirty(false);
+    })();
+    return () => {
+      stale = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, fmt, indent, kv?.modRevision]);
+  }, [view, fmt, indent, kv?.modRevision, fmtNonce]);
 
   const formatLabel = (f: string) => t(`format.${f}` as MessageKey);
 
@@ -205,7 +265,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
     const res = await EditService.Save(connId, keyId, text, expect);
     if (!res.ok && res.conflict) {
       setConflict({ c: res.conflict, mine: text });
-      return;
+      return false;
     }
     const base = kvRef.current!;
     const next: KeyValue = {
@@ -222,12 +282,31 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
     setWrites((w) => w + 1);
     useOperations.getState().bump();
     notify("success", t("editor.saved"), t("editor.savedRev", { rev: res.modRevision }));
+    return true;
+  };
+
+  /**
+   * Salva um texto vindo da visão formatada. Ele vai antes para o editor
+   * bruto (que passa a ter exatamente o que será gravado): salvou, o bruto
+   * fica igual à nova base; deu conflito, as edições continuam lá, marcadas
+   * como não salvas. Sem isso, a reformatação disparada pela nova revisão
+   * podia dobrar as edições de volta para o bruto e deixar a aba "não salva".
+   */
+  const saveText = async (text: string, expect: number) => {
+    editor.current?.replaceAll(text);
+    fmtDirtyRef.current = false;
+    setFmtDirty(false);
+    await doSave(text, expect);
   };
 
   const save = async () => {
     if (!editable || !kv) return;
-    const text = editor.current?.getText() ?? "";
     if (!dirtyRef.current) return;
+    if (viewRef.current === "formatted" && fmtDirtyRef.current && fmtEditor.current && formatted && "text" in formatted) {
+      await saveFormatted(fmtEditor.current.getText(), formatted.text);
+      return;
+    }
+    const text = editor.current?.getText() ?? "";
     let is: Issue[] = [];
     try {
       is = await validateNow(text, fmt);
@@ -248,12 +327,58 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           {t("editor.saveInvalid", { format: formatLabel(fmt), line: is[0].line, message: is[0].message })}
         </p>
       ) : undefined,
-      actions: [{ label: t("editor.save"), run: () => doSave(text, kv.modRevision) }],
+      actions: [{ label: t("editor.save"), run: async () => void (await doSave(text, kv.modRevision)) }],
+    });
+  };
+
+  /**
+   * Salvar a partir da visão formatada. O diff compara com o valor
+   * formatado (legível mesmo quando o original é JSON numa linha só). Se o
+   * original era compacto, salvar compacto é o padrão e formatado é a opção.
+   */
+  const saveFormatted = async (edited: string, base: string) => {
+    if (!kv) return;
+    let is: Issue[] = [];
+    try {
+      is = await validateNow(edited, fmt);
+    } catch {
+      /* aviso só */
+    }
+    let compact: string | null = null;
+    if (rawIsCompact() && !is.length) {
+      try {
+        compact = await EditService.Minify(backendFormat(fmt), edited);
+      } catch {
+        compact = null;
+      }
+    }
+    const rev = kv.modRevision;
+    setDiff({
+      title: t("editor.saveTitle"),
+      description: compact !== null ? t("editor.saveFormattedDesc", { key: path, rev }) : t("editor.saveDesc", { key: path, rev }),
+      a: base,
+      b: edited,
+      aLabel: t("editor.diffFormattedBase", { rev }),
+      bLabel: t("editor.diffEdited"),
+      format: fmt,
+      warning: is.length ? (
+        <p className="flex items-center gap-2 text-xs text-warning">
+          <AlertTriangle className="h-3.5 w-3.5" />
+          {t("editor.saveInvalid", { format: formatLabel(fmt), line: is[0].line, message: is[0].message })}
+        </p>
+      ) : undefined,
+      actions:
+        compact !== null
+          ? [
+              { label: t("editor.saveFormatted"), variant: "normal" as const, run: () => saveText(edited, rev) },
+              { label: t("editor.saveCompact"), run: () => saveText(compact, rev) },
+            ]
+          : [{ label: t("editor.save"), run: () => saveText(edited, rev) }],
     });
   };
 
   const transform = async (kind: "pretty" | "minify") => {
-    if (!editable) return;
+    if (!editable || viewRef.current !== "raw") return;
     const text = editor.current?.getText() ?? "";
     try {
       const out = kind === "pretty" ? await EditService.Pretty(backendFormat(fmt), text, indentOf(indent).backend) : await EditService.Minify(backendFormat(fmt), text);
@@ -277,7 +402,13 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   };
 
   const discard = () => {
-    if (kv) editor.current?.resetTo(kv.text);
+    if (!kv) return;
+    editor.current?.resetTo(kv.text);
+    if (fmtDirtyRef.current) {
+      setFmtDirty(false);
+      fmtDirtyRef.current = false; // a reformatação abaixo não deve aproveitar as edições
+      setFmtNonce((n) => n + 1);
+    }
   };
 
   const openHistoryEntry = async (e: Entry) => {
@@ -321,7 +452,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
       { key: "Mod-Shift-f", preventDefault: true, run: () => (void transform("pretty"), true) },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kv, fmt, indent, editable],
+    [kv, fmt, indent, editable, view, fmtDirty, formatted],
   );
 
   const isFav = (prefs?.favorites ?? []).some((b) => !b.isDir && b.id === keyId);
@@ -459,16 +590,16 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
                   <Segmented<"raw" | "formatted">
                     label={t("editor.view")}
                     value={view}
-                    onChange={setView}
+                    onChange={(v) => void changeView(v)}
                     options={[
                       { value: "raw", label: t("editor.viewRaw") },
                       { value: "formatted", label: t("editor.viewFormatted") },
                     ]}
                   />
                   <div className="flex-1" />
-                  <Tool icon={<Undo2 className="h-3.5 w-3.5" />} label={t("editor.undo")} kbd="Ctrl+Z" disabled={!editable} onClick={() => editor.current?.undo()} />
-                  <Tool icon={<Redo2 className="h-3.5 w-3.5" />} label={t("editor.redo")} kbd="Ctrl+Shift+Z" disabled={!editable} onClick={() => editor.current?.redo()} />
-                  <Tool icon={<Search className="h-3.5 w-3.5" />} label={t("editor.search")} kbd="Ctrl+F" disabled={view !== "raw"} onClick={() => editor.current?.openSearch()} />
+                  <Tool icon={<Undo2 className="h-3.5 w-3.5" />} label={t("editor.undo")} kbd="Ctrl+Z" disabled={!editable} onClick={() => activeEditor()?.undo()} />
+                  <Tool icon={<Redo2 className="h-3.5 w-3.5" />} label={t("editor.redo")} kbd="Ctrl+Shift+Z" disabled={!editable} onClick={() => activeEditor()?.redo()} />
+                  <Tool icon={<Search className="h-3.5 w-3.5" />} label={t("editor.search")} kbd="Ctrl+F" onClick={() => activeEditor()?.openSearch()} />
                   <Tool icon={<Wand2 className="h-3.5 w-3.5" />} label={t("editor.format")} kbd="Ctrl+Shift+F" disabled={!editable || fmt === "text" || view !== "raw"} onClick={() => void transform("pretty")} />
                   <Tool icon={<Minimize2 className="h-3.5 w-3.5" />} label={t("editor.minify")} disabled={!editable || fmt !== "json" || view !== "raw"} onClick={() => void transform("minify")} />
                   <div className="mx-1 h-4 w-px bg-line" />
@@ -501,7 +632,20 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
                   {view === "formatted" && (
                     <div className="absolute inset-0">
                       {formatted && "text" in formatted ? (
-                        <CodeEditor key={formatted.text} initial={formatted.text} original={formatted.text} format={fmt} indent={indent} readOnly className="h-full" />
+                        <CodeEditor
+                          ref={fmtEditor}
+                          key={formatted.text}
+                          initial={formatted.text}
+                          original={formatted.text}
+                          format={fmt}
+                          indent={indent}
+                          readOnly={!editable}
+                          issues={issues}
+                          keys={keys}
+                          onDirtyChange={setFmtDirty}
+                          onDocChange={scheduleValidate}
+                          className="h-full"
+                        />
                       ) : formatted ? (
                         <Empty icon={<XCircle className="h-6 w-6 text-warning" />} text={formatted.error} />
                       ) : null}
@@ -545,7 +689,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
             setKv(cur);
             kvRef.current = cur;
             setConflict(null);
-            await doSave(mine, cur.modRevision);
+            await saveText(mine, cur.modRevision);
           }}
         />
       )}

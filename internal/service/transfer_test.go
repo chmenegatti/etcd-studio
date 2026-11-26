@@ -64,7 +64,7 @@ func TestExportReimportSameContent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tsvc := NewTransferService(bsvc.sessions, bsvc, a, "test", nil, quietLog())
+	tsvc := NewTransferService(bsvc.sessions, bsvc, a, "test", nil, nil, quietLog())
 	dir := t.TempDir()
 	items := []batch.Source{{ID: explorer.ID("/app/"), IsDir: true}}
 	for _, format := range []string{transfer.KindStudio, transfer.KindJSON, transfer.KindYAML} {
@@ -142,7 +142,7 @@ func TestImportConfigFileStrategies(t *testing.T) {
 	ctx := context.Background()
 	_, _ = c.Put(ctx, "/env/DB_HOST", "antigo")
 	_, _ = c.Put(ctx, "/env/PORT", "5432")
-	tsvc := NewTransferService(bsvc.sessions, bsvc, a, "test", nil, quietLog())
+	tsvc := NewTransferService(bsvc.sessions, bsvc, a, "test", nil, nil, quietLog())
 	path := filepath.Join(t.TempDir(), "app.env")
 	_ = os.WriteFile(path, []byte("DB_HOST=novo\nPORT=5432\nNEW=1\n"), 0o600)
 	req := ImportRequest{Path: path, Parse: transfer.ParseOptions{Prefix: "/env/"}}
@@ -176,7 +176,7 @@ func TestConfigBackupRestore(t *testing.T) {
 	files := map[string]string{"settings.json": filepath.Join(dir, "settings.json"), "connections.json": filepath.Join(dir, "connections.json"), "known_hosts": filepath.Join(dir, "known_hosts")}
 	_ = os.WriteFile(files["settings.json"], []byte(`{"language":"pt-BR"}`), 0o600)
 	_ = os.WriteFile(files["connections.json"], []byte(`{"version":1,"connections":[]}`), 0o600)
-	tsvc := NewTransferService(nil, nil, nil, "test", files, quietLog())
+	tsvc := NewTransferService(nil, nil, nil, "test", files, nil, quietLog())
 	ctx := context.Background()
 	backup := filepath.Join(dir, "config.etcdstudio-config")
 	if n, err := tsvc.BackupConfig(ctx, backup); err != nil || n != 2 { // known_hosts não existe: fica de fora
@@ -213,7 +213,7 @@ func TestInspectResolvedMappingAndPagedExport(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tsvc := NewTransferService(bsvc.sessions, bsvc, a, "test", nil, quietLog())
+	tsvc := NewTransferService(bsvc.sessions, bsvc, a, "test", nil, nil, quietLog())
 	path := filepath.Join(t.TempDir(), "big.json")
 	res, err := tsvc.Export(ctx, "c1", []batch.Source{{ID: explorer.ID("/big/"), IsDir: true}, {ID: explorer.ID("/big/svc/0001")}}, transfer.KindJSON, path)
 	if err != nil || res.Keys != 450 {
@@ -235,7 +235,7 @@ func TestConfigRestoreAbortsWhenCopyFails(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{"settings.json": filepath.Join(dir, "settings.json")}
 	_ = os.WriteFile(files["settings.json"], []byte(`{"language":"pt-BR"}`), 0o600)
-	tsvc := NewTransferService(nil, nil, nil, "test", files, quietLog())
+	tsvc := NewTransferService(nil, nil, nil, "test", files, nil, quietLog())
 	ctx := context.Background()
 	backup := filepath.Join(dir, "b.etcdstudio-config")
 	if _, err := tsvc.BackupConfig(ctx, backup); err != nil {
@@ -248,5 +248,49 @@ func TestConfigRestoreAbortsWhenCopyFails(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(files["settings.json"]); string(b) != `{"language":"en"}` {
 		t.Fatalf("substituiu sem cópia: %s", b)
+	}
+}
+
+// Pendência da revisão da E7: a exportação informa o andamento e pode ser
+// cancelada sem deixar arquivo (nem temporário) para trás.
+func TestExportProgressAndCancel(t *testing.T) {
+	bsvc, a, srv := batchFixture(t, false)
+	c := srv.Client(t)
+	for i := 0; i < 450; i++ {
+		if _, err := c.Put(context.Background(), fmt.Sprintf("/p/%04d", i), "v"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := progressEvery
+	progressEvery = 0
+	t.Cleanup(func() { progressEvery = old })
+	ctx, cancel := context.WithCancel(context.Background())
+	var events []TransferProgress
+	tsvc := NewTransferService(bsvc.sessions, bsvc, a, "test", nil, func(p TransferProgress) {
+		events = append(events, p)
+		if p.Keys == 250 {
+			cancel()
+		}
+	}, quietLog())
+	dir := t.TempDir()
+	path := filepath.Join(dir, "x.json")
+	items := []batch.Source{{ID: explorer.ID("/p/"), IsDir: true}}
+	if _, err := tsvc.Export(ctx, "c1", items, transfer.KindJSON, path); domain.CodeOf(err) != domain.CodeCanceled {
+		t.Fatalf("cancelar: %v", err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("sobrou arquivo: %v", left)
+	}
+	if len(events) == 0 || events[0].Path != path {
+		t.Fatalf("andamento: %+v", events)
+	}
+	events = nil
+	res, err := tsvc.Export(context.Background(), "c1", items, transfer.KindJSON, path)
+	if err != nil || res.Keys != 450 {
+		t.Fatal(res, err)
+	}
+	last := events[len(events)-1]
+	if last.Keys != 450 || last.Bytes != res.Bytes {
+		t.Fatalf("último aviso: %+v (arquivo %d bytes)", last, res.Bytes)
 	}
 }

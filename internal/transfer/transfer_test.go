@@ -285,3 +285,35 @@ func TestPropertiesSurrogatePair(t *testing.T) {
 		t.Fatalf("%v %v", es, err)
 	}
 }
+
+// Pendência da revisão da E7: TOML também mantém o texto dos números e datas.
+func TestParseTOMLKeepsScalarText(t *testing.T) {
+	src := `
+version = 1.10
+hex = 0x1F
+big = 1_000
+when = 1979-05-27T07:32:00Z
+day = 2024-01-02
+name = "x"
+on = true
+srv.port = 8080
+[db]
+ratio = 0.50
+inline = { a = 2.0, b = "s" }
+[[items]]
+v = 1.10
+`
+	es, err := Parse(KindTOML, []byte(src), ParseOptions{Prefix: "/t/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := asMap(es)
+	want := map[string]string{
+		"/t/version": "1.10", "/t/hex": "0x1F", "/t/big": "1_000", "/t/when": "1979-05-27T07:32:00Z",
+		"/t/day": "2024-01-02", "/t/name": "x", "/t/on": "true", "/t/srv/port": "8080",
+		"/t/db/ratio": "0.50", "/t/db/inline/a": "2.0", "/t/db/inline/b": "s", "/t/items": `[{"v":1.1}]`,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}

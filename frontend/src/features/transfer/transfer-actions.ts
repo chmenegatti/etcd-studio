@@ -1,9 +1,9 @@
 import { create } from "zustand";
-import { Dialogs } from "@wailsio/runtime";
+import { Dialogs, Events, type CancellablePromise } from "@wailsio/runtime";
 import * as TransferService from "@bindings/service/transferservice";
 import type { Source } from "@bindings/batch/models";
 import { displayOf } from "@/lib/keys";
-import { errorDetail, errorKey } from "@/lib/errors";
+import { errorCode, errorDetail, errorKey } from "@/lib/errors";
 import { formatBytes } from "@/lib/format";
 import { useActivity } from "@/stores/activity";
 import { useConnections } from "@/stores/connections";
@@ -36,16 +36,50 @@ function suggestedName(connId: string, items: Source[], format: ExportFormat): s
   return `${base}-${day}.${format}`;
 }
 
+/** Exportação em andamento (uma por vez): andamento e cancelamento. */
+interface ExportState {
+  running: { path: string; keys: number; bytes: number } | null;
+  promise: CancellablePromise<unknown> | null;
+  cancel: () => void;
+}
+
+export const useExport = create<ExportState>((_set, get) => ({
+  running: null,
+  promise: null,
+  cancel: () => get().promise?.cancel(),
+}));
+
+Events.On("transfer:progress", (ev) => {
+  const p = ev.data as { path: string; keys: number; bytes: number };
+  const cur = useExport.getState().running;
+  if (cur && cur.path === p.path) useExport.setState({ running: { ...cur, keys: p.keys, bytes: p.bytes } });
+});
+
 /** Exporta chaves e pastas (pastas inteiras incluídas) no formato escolhido. */
 export async function exportItems(connId: string, items: Source[], format: ExportFormat) {
   if (!items.length) return;
+  if (useExport.getState().running) {
+    useActivity.getState().notify("info", t("transfer.exportBusy"));
+    return;
+  }
   try {
     const path = testPath() ?? ((await Dialogs.SaveFile({ Title: t("transfer.exportTitle"), Filename: suggestedName(connId, items, format) })) as string);
     if (!path) return;
-    const res = await TransferService.Export(connId, items, format, path);
-    useOperations.getState().bump();
-    useActivity.getState().notify("success", t("transfer.exported", { n: res.keys, size: formatBytes(res.bytes, currentLocale()) }), `${path} · SHA-256 ${res.sha256.slice(0, 16)}…`);
+    const promise = TransferService.Export(connId, items, format, path);
+    useExport.setState({ running: { path, keys: 0, bytes: 0 }, promise });
+    try {
+      const res = await promise;
+      useOperations.getState().bump();
+      useActivity.getState().notify("success", t("transfer.exported", { n: res.keys, size: formatBytes(res.bytes, currentLocale()) }), `${path} · SHA-256 ${res.sha256.slice(0, 16)}…`);
+    } finally {
+      useExport.setState({ running: null, promise: null });
+    }
   } catch (err) {
+    const name = (err as Error)?.name;
+    if (name === "CancelError" || errorCode(err) === "canceled") {
+      useActivity.getState().notify("info", t("transfer.exportCanceled"));
+      return;
+    }
     notifyErr(err);
   }
 }

@@ -28,6 +28,7 @@ func init() {
 	application.RegisterEvent[service.KeysChanged](service.EventKeysChanged)
 	application.RegisterEvent[service.BatchProgress](service.EventBatchProgress)
 	application.RegisterEvent[service.SearchUpdate](service.EventSearchUpdate)
+	application.RegisterEvent[service.TransferProgress](service.EventTransferProgress)
 }
 
 // healthInterval: frequência da checagem de saúde das sessões abertas.
@@ -107,6 +108,10 @@ func run() error {
 		"keyprefs.json":    paths.KeyPrefsFile(),
 		"searches.json":    paths.SearchesFile(),
 		"known_hosts":      paths.KnownHostsFile(),
+	}, func(p service.TransferProgress) {
+		if app != nil {
+			app.Event.Emit(service.EventTransferProgress, p)
+		}
 	}, log)
 	searchSvc := service.NewSearchService(sessions, store.NewSearches(paths.SearchesFile()), func(u service.SearchUpdate) {
 		if app != nil {

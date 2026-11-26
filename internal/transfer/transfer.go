@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
 	"gopkg.in/yaml.v3"
 
 	"etcdstudio/internal/domain"
@@ -531,9 +532,7 @@ func ParseMapping(kind string, data []byte, o ParseOptions) ([]Entry, string, er
 		case KindYAML:
 			v, err = decodeYAML(data)
 		case KindTOML:
-			var m map[string]any
-			err = toml.Unmarshal(data, &m)
-			v = m
+			v, err = decodeTOML(data)
 		}
 		if err != nil {
 			return nil, "", domain.Wrap(domain.CodeInvalidFormat, "arquivo inválido no formato "+kind, err)
@@ -666,6 +665,76 @@ func yamlMerge(out map[string]any, n *yaml.Node, depth int) error {
 		out[key] = val
 	}
 	return nil
+}
+
+// decodeTOML decodifica o TOML e devolve números e datas com o texto como
+// está no arquivo: decodificar só para any transformaria "1.10" em 1.1,
+// "0x1F" em 31 e uma data em texto JSON entre aspas. O texto original vem do
+// parser de baixo nível (tabelas, chaves com ponto e tabelas inline; dentro
+// de listas e de [[tabelas em lista]] os valores viram JSON como antes).
+func decodeTOML(data []byte) (any, error) {
+	var m map[string]any
+	if err := toml.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	var p unstable.Parser
+	p.Reset(data)
+	var table []string
+	inArray := false
+	for p.NextExpression() {
+		e := p.Expression()
+		switch e.Kind {
+		case unstable.Table:
+			table, inArray = tomlKey(e), false
+		case unstable.ArrayTable:
+			inArray = true
+		case unstable.KeyValue:
+			if !inArray {
+				tomlRaw(m, table, e)
+			}
+		}
+	}
+	if err := p.Error(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func tomlKey(n *unstable.Node) []string {
+	var parts []string
+	it := n.Key()
+	for it.Next() {
+		parts = append(parts, string(it.Node().Data))
+	}
+	return parts
+}
+
+// tomlRaw troca, em m, o valor decodificado de um par pelo texto original.
+func tomlRaw(m map[string]any, base []string, kv *unstable.Node) {
+	path := append(append([]string{}, base...), tomlKey(kv)...)
+	v := kv.Value()
+	switch v.Kind {
+	case unstable.Float, unstable.Integer, unstable.LocalDate, unstable.LocalTime, unstable.LocalDateTime, unstable.DateTime:
+		cur := m
+		for _, k := range path[:len(path)-1] {
+			next, ok := cur[k].(map[string]any)
+			if !ok {
+				return
+			}
+			cur = next
+		}
+		last := path[len(path)-1]
+		if _, ok := cur[last]; ok {
+			cur[last] = string(v.Data)
+		}
+	case unstable.InlineTable:
+		it := v.Children()
+		for it.Next() {
+			if c := it.Node(); c.Kind == unstable.KeyValue {
+				tomlRaw(m, path, c)
+			}
+		}
+	}
 }
 
 // CommonPrefix: maior pasta comum a todas as chaves (até o último separador),
