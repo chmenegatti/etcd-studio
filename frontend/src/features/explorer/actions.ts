@@ -12,6 +12,7 @@ import { useConnections } from "@/stores/connections";
 import { openSearch } from "@/features/search/open-search";
 import { createKey, createPrefix, deleteKey, duplicateKey } from "./write-actions";
 import { deleteItems, moveItems, renameItem, sourcesOf } from "@/features/batch/batch-actions";
+import { exportItems, useImportDialog } from "@/features/transfer/transfer-actions";
 import { t } from "@/stores/settings";
 
 export const openKey = (connId: string, id: string) => useTabs.getState().open("key", connId, id);
@@ -42,10 +43,22 @@ export async function copyValue(connId: string, id: string) {
   }
 }
 
+/** Exportar (JSON, YAML) e backup (.etcdstudio) dos itens. */
+function exportMenu(connId: string, sources: Source[], icons: Record<string, React.ReactNode>): MenuItem[] {
+  return [
+    { label: t("transfer.exportJson"), icon: icons.export, separatorBefore: true, onSelect: () => void exportItems(connId, sources, "json") },
+    { label: t("transfer.exportYaml"), icon: icons.export, onSelect: () => void exportItems(connId, sources, "yaml") },
+    { label: t("transfer.exportStudio"), icon: icons.backup, onSelect: () => void exportItems(connId, sources, "etcdstudio") },
+  ];
+}
+
 /** Menu para vários itens selecionados na árvore. */
 export function selectionMenu(connId: string, sources: Source[], paths: string[], icons: Record<string, React.ReactNode>): MenuItem[] {
   const readOnly = !!useConnections.getState().connections.find((c) => c.id === connId)?.readOnly;
-  const items: MenuItem[] = [{ label: t("tree.copyPaths"), icon: icons.copy, shortcut: "Ctrl+C", onSelect: () => void copyText(paths.join("\n")) }];
+  const items: MenuItem[] = [
+    { label: t("tree.copyPaths"), icon: icons.copy, shortcut: "Ctrl+C", onSelect: () => void copyText(paths.join("\n")) },
+    ...exportMenu(connId, sources, icons),
+  ];
   if (!readOnly) {
     items.push(
       { label: t("batch.moveN", { n: paths.length }), icon: icons.move, separatorBefore: true, onSelect: () => moveItems(connId, sources) },
@@ -90,6 +103,10 @@ export function nodeMenu(connId: string, n: Node, icons: Record<string, React.Re
     } else if (n.hasValue) {
       items.push({ label: t("write.delete"), icon: icons.delete, danger: true, shortcut: "Del", onSelect: () => deleteKey(connId, n.id) });
     }
+  }
+  items.push(...exportMenu(connId, sourcesOf(n), icons));
+  if (!readOnly && n.isDir) {
+    items.push({ label: t("transfer.importHere"), icon: icons.import, onSelect: () => useImportDialog.getState().open(connId, displayOf(n.prefixId)) });
   }
   items.push(
     {

@@ -18,6 +18,7 @@ export const errorCodes = [
   "plan_expired",
   "invalid_move",
   "compacted",
+  "integrity",
   "conn_dns",
   "conn_refused",
   "conn_tls",

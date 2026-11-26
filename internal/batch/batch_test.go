@@ -312,3 +312,53 @@ func TestPermissionDeniedIsPerKey(t *testing.T) {
 		t.Fatal("origem recusada sumiu")
 	}
 }
+
+func TestPlanPutImport(t *testing.T) {
+	srv := etcdtest.Start(t)
+	c := srv.Client(t)
+	ctx := context.Background()
+	put(t, c, map[string]string{"/i/igual": "v", "/i/difere": "antigo", "/i/muda-depois": "a"})
+	puts := []Put{
+		{Key: "/i/nova", Value: []byte{0, 0xff, 1}},
+		{Key: "/i/igual", Value: []byte("v")},
+		{Key: "/i/difere", Value: []byte("novo")},
+		{Key: "/i/muda-depois", Value: []byte("b")},
+		{Key: "", Value: []byte("x")},
+		{Key: "/i/nova", Value: []byte("repetida")},
+	}
+	p, err := PlanPut(ctx, c, puts, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Counts.Create != 1 || p.Counts.Update != 0 || p.Counts.Skip != 5 {
+		t.Fatalf("só novas: %+v", p.Counts)
+	}
+	p, _ = PlanPut(ctx, c, puts, true)
+	reasons := map[string]string{}
+	for _, ch := range p.Changes {
+		reasons[ch.Key+"|"+ch.Action] = ch.Reason
+	}
+	if p.Counts.Create != 1 || p.Counts.Update != 2 || reasons["/i/igual|skip"] != ReasonUnchanged || reasons["|skip"] != ReasonInvalid {
+		t.Fatalf("sobrescrever: %+v %v", p.Counts, reasons)
+	}
+	put(t, c, map[string]string{"/i/muda-depois": "alguém mudou"})
+	p.KeepValues = 1 << 20
+	rep := Apply(ctx, c, p, nil)
+	if rep.Done != 2 || rep.Failed != 1 {
+		t.Fatalf("relatório: done=%d failed=%d", rep.Done, rep.Failed)
+	}
+	if v, _ := get(t, c, "/i/nova"); v != "\x00\xff\x01" {
+		t.Fatalf("binário: %q", v)
+	}
+	if v, _ := get(t, c, "/i/muda-depois"); v != "alguém mudou" {
+		t.Fatal("sobrescreveu chave alterada depois da prévia")
+	}
+	for _, r := range rep.Results {
+		if r.Key == "/i/difere" && string(r.Before) != "antigo" {
+			t.Fatalf("valor anterior para o histórico: %q", r.Before)
+		}
+		if r.Key == "/i/nova" && r.Status == Done && r.Before != nil {
+			t.Fatal("criar não tem valor anterior")
+		}
+	}
+}

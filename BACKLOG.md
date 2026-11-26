@@ -170,22 +170,22 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 7. Importação, exportação e backup
 
-- [ ] **7.1** Exportar chave individual. `E7`
-- [ ] **7.2** Exportar prefixo. `E7`
-- [ ] **7.3** Exportar múltiplas chaves. `E7`
-- [ ] **7.4** Exportar em JSON. `E7`
-- [ ] **7.5** Exportar em YAML. `E7`
-- [ ] **7.6** Exportar em formato estruturado próprio. `E7`
-- [ ] **7.7** Importar JSON. `E7`
-- [ ] **7.8** Importar YAML. `E7`
-- [ ] **7.9** Importar arquivos de configuração. `E7`
-- [ ] **7.10** Pré-visualizar importações. `E7`
-- [ ] **7.11** Detectar conflitos durante importação. `E7`
-- [ ] **7.12** Escolher estratégia de sobrescrita. `E7`
-- [ ] **7.13** Criar backup de prefixos. `E7`
-- [ ] **7.14** Criar backup de configurações. `E7`
-- [ ] **7.15** Restaurar backups. `E7`
-- [ ] **7.16** Validar integridade dos arquivos. `E7`
+- [x] **7.1** Exportar chave individual. `E7`
+- [x] **7.2** Exportar prefixo. `E7`
+- [x] **7.3** Exportar múltiplas chaves. `E7`
+- [x] **7.4** Exportar em JSON. `E7`
+- [x] **7.5** Exportar em YAML. `E7`
+- [x] **7.6** Exportar em formato estruturado próprio. `E7`
+- [x] **7.7** Importar JSON. `E7`
+- [x] **7.8** Importar YAML. `E7`
+- [x] **7.9** Importar arquivos de configuração. `E7`
+- [x] **7.10** Pré-visualizar importações. `E7`
+- [x] **7.11** Detectar conflitos durante importação. `E7`
+- [x] **7.12** Escolher estratégia de sobrescrita. `E7`
+- [x] **7.13** Criar backup de prefixos. `E7`
+- [x] **7.14** Criar backup de configurações. `E7`
+- [x] **7.15** Restaurar backups. `E7`
+- [x] **7.16** Validar integridade dos arquivos. `E7`
 - [ ] **7.17** Agendar backups. `E17`
 - [ ] **7.18** Comparar backup com cluster atual. `E9`
 

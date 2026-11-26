@@ -1,0 +1,110 @@
+import { create } from "zustand";
+import { Dialogs } from "@wailsio/runtime";
+import * as TransferService from "@bindings/service/transferservice";
+import type { Source } from "@bindings/batch/models";
+import { displayOf } from "@/lib/keys";
+import { errorDetail, errorKey } from "@/lib/errors";
+import { formatBytes } from "@/lib/format";
+import { useActivity } from "@/stores/activity";
+import { useConnections } from "@/stores/connections";
+import { useOperations } from "@/stores/operations";
+import { currentLocale, t } from "@/stores/settings";
+
+export type ExportFormat = "json" | "yaml" | "etcdstudio";
+
+/**
+ * Gancho de verificação: o roteiro do ETCD_STUDIO_SCRIPT (só em
+ * desenvolvimento) pode definir o arquivo, porque o diálogo nativo do GTK4
+ * roda pelo portal do sistema e não é alcançável por automação. Sem o roteiro,
+ * nada muda: o diálogo é sempre aberto.
+ */
+function testPath(): string | undefined {
+  return (globalThis as { __ETCD_STUDIO_TEST_PATH?: string }).__ETCD_STUDIO_TEST_PATH;
+}
+
+const notifyErr = (err: unknown) => {
+  if ((err as Error)?.name === "CancelError") return;
+  useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err));
+};
+
+/** Nome sugerido: último segmento do item (ou conexão) + data. */
+function suggestedName(connId: string, items: Source[], format: ExportFormat): string {
+  const conn = useConnections.getState().connections.find((c) => c.id === connId);
+  const first = items.length === 1 ? displayOf(items[0].id).replace(/[/\\]+$/, "").split(/[/\\]/).pop() : "";
+  const base = (first || conn?.name || "etcd").replace(/[^\w.-]+/g, "-");
+  const day = new Date().toISOString().slice(0, 10);
+  return `${base}-${day}.${format}`;
+}
+
+/** Exporta chaves e pastas (pastas inteiras incluídas) no formato escolhido. */
+export async function exportItems(connId: string, items: Source[], format: ExportFormat) {
+  if (!items.length) return;
+  try {
+    const path = testPath() ?? ((await Dialogs.SaveFile({ Title: t("transfer.exportTitle"), Filename: suggestedName(connId, items, format) })) as string);
+    if (!path) return;
+    const res = await TransferService.Export(connId, items, format, path);
+    useOperations.getState().bump();
+    useActivity.getState().notify("success", t("transfer.exported", { n: res.keys, size: formatBytes(res.bytes, currentLocale()) }), `${path} · SHA-256 ${res.sha256.slice(0, 16)}…`);
+  } catch (err) {
+    notifyErr(err);
+  }
+}
+
+/** Diálogo de importação/restauração (prefixo de destino opcional). */
+interface ImportDialogState {
+  req: { connId: string; prefix: string } | null;
+  open: (connId: string, prefix?: string) => void;
+  close: () => void;
+}
+
+export const useImportDialog = create<ImportDialogState>((set) => ({
+  req: null,
+  open: (connId, prefix = "") => set({ req: { connId, prefix } }),
+  close: () => set({ req: null }),
+}));
+
+/** Escolhe o arquivo de importação/backup. */
+export async function pickImportFile(): Promise<string> {
+  if (testPath()) return testPath()!;
+  try {
+    return ((await Dialogs.OpenFile({
+      Title: t("transfer.importTitle"),
+      CanChooseFiles: true,
+      Filters: [
+        { DisplayName: t("transfer.filterAll"), Pattern: "*.etcdstudio;*.json;*.yaml;*.yml;*.env;*.properties;*.toml" },
+        { DisplayName: "ETCD Studio (.etcdstudio)", Pattern: "*.etcdstudio" },
+        { DisplayName: "JSON / YAML", Pattern: "*.json;*.yaml;*.yml" },
+        { DisplayName: ".env / .properties / .toml", Pattern: "*.env;*.properties;*.toml" },
+      ],
+    })) as string) || "";
+  } catch {
+    return "";
+  }
+}
+
+/** Backup das configurações do app (sem senhas nem chaves privadas). */
+export async function backupConfig() {
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    const path = (await Dialogs.SaveFile({ Title: t("transfer.configBackupTitle"), Filename: `etcd-studio-config-${day}.etcdstudio-config` })) as string;
+    if (!path) return;
+    const n = await TransferService.BackupConfig(path);
+    useOperations.getState().bump();
+    useActivity.getState().notify("success", t("transfer.configBackedUp", { n }), path);
+  } catch (err) {
+    notifyErr(err);
+  }
+}
+
+/** Escolhe o arquivo de backup de configurações. */
+export async function pickConfigBackup(): Promise<string> {
+  try {
+    return ((await Dialogs.OpenFile({
+      Title: t("transfer.configRestoreTitle"),
+      CanChooseFiles: true,
+      Filters: [{ DisplayName: "ETCD Studio config", Pattern: "*.etcdstudio-config" }],
+    })) as string) || "";
+  } catch {
+    return "";
+  }
+}

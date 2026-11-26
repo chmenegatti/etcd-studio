@@ -265,6 +265,8 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 
 **Pronto quando:** exportar → reimportar dá o mesmo conteúdo (inclusive binário); arquivo adulterado é recusado na validação.
 
+**Concluída em 2026-11-25.** Exportar → reimportar devolve os mesmos bytes em JSON, YAML e `.etcdstudio`: teste com binário, CRLF, controles e chave não-UTF-8, fuzz de 120 s e app real (12 chaves exportadas, apagadas e restauradas, idênticas). Arquivo adulterado (valor, checksum, chave, ordem, contagem, truncado) é recusado com `integrity` antes de qualquer prévia. Decisões em `docs/adr/0009`.
+
 #### E8 — Produtividade e personalização
 - **Command Palette** (Ctrl+Shift+P) com busca rápida de comandos; atalhos personalizáveis.
 - Abas persistentes e reabertura da sessão anterior.

@@ -101,6 +101,13 @@ func run() error {
 		}
 	}, log)
 	auditSvc := service.NewAuditService(auditLog)
+	transferSvc := service.NewTransferService(sessions, batchSvc, auditLog, version, map[string]string{
+		"settings.json":    paths.SettingsFile(),
+		"connections.json": paths.ConnectionsFile(),
+		"keyprefs.json":    paths.KeyPrefsFile(),
+		"searches.json":    paths.SearchesFile(),
+		"known_hosts":      paths.KnownHostsFile(),
+	}, log)
 	searchSvc := service.NewSearchService(sessions, store.NewSearches(paths.SearchesFile()), func(u service.SearchUpdate) {
 		if app != nil {
 			app.Event.Emit(service.EventSearchUpdate, u)
@@ -134,6 +141,7 @@ func run() error {
 			application.NewServiceWithOptions(batchSvc, serviceOpts),
 			application.NewServiceWithOptions(auditSvc, serviceOpts),
 			application.NewServiceWithOptions(searchSvc, serviceOpts),
+			application.NewServiceWithOptions(transferSvc, serviceOpts),
 		},
 		OnShutdown:   sessions.CloseAll,
 		MarshalError: domain.MarshalError,

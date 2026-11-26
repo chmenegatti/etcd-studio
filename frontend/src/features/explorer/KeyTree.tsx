@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowDownAZ, ChevronRight, Copy, File, FilePlus2, FileWarning, Folder, FolderOpen, FolderTree, ListCollapse, Pin, Plug,
-  FolderInput, RefreshCw, Search, Star, Timer, TimerOff, Trash2,
+  FolderInput, RefreshCw, Search, Star, Timer, TimerOff, Trash2, Upload,
 } from "lucide-react";
 import * as KeysService from "@bindings/service/keysservice";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { useSettings, useT } from "@/stores/settings";
 import { buildRows, nodeKey, type Row } from "./rows";
 import { copyText, nodeMenu, nodePath, openDir, openKey, selectionMenu } from "./actions";
 import { createKey, deleteKey } from "./write-actions";
+import { useImportDialog } from "@/features/transfer/transfer-actions";
 import { deleteItems, moveItems, renameItem, selectedSources, sourcesOf } from "@/features/batch/batch-actions";
 import type { Source } from "@bindings/batch/models";
 import type { MenuItem } from "@/components/ui/menu";
@@ -308,9 +309,15 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
           {t("tree.title")}
         </span>
         {!readOnly && (
-          <Button variant="ghost" size="icon" title={t("write.newKey")} aria-label={t("write.newKey")} onClick={() => createKey(connId, selectedPrefix())}>
-            <FilePlus2 className="h-3.5 w-3.5" />
-          </Button>
+          <>
+            <Button variant="ghost" size="icon" title={t("write.newKey")} aria-label={t("write.newKey")} onClick={() => createKey(connId, selectedPrefix())}>
+              <FilePlus2 className="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="ghost" size="icon" title={t("transfer.importTitle")} aria-label={t("transfer.importTitle")}
+              onClick={() => useImportDialog.getState().open(connId, displayOf(selectedPrefix()))}>
+              <Upload className="h-3.5 w-3.5" />
+            </Button>
+          </>
         )}
         <Button variant="ghost" size="icon" title={t("tree.openRoot")} aria-label={t("tree.openRoot")} onClick={() => openDir(connId, ROOT_ID)}>
           <FolderOpen className="h-3.5 w-3.5" />

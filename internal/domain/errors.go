@@ -37,6 +37,10 @@ const (
 	// meio (prévia, busca, listagem): refazer a operação resolve.
 	CodeCompacted Code = "compacted"
 
+	// CodeIntegrity: arquivo de backup/exportação não confere com os
+	// próprios checksums (adulterado, truncado ou corrompido).
+	CodeIntegrity Code = "integrity"
+
 	// Conexão: o teste de conexão e o connect usam estes códigos para o
 	// diagnóstico legível no frontend.
 	CodeConnDNS            Code = "conn_dns"

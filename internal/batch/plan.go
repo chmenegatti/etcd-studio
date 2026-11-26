@@ -7,6 +7,7 @@
 package batch
 
 import (
+	"bytes"
 	"context"
 	"strconv"
 	"strings"
@@ -27,10 +28,12 @@ const (
 
 // Motivos de pulo.
 const (
-	ReasonExists    = "exists"    // destino já existe e a política é pular
-	ReasonSame      = "same"      // origem e destino iguais
-	ReasonDuplicate = "duplicate" // duas origens iriam para o mesmo destino
-	ReasonMissing   = "not_found" // chave selecionada não existe mais
+	ReasonExists    = "exists"      // destino já existe e a política é pular
+	ReasonSame      = "same"        // origem e destino iguais
+	ReasonDuplicate = "duplicate"   // duas origens iriam para o mesmo destino
+	ReasonMissing   = "not_found"   // chave selecionada não existe mais
+	ReasonUnchanged = "unchanged"   // importar: o valor no cluster já é igual
+	ReasonInvalid   = "invalid_key" // importar: chave vazia ou longa demais
 )
 
 // MaxKeys: teto de chaves de uma operação (a prévia inteira fica em memória
@@ -58,8 +61,9 @@ type Change struct {
 	From   string `json:"from,omitempty"`
 	Reason string `json:"reason,omitempty"`
 
-	rev    int64 // mod_revision vista da origem (ou da chave excluída)
-	dstRev int64 // Update: mod_revision vista do destino; Create: 0 (não pode existir)
+	rev    int64  // mod_revision vista da origem (ou da chave excluída)
+	dstRev int64  // Update: mod_revision vista do destino; Create: 0 (não pode existir)
+	value  []byte // importar/restaurar: o valor a gravar
 }
 
 // Counts resume a prévia. Mover conta como criar (ou alterar) + excluir.
@@ -332,4 +336,86 @@ func exists(ctx context.Context, r explorer.Writer, keys []string) (map[string]i
 		}
 	}
 	return out, nil
+}
+
+// Put é uma chave a gravar com o valor de um arquivo (importar/restaurar).
+type Put struct {
+	Key   string
+	Value []byte
+}
+
+// PlanPut monta a importação: chave nova é criada; existente com o mesmo
+// valor é pulada (unchanged); existente com valor diferente é sobrescrita
+// (com a revisão vista na prévia na comparação) se overwrite, senão pulada.
+func PlanPut(ctx context.Context, r explorer.Writer, puts []Put, overwrite bool) (*Plan, error) {
+	if len(puts) > MaxKeys {
+		return nil, domain.NewError(domain.CodeTooManyKeys, "arquivo passaria do teto de chaves").WithDetail("max", strconv.Itoa(MaxKeys))
+	}
+	keys := make([]string, 0, len(puts))
+	for _, p := range puts {
+		if p.Key != "" && len(p.Key) <= 32<<10 {
+			keys = append(keys, p.Key)
+		}
+	}
+	cur, rev, err := current(ctx, r, keys)
+	if err != nil {
+		return nil, err
+	}
+	p := &Plan{Revision: rev, Options: Options{Overwrite: overwrite}}
+	seen := map[string]bool{}
+	for _, in := range puts {
+		disp, _ := explorer.Display(in.Key)
+		c := Change{KeyID: explorer.ID(in.Key), Key: disp, value: in.Value}
+		kv, exists := cur[in.Key]
+		switch {
+		case in.Key == "" || len(in.Key) > 32<<10:
+			c.Action, c.Reason = Skip, ReasonInvalid
+		case seen[in.Key]:
+			c.Action, c.Reason = Skip, ReasonDuplicate
+		case !exists:
+			c.Action = Create
+		case bytes.Equal(kv.value, in.Value):
+			c.Action, c.Reason = Skip, ReasonUnchanged
+		case overwrite:
+			c.Action, c.dstRev = Update, kv.rev
+		default:
+			c.Action, c.Reason = Skip, ReasonExists
+		}
+		seen[in.Key] = true
+		p.Changes = append(p.Changes, c)
+	}
+	p.count()
+	return p, nil
+}
+
+type curKV struct {
+	rev   int64
+	value []byte
+}
+
+// current lê valor e revisão das chaves que existem (transações só de
+// leitura de readGroup Gets; valores para detectar "igual").
+func current(ctx context.Context, r explorer.Writer, keys []string) (map[string]curKV, int64, error) {
+	out := map[string]curKV{}
+	var rev int64
+	for i := 0; i < len(keys); i += readGroup {
+		part := keys[i:min(i+readGroup, len(keys))]
+		ops := make([]clientv3.Op, len(part))
+		for j, k := range part {
+			ops[j] = clientv3.OpGet(k)
+		}
+		resp, err := r.Txn(ctx).Then(ops...).Commit()
+		if err != nil {
+			return nil, 0, err
+		}
+		if rev == 0 {
+			rev = resp.Header.Revision
+		}
+		for _, rr := range resp.Responses {
+			for _, kv := range rr.GetResponseRange().Kvs {
+				out[string(kv.Key)] = curKV{kv.ModRevision, kv.Value}
+			}
+		}
+	}
+	return out, rev, nil
 }

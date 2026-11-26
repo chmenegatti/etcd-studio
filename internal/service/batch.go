@@ -200,7 +200,7 @@ func (s *BatchService) Apply(ctx context.Context, planID string) (BatchReport, e
 		return BatchReport{}, err
 	}
 	started := s.now()
-	if s.history != nil && s.history.Enabled() && sp.plan.Kind == audit.KindBatchDelete {
+	if s.history != nil && s.history.Enabled() && keepsValues(sp.plan.Kind) {
 		sp.plan.KeepValues = historyBudget
 	}
 	rep := batch.Apply(ctx, sess.KV, sp.plan, func(done, total int) {
@@ -234,7 +234,11 @@ func (s *BatchService) Apply(ctx context.Context, planID string) (BatchReport, e
 		var ws []history.Write
 		for _, r := range rep.Results {
 			if r.Status == batch.Done && r.Before != nil {
-				ws = append(ws, history.Write{Entry: history.Entry{ConnID: sp.connID, KeyID: r.KeyID, Action: history.ActionDelete, RevBefore: r.Rev}, Before: r.Before})
+				w := history.Write{Entry: history.Entry{ConnID: sp.connID, KeyID: r.KeyID, Action: history.ActionDelete, RevBefore: r.Rev}, Before: r.Before}
+				if r.Action == batch.Update { // importar/restaurar sobrescreveu: antes e depois
+					w.Action, w.After = history.ActionSave, r.Value()
+				}
+				ws = append(ws, w)
 			}
 		}
 		if err := s.history.RecordMany(rctx, ws); err != nil {
@@ -286,6 +290,12 @@ func (s *BatchService) store(connID string, p *batch.Plan) Preview {
 		pv.Changes = []batch.Change{}
 	}
 	return pv
+}
+
+// keepsValues: operações que apagam ou sobrescrevem valores guardam o
+// anterior no histórico local (dentro do teto por operação).
+func keepsValues(kind string) bool {
+	return kind == audit.KindBatchDelete || kind == audit.KindImport || kind == audit.KindRestore
 }
 
 func newPlanID() string {

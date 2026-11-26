@@ -14,6 +14,7 @@ import { PasswordPrompt } from "@/features/connections/PasswordPrompt";
 import { ConfirmDialog } from "@/features/connections/ConfirmDialog";
 import { CreateKeyDialog } from "@/features/editor/CreateKeyDialog";
 import { ChangePreviewDialog } from "@/features/batch/ChangePreviewDialog";
+import { ImportDialog } from "@/features/transfer/ImportDialog";
 import { PromptDialog } from "@/features/connections/PromptDialog";
 import { HostKeyDialog } from "@/features/connections/HostKeyDialog";
 
@@ -48,6 +49,7 @@ export function App() {
       <PromptDialog />
       <CreateKeyDialog />
       <ChangePreviewDialog />
+      <ImportDialog />
       <HostKeyDialog />
     </>
   );

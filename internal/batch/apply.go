@@ -54,6 +54,9 @@ type Result struct {
 	Rev int64 `json:"-"`
 }
 
+// Value é o valor gravado (importar/restaurar), para o histórico.
+func (r Result) Value() []byte { return r.value }
+
 // Report é o relatório por chave (backlog: concluída/falhou/pulada).
 type Report struct {
 	Results []Result `json:"results"`
@@ -218,18 +221,29 @@ func (a *applier) prepare(ctx context.Context, idx []int) ([]prepared, error) {
 	var moves []int
 	for _, i := range idx {
 		c := a.p.Changes[i]
-		if c.FromID == "" { // excluir
-			k, _ := explorer.FromID(c.KeyID)
-			var opts []clientv3.OpOption
-			if a.budget > 0 { // orçamento esgotado: nem pede os valores ao etcd
-				opts = append(opts, clientv3.WithPrevKV())
-			}
+		k, _ := explorer.FromID(c.KeyID)
+		var prev []clientv3.OpOption
+		if a.budget > 0 { // orçamento esgotado: nem pede os valores anteriores ao etcd
+			prev = append(prev, clientv3.WithPrevKV())
+		}
+		switch {
+		case c.FromID != "":
+			moves = append(moves, i)
+		case c.Action == Delete:
 			out = append(out, prepared{idx: i,
 				cmps: []clientv3.Cmp{clientv3.Compare(clientv3.ModRevision(k), "=", c.rev)},
-				ops:  []clientv3.Op{clientv3.OpDelete(k, opts...)}})
-			continue
+				ops:  []clientv3.Op{clientv3.OpDelete(k, prev...)}})
+		default: // gravar o valor do arquivo (importar/restaurar)
+			cmp := clientv3.Compare(clientv3.CreateRevision(k), "=", 0)
+			if c.Action == Update {
+				cmp = clientv3.Compare(clientv3.ModRevision(k), "=", c.dstRev)
+			} else {
+				prev = nil // criar: não há valor anterior
+			}
+			out = append(out, prepared{idx: i,
+				cmps: []clientv3.Cmp{cmp},
+				ops:  []clientv3.Op{clientv3.OpPut(k, string(c.value), prev...)}})
 		}
-		moves = append(moves, i)
 	}
 	if len(moves) == 0 {
 		return out, nil
@@ -279,13 +293,18 @@ func (a *applier) done(it prepared, resps []*etcdserverpb.ResponseOp) {
 	if r.FromID != "" || len(resps) == 0 {
 		return
 	}
-	dr := resps[0].GetResponseDeleteRange()
-	if dr == nil {
-		return
+	var prev []byte
+	has := false
+	if dr := resps[0].GetResponseDeleteRange(); dr != nil && len(dr.PrevKvs) > 0 {
+		prev, has = dr.PrevKvs[0].Value, true
+	} else if pr := resps[0].GetResponsePut(); pr != nil && pr.PrevKv != nil {
+		prev, has = pr.PrevKv.Value, true
+	} else if r.Action == Create {
+		return // criou: não havia valor anterior
 	}
-	if len(dr.PrevKvs) > 0 && int64(len(dr.PrevKvs[0].Value)) <= a.budget {
-		r.Before = dr.PrevKvs[0].Value
-		a.budget -= int64(len(r.Before))
+	if has && int64(len(prev)) <= a.budget {
+		r.Before = prev
+		a.budget -= int64(len(prev))
 		return
 	}
 	if a.p.KeepValues > 0 {

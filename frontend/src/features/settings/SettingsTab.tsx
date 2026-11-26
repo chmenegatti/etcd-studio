@@ -1,4 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
+import * as TransferService from "@bindings/service/transferservice";
+import { Archive, ArchiveRestore } from "lucide-react";
+import { backupConfig, pickConfigBackup } from "@/features/transfer/transfer-actions";
+import { useDialogs } from "@/stores/dialogs";
+import { useConnections } from "@/stores/connections";
+import { useExplorer } from "@/stores/explorer";
+import { t as tr } from "@/stores/settings";
 import { FolderOpen, LayoutTemplate } from "lucide-react";
 import * as AppService from "@bindings/service/appservice";
 import type { AppInfo } from "@bindings/service/models";
@@ -13,6 +20,24 @@ import { errorDetail } from "@/lib/errors";
 
 type Theme = "system" | "studio-dark" | "studio-light";
 type Language = "system" | "pt-BR" | "en";
+
+/** Restaura o backup de configurações (valida o SHA-256 antes de trocar arquivos). */
+async function restoreConfig() {
+  const path = await pickConfigBackup();
+  if (!path) return;
+  useDialogs.getState().askConfirm({
+    title: tr("settings.backup.restore"),
+    message: tr("settings.backup.restoreConfirm", { file: path.split(/[/\\]/).pop() ?? path }),
+    confirmLabel: tr("settings.backup.restore"),
+    danger: true,
+    onConfirm: async () => {
+      const n = await TransferService.RestoreConfig(path);
+      await Promise.all([useSettings.getState().load(), useConnections.getState().load()]);
+      useExplorer.setState({ trees: {} }); // favoritos e fixadas recarregam ao abrir
+      useActivity.getState().notify("success", tr("settings.backup.restored", { n }), path);
+    },
+  });
+}
 
 export function SettingsTab() {
   const t = useT();
@@ -103,6 +128,21 @@ export function SettingsTab() {
             <LayoutTemplate className="h-4 w-4" />
             {t("settings.layout.reset")}
           </Button>
+        </Row>
+      </Section>
+
+      <Section title={t("settings.backup")}>
+        <Row label={t("settings.backup")} hint={t("settings.backup.hint")}>
+          <div className="flex gap-2">
+            <Button onClick={() => void backupConfig()}>
+              <Archive className="h-4 w-4" />
+              {t("settings.backup.create")}
+            </Button>
+            <Button variant="ghost" onClick={() => void restoreConfig()}>
+              <ArchiveRestore className="h-4 w-4" />
+              {t("settings.backup.restore")}
+            </Button>
+          </div>
         </Row>
       </Section>
 

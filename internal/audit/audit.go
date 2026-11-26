@@ -20,13 +20,18 @@ import (
 
 // Tipos de operação.
 const (
-	KindSave        = "save"
-	KindCreate      = "create"
-	KindDelete      = "delete"
-	KindDuplicate   = "duplicate"
-	KindBatchDelete = "batch-delete"
-	KindMove        = "move"
-	KindRename      = "rename"
+	KindSave          = "save"
+	KindCreate        = "create"
+	KindDelete        = "delete"
+	KindDuplicate     = "duplicate"
+	KindBatchDelete   = "batch-delete"
+	KindMove          = "move"
+	KindRename        = "rename"
+	KindImport        = "import"
+	KindExport        = "export"
+	KindRestore       = "restore" // restaurar backup .etcdstudio
+	KindConfigBackup  = "config-backup"
+	KindConfigRestore = "config-restore"
 )
 
 // Situação de uma operação ou item.
