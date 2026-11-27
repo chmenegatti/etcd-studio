@@ -127,6 +127,8 @@ export function listenSettingsChanges(): () => void {
     const next = ev.data as Settings;
     const cur = useSettings.getState().settings;
     if (!next || saveTimer !== undefined || inflight > 0 || JSON.stringify(cur) === JSON.stringify(next)) return;
-    useSettings.setState({ settings: next });
+    // disposição trocada noutra janela: remonta os painéis, como em updateLayoutShape
+    const shape = (x: Settings | null) => `${x?.layout?.sidebarSide}|${x?.layout?.panelSide}`;
+    useSettings.setState((s) => ({ settings: next, layoutEpoch: s.layoutEpoch + (shape(cur) !== shape(next) ? 1 : 0) }));
   });
 }

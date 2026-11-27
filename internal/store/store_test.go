@@ -177,8 +177,8 @@ func TestSessionRoundTripAndLimits(t *testing.T) {
 		},
 		ActiveTab:  2,
 		ActiveConn: "c1",
-		Connected:  []string{"c1"},
-		Expanded:   map[string][]string{"c1": {"/", "/a/"}},
+		Connected:  []string{"c1", "", big},
+		Expanded:   map[string][]string{"c1": {"/", "/a/"}, big: {"/"}, "": {"/"}},
 	}
 	if _, err := s.Save(in); err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestSessionRoundTripAndLimits(t *testing.T) {
 	if len(got.Tabs) != 2 || got.Tabs[1].Kind != "dir" || *got.Tabs[1].Ref != "/a" || got.ActiveTab != 1 {
 		t.Fatalf("abas: %+v", got)
 	}
-	if len(got.Tabs[1].Back) != 1 || got.Expanded["c1"][1] != "/a/" {
+	if len(got.Tabs[1].Back) != 1 || got.Expanded["c1"][1] != "/a/" || len(got.Expanded) != 1 || len(got.Connected) != 1 {
 		t.Fatalf("histórico/expandidas: %+v", got)
 	}
 	if err := os.WriteFile(path, []byte("{x"), 0o600); err != nil {

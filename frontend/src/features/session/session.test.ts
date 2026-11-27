@@ -68,6 +68,20 @@ describe("sessão", () => {
     expect(last.tabs!.map((t) => t.kind)).toEqual(["welcome", "dir", "settings"]);
     expect(last.activeTab).toBe(2);
     expect(last.connected).toEqual(["c1"]);
+
+    // mudanças contínuas (etcd movimentado) não adiam a gravação para sempre
+    const before = saved.length;
+    tabs.useTabs.getState().open("search", "c1");
+    for (let i = 0; i < 10; i++) {
+      conns.useConnections.setState({ activeId: i % 2 ? "c1" : null });
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(saved.length).toBeGreaterThan(before);
+    expect(saved[before].tabs!.map((t) => t.kind)).toContain("search");
+
+    // segunda chamada (StrictMode) não restaura de novo
+    await mod.startSession();
+    expect(connect).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
 });

@@ -20,7 +20,7 @@ import { treeIcons } from "@/features/explorer/icons";
 import { createKey } from "@/features/explorer/write-actions";
 import { nodeOfRow, selectedSources } from "@/features/batch/batch-actions";
 import { backupConfig, restoreConfig, useImportDialog } from "@/features/transfer/transfer-actions";
-import { canDetach, detachTab } from "@/features/windows/detach";
+import { canDetach, detachTab, isDetachedWindow } from "@/features/windows/detach";
 
 /**
  * Comando global: aparece na palette e pode ter atalho (personalizável).
@@ -37,6 +37,8 @@ export interface CommandDef {
   skipInEditor?: boolean;
   /** Mostrado na tela de boas-vindas. */
   welcome?: boolean;
+  /** Só na janela principal (abas e layout não existem na janela destacada). */
+  mainOnly?: boolean;
 }
 
 const activeConn = () => {
@@ -90,10 +92,11 @@ export const commandDefs: CommandDef[] = [
   { id: "search.open", title: "shortcut.search", category: "cmd.cat.search", keys: "Ctrl+Shift+F", welcome: true, run: () => openSearch() },
   { id: "search.next", title: "cmd.searchNext", category: "cmd.cat.search", keys: "F3", skipInEditor: true, run: () => useSearch.getState().step(1) },
   { id: "search.prev", title: "cmd.searchPrev", category: "cmd.cat.search", keys: "Shift+F3", skipInEditor: true, run: () => useSearch.getState().step(-1) },
-  { id: "layout.toggleSidebar", title: "shortcut.toggleSidebar", category: "cmd.cat.view", keys: "Ctrl+B", welcome: true, run: () => useLayout.getState().toggleSidebar() },
-  { id: "layout.togglePanel", title: "shortcut.togglePanel", category: "cmd.cat.view", keys: "Ctrl+J", welcome: true, run: () => useLayout.getState().togglePanel() },
+  { id: "layout.toggleSidebar", mainOnly: true, title: "shortcut.toggleSidebar", category: "cmd.cat.view", keys: "Ctrl+B", welcome: true, run: () => useLayout.getState().toggleSidebar() },
+  { id: "layout.togglePanel", mainOnly: true, title: "shortcut.togglePanel", category: "cmd.cat.view", keys: "Ctrl+J", welcome: true, run: () => useLayout.getState().togglePanel() },
   {
     id: "layout.sidebarSide",
+    mainOnly: true,
     title: "cmd.sidebarSide",
     category: "cmd.cat.view",
     run: () => {
@@ -103,6 +106,7 @@ export const commandDefs: CommandDef[] = [
   },
   {
     id: "layout.panelSide",
+    mainOnly: true,
     title: "cmd.panelSide",
     category: "cmd.cat.view",
     run: () => {
@@ -110,7 +114,7 @@ export const commandDefs: CommandDef[] = [
       useSettings.getState().updateLayoutShape({ panelSide: l.panelSide === "right" ? "bottom" : "right" });
     },
   },
-  { id: "layout.reset", title: "settings.layout.reset", category: "cmd.cat.view", run: () => void useSettings.getState().resetLayout() },
+  { id: "layout.reset", mainOnly: true, title: "settings.layout.reset", category: "cmd.cat.view", run: () => void useSettings.getState().resetLayout() },
   { id: "theme.pick", title: "cmd.themePick", category: "cmd.cat.view", run: () => useCommandContext.getState().show(`${t("cmd.cat.theme")}: `) },
   { id: "theme.next", title: "cmd.themeNext", category: "cmd.cat.view", run: nextTheme },
   { id: "settings.open", title: "shortcut.settings", category: "cmd.cat.general", keys: "Ctrl+,", welcome: true, run: () => useTabs.getState().open("settings") },
@@ -127,13 +131,14 @@ export const commandDefs: CommandDef[] = [
       if (activeId) requestCloseTab(activeId); // pede confirmação se houver alteração não salva
     },
   },
-  { id: "tabs.reopen", title: "cmd.reopenTab", category: "cmd.cat.tabs", keys: "Ctrl+Shift+T", enabled: () => useTabs.getState().closed.length > 0, run: () => useTabs.getState().reopenClosed() },
-  { id: "tabs.next", title: "cmd.nextTab", category: "cmd.cat.tabs", keys: "Ctrl+PageDown", run: () => useTabs.getState().cycle(1) },
-  { id: "tabs.prev", title: "cmd.prevTab", category: "cmd.cat.tabs", keys: "Ctrl+PageUp", run: () => useTabs.getState().cycle(-1) },
-  { id: "tabs.closeOthers", title: "cmd.closeOthers", category: "cmd.cat.tabs", run: () => closeTabs((x) => x.id === useTabs.getState().activeId) },
-  { id: "tabs.closeAll", title: "cmd.closeAll", category: "cmd.cat.tabs", run: () => closeTabs(() => false) },
+  { id: "tabs.reopen", mainOnly: true, title: "cmd.reopenTab", category: "cmd.cat.tabs", keys: "Ctrl+Shift+T", enabled: () => useTabs.getState().closed.length > 0, run: () => useTabs.getState().reopenClosed() },
+  { id: "tabs.next", mainOnly: true, title: "cmd.nextTab", category: "cmd.cat.tabs", keys: "Ctrl+PageDown", run: () => useTabs.getState().cycle(1) },
+  { id: "tabs.prev", mainOnly: true, title: "cmd.prevTab", category: "cmd.cat.tabs", keys: "Ctrl+PageUp", run: () => useTabs.getState().cycle(-1) },
+  { id: "tabs.closeOthers", mainOnly: true, title: "cmd.closeOthers", category: "cmd.cat.tabs", run: () => closeTabs((x) => x.id === useTabs.getState().activeId) },
+  { id: "tabs.closeAll", mainOnly: true, title: "cmd.closeAll", category: "cmd.cat.tabs", run: () => closeTabs(() => false) },
   {
     id: "tabs.detach",
+    mainOnly: true,
     title: "cmd.detachTab",
     category: "cmd.cat.tabs",
     enabled: () => !!activeTab() && canDetach(activeTab()!),
@@ -153,6 +158,11 @@ export const commandDefs: CommandDef[] = [
   { id: "config.backup", title: "settings.backup.create", category: "cmd.cat.general", run: () => void backupConfig() },
   { id: "config.restore", title: "settings.backup.restore", category: "cmd.cat.general", run: () => void restoreConfig() },
 ];
+
+/** Comandos que valem nesta janela (a destacada não tem abas nem layout). */
+export function availableCommands(): CommandDef[] {
+  return isDetachedWindow() ? commandDefs.filter((d) => !d.mainOnly) : commandDefs;
+}
 
 /** Atalho efetivo: o personalizado ("" = nenhum) ou o padrão. */
 export function keysOf(def: CommandDef, custom: Record<string, string | undefined> | null | undefined): string | undefined {
@@ -208,7 +218,7 @@ export function collectCommands(ctx: OpenContext): PaletteItem[] {
   out.push(...itemCommands(ctx));
   const conn = activeConn();
   if (conn) out.push(...asItems(connectionMenu(conn, menuIcons), `conn.${conn.id}`, `${t("cmd.cat.connection")}: ${conn.name}`));
-  for (const def of commandDefs) {
+  for (const def of availableCommands()) {
     if (def.id === "palette.open") continue;
     out.push({
       id: def.id,

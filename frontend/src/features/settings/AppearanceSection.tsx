@@ -1,5 +1,6 @@
 import { Check, RotateCcw, TriangleAlert } from "lucide-react";
 import type { Appearance } from "@bindings/settings/models";
+import * as SettingsService from "@bindings/service/settingsservice";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { AA, contrast, isHex } from "@/lib/contrast";
@@ -7,19 +8,6 @@ import { effectivePalette, themes, type Theme } from "@/lib/themes";
 import type { MessageKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useResolvedTheme, useSettings, useT } from "@/stores/settings";
-
-export const defaultAppearance: Appearance = {
-  accentColor: "",
-  accent2Color: "",
-  uiFont: "",
-  monoFont: "",
-  fontSize: 13,
-  editorFontSize: 13,
-  lineHeight: 1.55,
-  density: "normal",
-  iconSize: "normal",
-  transparency: 25,
-};
 
 const uiFonts = ["Inter", "Noto Sans", "Ubuntu", "Cantarell", "DejaVu Sans", "Segoe UI", "Roboto", "Helvetica Neue"];
 const monoFonts = ["JetBrains Mono", "Fira Code", "Cascadia Code", "Ubuntu Mono", "DejaVu Sans Mono", "Source Code Pro", "Consolas", "Menlo"];
@@ -87,7 +75,7 @@ export function AppearanceSection({ Row }: { Row: (p: { label: string; hint?: st
         <Range label={t("settings.transparency")} min={0} max={60} step={5} value={a.transparency} unit="%" onChange={(transparency) => set({ transparency })} />
       </Row>
       <Row label={t("settings.appearance.reset")} hint={t("settings.appearance.resetHint")}>
-        <Button variant="ghost" onClick={() => update({ appearance: { ...defaultAppearance } })}>
+        <Button variant="ghost" onClick={() => void SettingsService.Defaults().then((d) => update({ appearance: d.appearance }))}>
           <RotateCcw className="h-4 w-4" />
           {t("settings.appearance.reset")}
         </Button>

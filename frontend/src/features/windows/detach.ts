@@ -12,6 +12,11 @@ import { tabId, useTabs, type Tab, type TabKind } from "@/stores/tabs";
 /** Descrição da aba que vai para outra janela (e volta). */
 export type TabSpec = Pick<Tab, "kind" | "connId" | "ref" | "back" | "forward">;
 
+/** Esta é uma janela destacada (`?detached=`)? */
+export function isDetachedWindow(): boolean {
+  return new URLSearchParams(location.search).has("detached");
+}
+
 const detachable: TabKind[] = ["key", "dir", "search", "connection", "settings"];
 
 export function canDetach(tab: Tab): boolean {

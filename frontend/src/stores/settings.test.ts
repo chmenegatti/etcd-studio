@@ -19,13 +19,16 @@ vi.mock("@bindings/service/settingsservice", () => ({
   Save: (st: Settings) => new Promise<Settings>((resolve) => pending.push({ st, resolve })),
   Defaults: async () => ({}),
 }));
+const handlers: Record<string, (ev: { data: unknown }) => void> = {};
+vi.mock("@wailsio/runtime", () => ({ Events: { On: (n: string, f: (ev: { data: unknown }) => void) => ((handlers[n] = f), () => delete handlers[n]) } }));
 
 let useSettings: typeof import("./settings").useSettings;
+let listenSettingsChanges: typeof import("./settings").listenSettingsChanges;
 
 beforeAll(async () => {
   vi.stubGlobal("window", { matchMedia: () => ({ matches: true, addEventListener: () => {} }) });
   vi.stubGlobal("navigator", { language: "pt-BR" });
-  ({ useSettings } = await import("./settings"));
+  ({ useSettings, listenSettingsChanges } = await import("./settings"));
 });
 
 describe("settings store", () => {
@@ -41,5 +44,22 @@ describe("settings store", () => {
     await vi.advanceTimersByTimeAsync(400); // segundo save leva o tema novo
     expect(pending[0].st.theme).toBe("studio-dark");
     vi.useRealTimers();
+  });
+
+  it("preferências gravadas noutra janela: aplica, e remonta os painéis se a disposição mudou", async () => {
+    vi.useRealTimers();
+    while (pending.length) pending.shift()!.resolve(pending[0]?.st ?? useSettings.getState().settings!);
+    await new Promise((r) => setTimeout(r, 0)); // gravações locais terminam
+    await useSettings.getState().load();
+    const off = listenSettingsChanges();
+    const cur = useSettings.getState().settings!;
+    const epoch = useSettings.getState().layoutEpoch;
+    handlers["settings:changed"]({ data: { ...cur, theme: "midnight" } });
+    expect(useSettings.getState().settings?.theme).toBe("midnight");
+    expect(useSettings.getState().layoutEpoch).toBe(epoch);
+    handlers["settings:changed"]({ data: { ...cur, layout: { ...cur.layout, sidebarSide: "right" } } });
+    expect(useSettings.getState().settings?.layout.sidebarSide).toBe("right");
+    expect(useSettings.getState().layoutEpoch).toBe(epoch + 1);
+    off();
   });
 });

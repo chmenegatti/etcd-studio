@@ -39,6 +39,7 @@ const (
 	maxSessionExpanded = 300
 	maxSessionConns    = 50
 	maxSessionRef      = 8 << 10
+	maxSessionConnID   = 128
 )
 
 var sessionKinds = map[string]bool{"welcome": true, "settings": true, "connection": true, "key": true, "dir": true, "search": true}
@@ -89,7 +90,7 @@ func NormalizeSession(ss Session) Session {
 	tabs := make([]SessionTab, 0, len(ss.Tabs))
 	active := -1
 	for i, t := range ss.Tabs {
-		if len(tabs) >= maxSessionTabs || !sessionKinds[t.Kind] || len(t.ConnID) > 128 || (t.Ref != nil && len(*t.Ref) > maxSessionRef) {
+		if len(tabs) >= maxSessionTabs || !sessionKinds[t.Kind] || len(t.ConnID) > maxSessionConnID || (t.Ref != nil && len(*t.Ref) > maxSessionRef) {
 			continue
 		}
 		t.Back = clip(t.Back, maxSessionHistory)
@@ -100,16 +101,20 @@ func NormalizeSession(ss Session) Session {
 		tabs = append(tabs, t)
 	}
 	ss.Tabs, ss.ActiveTab = tabs, active
-	if len(ss.Connected) > maxSessionConns {
-		ss.Connected = ss.Connected[:maxSessionConns]
+	conns := make([]string, 0, len(ss.Connected))
+	for _, id := range ss.Connected {
+		if len(conns) < maxSessionConns && id != "" && len(id) <= maxSessionConnID {
+			conns = append(conns, id)
+		}
 	}
-	if ss.Connected == nil {
-		ss.Connected = []string{}
-	}
+	ss.Connected = conns
 	exp := map[string][]string{}
 	for conn, list := range ss.Expanded {
 		if len(exp) >= maxSessionConns {
 			break
+		}
+		if conn == "" || len(conn) > maxSessionConnID {
+			continue
 		}
 		exp[conn] = clip(list, maxSessionExpanded)
 	}

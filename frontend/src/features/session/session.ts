@@ -44,10 +44,15 @@ let restoring = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let last = "";
 
+/**
+ * Grava até 500 ms depois da primeira mudança, com o estado do momento. Não
+ * reinicia a espera a cada mudança: com o etcd movimentado a árvore muda o
+ * tempo todo e um debounce nunca chegaria a gravar.
+ */
 function schedule() {
-  if (restoring) return;
-  clearTimeout(timer);
+  if (restoring || timer !== undefined) return;
   timer = setTimeout(() => {
+    timer = undefined;
     const s = snapshot();
     const json = JSON.stringify(s);
     if (json === last) return;
@@ -57,7 +62,12 @@ function schedule() {
 }
 
 /** Reabre a última sessão (se ligado nas preferências) e passa a gravar as mudanças. */
+let started = false;
+
 export async function startSession() {
+  // uma vez por janela (o StrictMode do desenvolvimento roda o efeito duas vezes)
+  if (started) return;
+  started = true;
   if (useSettings.getState().settings?.restoreSession) {
     restoring = true;
     try {

@@ -1,15 +1,15 @@
 import { useEffect } from "react";
 import { comboFromEvent } from "@/lib/keycombo";
 import { useSettings } from "@/stores/settings";
-import { commandDefs, keysOf } from "@/features/commands/commands";
+import { availableCommands, keysOf, type CommandDef } from "@/features/commands/commands";
 
 /** Enquanto a tela de atalhos grava uma combinação, os atalhos globais param. */
 export const recording = { active: false };
 
 /** Mapa combinação → comando, com os atalhos personalizados. */
 export function bindingMap(custom: Record<string, string | undefined> | null | undefined) {
-  const map = new Map<string, (typeof commandDefs)[number]>();
-  for (const def of commandDefs) {
+  const map = new Map<string, CommandDef>();
+  for (const def of availableCommands()) {
     const k = keysOf(def, custom);
     if (k && !map.has(k)) map.set(k, def);
   }

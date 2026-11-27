@@ -112,6 +112,24 @@ describe("Command Palette", () => {
     expect(map.has("Ctrl+W")).toBe(false);
   });
 
+  it("janela destacada: sem comandos de abas e layout (na palette e nos atalhos)", () => {
+    history.replaceState(null, "", "/?detached=%7B%7D&win=detached-1");
+    try {
+      const got = titles();
+      expect(got).not.toContain(m.settings.t("cmd.detachTab"));
+      expect(got).not.toContain(m.settings.t("cmd.reopenTab"));
+      expect(got).not.toContain(m.settings.t("shortcut.toggleSidebar"));
+      expect(got).toContain(m.settings.t("shortcut.closeTab"));
+      const map = m.shortcuts.bindingMap({});
+      expect(map.has("Ctrl+B")).toBe(false);
+      expect(map.has("Ctrl+Shift+T")).toBe(false);
+      expect(map.get("Ctrl+W")?.id).toBe("tabs.close");
+    } finally {
+      history.replaceState(null, "", "/");
+    }
+    expect(titles()).toContain(m.settings.t("cmd.detachTab"));
+  });
+
   it("os atalhos padrão não se repetem", () => {
     const keys = m.cmd.commandDefs.map((d) => d.keys).filter(Boolean);
     expect(new Set(keys).size).toBe(keys.length);

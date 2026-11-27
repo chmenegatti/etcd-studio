@@ -40,7 +40,7 @@ Critérios: toda ação dos menus está na palette; contraste AA dos 15 temas ve
   - **Densidade**: troca `--spacing`, de onde sai todo o espaçamento do Tailwind (compacta 0,215rem, normal 0,25rem, confortável 0,285rem).
   - **Ícones**: `zoom` nos `svg.lucide`, que mexe no layout sem sobrepor vizinhos.
   - **Transparência (0 a 60 %)**: opacidade dos cartões em vidro, da barra superior e da barra de status.
-  - "Restaurar aparência padrão" mantém o tema.
+  - "Restaurar aparência padrão" mantém o tema e usa os padrões do Go (`SettingsService.Defaults`), sem cópia no frontend.
 - **Layout**: a barra lateral pode ficar à esquerda ou à direita, e o painel de atividade embaixo ou à direita. "Restaurar layout" volta tudo ao padrão.
 
 ### Command Palette e atalhos
@@ -72,8 +72,9 @@ Critérios: toda ação dos menus está na palette; contraste AA dos 15 temas ve
   - a conexão ativa e as conexões abertas pelo usuário;
   - as pastas expandidas por conexão.
 - Nada de valores de chaves. Edições não salvas não são guardadas.
-- O arquivo é normalizado no Go: tipos de aba conhecidos, até 100 abas, 50 conexões, 300 pastas por conexão, referências de até 8 KiB. Corrompido vira sessão vazia.
-- Gravado 500 ms depois de cada mudança, só quando algo mudou.
+- O arquivo é normalizado no Go: tipos de aba conhecidos, até 100 abas, 50 conexões (IDs de até 128 bytes, também nas pastas expandidas), 300 pastas por conexão, referências de até 8 KiB. Corrompido vira sessão vazia.
+- Gravado até 500 ms depois da primeira mudança, com o estado do momento, só quando algo mudou. A espera não recomeça a cada mudança: com o etcd movimentado, a árvore muda a todo instante e um debounce nunca gravaria.
+- A sessão começa uma vez por janela (o StrictMode do desenvolvimento roda o efeito duas vezes e reconectaria tudo em dobro).
 - **Conexões abertas** = conectadas pelo usuário (`connections.opened`), e não o estado das sessões. Assim, a queda de conexão no fechamento do app não apaga a lista.
 - **Reabrir** (preferência "Reabrir a sessão anterior", ligada por padrão):
   1. restaura as abas das conexões que ainda existem;
@@ -93,7 +94,8 @@ Critérios: toda ação dos menus está na palette; contraste AA dos 15 temas ve
 - Fechar a janela principal fecha as destacadas.
 - Aba com edição não salva não é destacada nem volta. É preciso salvar ou descartar antes.
 - As abas destacadas entram na sessão e voltam como abas da janela principal.
-- **Preferências entre janelas**: cada gravação emite `settings:changed`. As outras janelas aplicam sem gravar de novo, e quem tem gravação local pendente ou em andamento ignora o aviso.
+- **Preferências entre janelas**: cada gravação emite `settings:changed`. As outras janelas aplicam sem gravar de novo, e quem tem gravação local pendente ou em andamento ignora o aviso. Se a disposição (lado da barra lateral ou do painel) mudou, os painéis remontam, como na troca local.
+- **Comandos só da janela principal** (`mainOnly`): abas (reabrir, próxima/anterior, fechar as outras/todas, destacar) e layout não aparecem na palette nem disparam por atalho na janela destacada. "Destacar" ali deixava a janela vazia, com a aba numa terceira janela que a principal não conhecia.
 
 ## Consequências
 
@@ -101,6 +103,8 @@ Critérios: toda ação dos menus está na palette; contraste AA dos 15 temas ve
 - A lista de comandos é a fonte da tela inicial (atalhos), dos atalhos globais, da palette e da tela de atalhos.
 - A transparência é dos painéis sobre o fundo do app. A janela continua opaca (transparência nativa depende do compositor de cada sistema).
 - Destacar o painel inferior (atividade/operações) não foi feito; só abas.
+- Fechar uma janela pelo sistema (a principal ou uma destacada) não pergunta sobre edições não salvas; vale desde a E4 para a principal. Fechar a aba (Ctrl+W, botão) pergunta.
+- A aba de uma janela destacada fechada pelo sistema vai para "reabrir aba fechada" como foi destacada (sem a navegação feita na janela).
 - Verificação no app real feita pelo DOM e pelo log, porque a tela do sistema estava bloqueada para capturas:
   - a palette lista 79 itens (editor, item, conexão, explorador, busca, exibir, geral, abas, tema) e o filtro funciona;
   - o tema pela palette troca as variáveis;
