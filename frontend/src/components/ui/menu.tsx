@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const content =
-  "z-50 min-w-48 overflow-hidden rounded-xl border border-line-strong bg-bg-elevated p-1 text-[13px] shadow-panel animate-toast";
+  "z-50 min-w-48 overflow-hidden rounded-xl border border-line-strong bg-bg-elevated p-1 text-ui shadow-panel animate-toast";
 const item =
   "flex cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-fg outline-none select-none data-[disabled]:opacity-45 data-[highlighted]:bg-surface-hover";
 
@@ -26,7 +26,7 @@ function Items({ items, Item, Sep }: { items: MenuItem[]; Item: typeof DM.Item; 
           <Item className={cn(item, it.danger && "text-danger")} onSelect={it.onSelect} disabled={it.disabled}>
             <span className="flex h-4 w-4 items-center justify-center text-muted">{it.icon}</span>
             <span className="flex-1">{it.label}</span>
-            {it.shortcut && <span className="font-mono text-[11px] text-faint">{it.shortcut}</span>}
+            {it.shortcut && <span className="font-mono text-2xs text-faint">{it.shortcut}</span>}
           </Item>
         </div>
       ))}

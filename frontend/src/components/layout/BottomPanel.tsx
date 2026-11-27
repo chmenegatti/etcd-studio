@@ -17,7 +17,7 @@ export function BottomPanel() {
   const tab = useOperations((s) => s.tab);
   const setTab = useOperations((s) => s.setTab);
   const tabCls = (on: boolean) =>
-    cn("h-8 border-b-2 px-1 text-[11px] font-semibold tracking-wider uppercase transition-ui", on ? "border-accent text-fg" : "border-transparent text-faint hover:text-muted");
+    cn("h-8 border-b-2 px-1 text-2xs font-semibold tracking-wider uppercase transition-ui", on ? "border-accent text-fg" : "border-transparent text-faint hover:text-muted");
   return (
     <section className="flex h-full flex-col bg-bg/50">
       <div role="tablist" className="flex h-8 shrink-0 items-center gap-4 border-b border-line px-3">

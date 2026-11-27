@@ -7,8 +7,10 @@ import { errorCode, errorDetail, errorKey } from "@/lib/errors";
 import { formatBytes } from "@/lib/format";
 import { useActivity } from "@/stores/activity";
 import { useConnections } from "@/stores/connections";
+import { useDialogs } from "@/stores/dialogs";
+import { useExplorer } from "@/stores/explorer";
 import { useOperations } from "@/stores/operations";
-import { currentLocale, t } from "@/stores/settings";
+import { currentLocale, t, useSettings } from "@/stores/settings";
 
 export type ExportFormat = "json" | "yaml" | "etcdstudio";
 
@@ -141,4 +143,22 @@ export async function pickConfigBackup(): Promise<string> {
   } catch {
     return "";
   }
+}
+
+/** Restaura o backup de configurações (valida o SHA-256 antes de trocar arquivos). */
+export async function restoreConfig() {
+  const path = await pickConfigBackup();
+  if (!path) return;
+  useDialogs.getState().askConfirm({
+    title: t("settings.backup.restore"),
+    message: t("settings.backup.restoreConfirm", { file: path.split(/[/\\]/).pop() ?? path }),
+    confirmLabel: t("settings.backup.restore"),
+    danger: true,
+    onConfirm: async () => {
+      const n = await TransferService.RestoreConfig(path);
+      await Promise.all([useSettings.getState().load(), useConnections.getState().load()]);
+      useExplorer.setState({ trees: {} }); // favoritos e fixadas recarregam ao abrir
+      useActivity.getState().notify("success", t("settings.backup.restored", { n }), path);
+    },
+  });
 }

@@ -305,7 +305,7 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-8 shrink-0 items-center gap-0.5 pr-1.5 pl-3">
-        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wider text-faint uppercase" title={name}>
+        <span className="min-w-0 flex-1 truncate text-2xs font-semibold tracking-wider text-faint uppercase" title={name}>
           {t("tree.title")}
         </span>
         {!readOnly && (
@@ -367,7 +367,7 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
 
       {favs.length > 0 && (
         <div className="shrink-0 border-b border-line pb-1">
-          <button onClick={() => setShowFav((x) => !x)} className="flex w-full items-center gap-1 px-2 py-1 text-[11px] font-semibold tracking-wide text-faint uppercase hover:text-muted">
+          <button onClick={() => setShowFav((x) => !x)} className="flex w-full items-center gap-1 px-2 py-1 text-2xs font-semibold tracking-wide text-faint uppercase hover:text-muted">
             <ChevronRight className={cn("h-3 w-3 transition-ui", showFav && "rotate-90")} />
             <Star className="h-3 w-3 fill-warning text-warning" />
             {t("tree.favorites")}
@@ -502,7 +502,7 @@ function NodeRow({ connId, row, expanded, selected, pinned, favorite, onClick, m
         onDoubleClick={() => (n.isDir ? openDir(connId, n.prefixId) : undefined)}
         title={displayOf(n.isDir ? n.prefixId : n.id)}
         className={cn(
-          "mx-1 flex h-full cursor-default items-center gap-1 rounded-md pr-2 text-[13px] transition-ui",
+          "mx-1 flex h-full cursor-default items-center gap-1 rounded-md pr-2 text-ui transition-ui",
           selected ? "bg-accent-2/20 text-fg" : "text-muted hover:bg-surface/70 hover:text-fg",
           dropTarget && "bg-accent/20 text-fg ring-1 ring-accent",
         )}

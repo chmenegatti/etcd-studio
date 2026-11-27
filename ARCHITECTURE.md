@@ -82,6 +82,7 @@ Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS 
 - **Editor e escrita (E4)**: `EditService` (Validate, Pretty, Minify, Save, Create, Delete, Duplicate, History, HistoryValues). Escritas só por `Txn` com comparação; somente leitura recusa no `KV`; cada escrita bem-sucedida vai para o histórico local. Conflito ao salvar não é erro: `WriteResult{ok:false, conflict:{deleted, current}}`.
 - **Lote e audit (E5)**: `BatchService` (PlanDelete, PlanMove, PlanRename, Apply, Discard): a prévia fica no backend por ID (15 min, uso único); `Apply` emite `batch:progress {planId, done, total}` e grava o audit trail. `AuditService` (List, Items) alimenta a aba Operações. Edições individuais também vão para o audit.
 - **Importação, exportação e backup (E7)**: `TransferService` (Export, Inspect, PlanImport, BackupConfig, RestoreConfig). Exportar lê em páginas numa revisão fixa e grava em fluxo. Importar e restaurar montam o plano com `batch.PlanPut` e entregam ao `BatchService` (mesmo Change Preview e `Apply`).
+- **Produtividade (E8)**: `SessionService` (Get, Save) guarda `session.json` (abas, conexões abertas, pastas expandidas; normalizado no Go). `WindowService` (Detach, Reattach, Detached) abre abas em janelas nativas próprias; eventos `window:reattach`, `window:detached-closed` e `window:open-tab` (pedido da janela destacada). `SettingsService.Save` emite `settings:changed` para as outras janelas. Temas, aparência e atalhos ficam em `settings.json` (validados em `internal/settings`). ADR 0010.
 - **Busca (E6)**: `SearchService` (Start, Cancel, Export, Saved, SaveFavorite, RemoveSaved, ClearHistory). `Start` devolve o ID e roda uma varredura por conexão; resultados parciais e o fim de cada conexão chegam por `search:update`. Histórico e favoritos em `searches.json`.
 - **Túnel SSH (E2)**: com `ssh.enabled`, o `Manager` cria um `sshtunnel.Tunnel` e usa `Tunnel.Dial` como discador do gRPC e da sondagem — o resto do fluxo é o mesmo. Erros da fase SSH (`ssh_*`) chegam intactos ao frontend; os da fase etcd continuam `conn_*`. O `StatusEvent` traz `tunnel` (estado, bastion, nº de reconexões).
 - Fluxos interativos no frontend: `password_required` (com `details.kind` = `etcd` ou `ssh`), `ssh_passphrase_required` e `ssh_host_unknown` abrem o diálogo certo e refazem a conexão levando os segredos já digitados. Segredo só é guardado depois de conectar.
@@ -93,7 +94,8 @@ Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS 
 
 | Caminho | Conteúdo |
 |---------|----------|
-| `<UserConfigDir>/etcd-studio/settings.json` | idioma, tema, animações, layout |
+| `<UserConfigDir>/etcd-studio/settings.json` | idioma, tema, aparência, atalhos personalizados, layout |
+| `<UserConfigDir>/etcd-studio/session.json` | abas, conexões abertas e pastas expandidas da última sessão (sem valores) |
 | `<UserConfigDir>/etcd-studio/connections.json` | perfis de conexão e grupos — nunca senhas nem chaves |
 | `<UserConfigDir>/etcd-studio/data/keys/<id>.key.enc` | chaves privadas importadas, cifradas (AES-256-GCM) |
 | `<UserConfigDir>/etcd-studio/keyprefs.json` | favoritos e chaves fixadas por conexão (nada vai para o etcd) |
@@ -118,6 +120,9 @@ Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS 
 | `src/features/search` | Aba de busca: formulário (campo, comparação, maiúsculas, pasta, conexões com filtro por ambiente, limites), favoritos e recentes, resultados agrupados por conexão (virtualizados, com destaque), navegação ↑↓/Enter/F3 e exportação JSON/CSV. |
 | `src/features/operations` | Aba "Operações" do painel inferior: audit trail com busca, filtro por conexão e resultado por chave. |
 | `src/features/*` | Telas por área: `welcome` (ações e recentes), `settings`, `connections` (lista com grupos/favoritas/filtro, editor com teste cancelável e descoberta de contêineres, seletor por ambiente, visão geral do cluster, senha, confirmação com digitação para PROD). |
+| `src/features/commands` | Registro de comandos, Command Palette (itens dos menus de contexto + contribuições das telas) e atalhos efetivos. |
+| `src/features/session`, `src/features/windows` | Gravar/reabrir a sessão; destacar aba em janela própria (`DetachedApp`). |
+| `src/lib/themes.ts` | Os 15 temas (paletas) e os pares de contraste AA exigidos (`npm run contrast`). |
 | `src/stores` | Zustand: `settings` (carrega/salva com debounce e proteção contra resposta fora de ordem), `tabs` (abas por conexão), `activity` (painel + avisos), `layout`, `connections` (perfis + estado das sessões via evento), `dialogs`, `editors` (não salvo por aba), `explorer` (árvore, pastas virtuais), `batch` (prévia → aplicar → relatório), `operations` (aba do painel e recarga do audit). |
 | `src/lib/i18n` | Dicionários `pt-BR` (referência) e `en`; o tipo `Record<MessageKey, string>` e um teste garantem que nenhum idioma fica sem chave. |
 | `src/lib/theme.ts` | Resolve tema (sistema/escuro/claro) e aplica `data-theme`, `data-motion` e `lang` no `<html>`. |

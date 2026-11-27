@@ -6,7 +6,7 @@ import { ContextMenu } from "@/components/ui/menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { ROOT_ID, ancestorPrefixes } from "@/lib/keys";
-import { useConnections } from "@/stores/connections";
+import { connState, useConnections } from "@/stores/connections";
 import { bookmarkKey, useExplorer } from "@/stores/explorer";
 import { useSettings, currentLocale, useT } from "@/stores/settings";
 import { useTabs } from "@/stores/tabs";
@@ -38,6 +38,13 @@ export function DirView({ tabId, connId, prefixId }: { tabId: string; connId: st
     setFilter("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connId, prefixId]);
+
+  // aberta antes de conectar (sessão reaberta, reconexão): recarrega quando a conexão voltar
+  const online = useConnections((s) => connState(s.statuses[connId]) === "connected");
+  useEffect(() => {
+    if (online && dir?.error) void loadDir(connId, prefixId, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
 
   const pinned = useMemo(() => new Set((prefs?.pinned ?? []).map(bookmarkKey)), [prefs?.pinned]);
   const favorites = useMemo(() => new Set((prefs?.favorites ?? []).map(bookmarkKey)), [prefs?.favorites]);
@@ -96,7 +103,7 @@ export function DirView({ tabId, connId, prefixId }: { tabId: string; connId: st
         </Button>
       </div>
 
-      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_110px_90px_110px_90px] gap-2 border-b border-line px-4 py-1.5 text-[11px] font-semibold tracking-wider text-faint uppercase">
+      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_110px_90px_110px_90px] gap-2 border-b border-line px-4 py-1.5 text-2xs font-semibold tracking-wider text-faint uppercase">
         <span>{t("dir.name")}</span>
         <span>{t("dir.type")}</span>
         <span className="text-right">{t("viewer.version")}</span>
@@ -138,7 +145,7 @@ export function DirView({ tabId, connId, prefixId }: { tabId: string; connId: st
                     tabIndex={-1}
                     onDoubleClick={() => open(n)}
                     onKeyDown={(e) => e.key === "Enter" && open(n)}
-                    className="absolute right-0 left-0 grid cursor-default grid-cols-[minmax(0,1fr)_110px_90px_110px_90px] items-center gap-2 border-b border-line/40 px-4 text-[13px] text-muted hover:bg-surface/70 hover:text-fg focus:bg-accent-2/15 focus:outline-none"
+                    className="absolute right-0 left-0 grid cursor-default grid-cols-[minmax(0,1fr)_110px_90px_110px_90px] items-center gap-2 border-b border-line/40 px-4 text-ui text-muted hover:bg-surface/70 hover:text-fg focus:bg-accent-2/15 focus:outline-none"
                     style={{ height: ROW, transform: `translateY(${vi.start}px)` }}
                   >
                     <span className="flex min-w-0 items-center gap-2">

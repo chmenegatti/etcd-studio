@@ -11,7 +11,7 @@ export function TopBar() {
   const { toggleSidebar, togglePanel } = useLayout();
   const open = useTabs((s) => s.open);
   return (
-    <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-bg-elevated/80 px-2 backdrop-blur-md">
+    <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-panel px-2 backdrop-blur-md">
       <Button variant="ghost" size="icon" onClick={toggleSidebar} title={t("topbar.toggleSidebar")} aria-label={t("topbar.toggleSidebar")}>
         <PanelLeft className="h-4 w-4" />
       </Button>

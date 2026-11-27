@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"etcdstudio/internal/audit"
 	"etcdstudio/internal/config"
@@ -29,6 +30,11 @@ func init() {
 	application.RegisterEvent[service.BatchProgress](service.EventBatchProgress)
 	application.RegisterEvent[service.SearchUpdate](service.EventSearchUpdate)
 	application.RegisterEvent[service.TransferProgress](service.EventTransferProgress)
+	application.RegisterEvent[service.DetachedWindow](service.EventWindowReattach)
+	application.RegisterEvent[service.DetachedWindow](service.EventWindowClosed)
+	application.RegisterEvent[settings.Settings](service.EventSettingsChanged)
+	// emitido pelo frontend da janela destacada: abrir aba na principal (descrição em JSON)
+	application.RegisterEvent[string](service.EventWindowOpenTab)
 }
 
 // healthInterval: frequência da checagem de saúde das sessões abertas.
@@ -126,6 +132,17 @@ func run() error {
 			log.Warn("apagar histórico local", "conn", id, "err", err)
 		}
 	})
+	service.ConfigureSettingsChanged(settingsSvc, func(st settings.Settings) {
+		if app != nil {
+			app.Event.Emit(service.EventSettingsChanged, st)
+		}
+	})
+	sessionSvc := service.NewSessionService(store.NewSession(paths.SessionFile()), log)
+	windowSvc := service.NewWindowService(windowHost{func() *application.App { return app }}, func(name string, d service.DetachedWindow) {
+		if app != nil {
+			app.Event.Emit(name, d)
+		}
+	})
 	appSvc := service.NewAppService(service.AppInfo{
 		Name:      "ETCD Studio",
 		Version:   version,
@@ -147,6 +164,8 @@ func run() error {
 			application.NewServiceWithOptions(auditSvc, serviceOpts),
 			application.NewServiceWithOptions(searchSvc, serviceOpts),
 			application.NewServiceWithOptions(transferSvc, serviceOpts),
+			application.NewServiceWithOptions(sessionSvc, serviceOpts),
+			application.NewServiceWithOptions(windowSvc, serviceOpts),
 		},
 		OnShutdown:   sessions.CloseAll,
 		MarshalError: domain.MarshalError,
@@ -177,6 +196,8 @@ func run() error {
 		BackgroundColour: application.NewRGB(0x10, 0x1b, 0x2f), // --bg do Studio Dark
 		URL:              "/",
 	})
+	// Fechar a janela principal fecha as destacadas (e o app sai com a última).
+	win.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { go windowSvc.CloseAll() })
 	attachDevScript(app, win, log)
 
 	if err := app.Run(); err != nil {
@@ -197,4 +218,27 @@ type fileManager struct{ app func() *application.App }
 
 func (f fileManager) OpenFileManager(path string, selectFile bool) error {
 	return f.app().Env.OpenFileManager(path, selectFile)
+}
+
+// windowHost abre e fecha as janelas destacadas (vários monitores).
+type windowHost struct{ app func() *application.App }
+
+func (h windowHost) Open(name, title, url string, onClosed func()) {
+	w := h.app().Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             name,
+		Title:            title,
+		Width:            1100,
+		Height:           760,
+		MinWidth:         640,
+		MinHeight:        420,
+		BackgroundColour: application.NewRGB(0x10, 0x1b, 0x2f),
+		URL:              url,
+	})
+	w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { onClosed() })
+}
+
+func (h windowHost) Close(name string) {
+	if w, ok := h.app().Window.GetByName(name); ok {
+		w.Close()
+	}
 }

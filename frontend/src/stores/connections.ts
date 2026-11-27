@@ -25,7 +25,9 @@ interface ConnectionsState {
   duplicate: (id: string) => Promise<void>;
   toggleFavorite: (id: string) => Promise<void>;
   moveToGroup: (id: string, group: string) => Promise<void>;
-  connect: (id: string, secrets?: ConnectSecrets, remember?: boolean) => Promise<ClusterInfo | null>;
+  connect: (id: string, secrets?: ConnectSecrets, remember?: boolean, opts?: { openTab?: boolean }) => Promise<ClusterInfo | null>;
+  /** Conexões abertas pelo usuário nesta sessão (saem ao desconectar); vão para a sessão salva. */
+  opened: string[];
   disconnect: (id: string) => Promise<void>;
   setActive: (id: string | null) => void;
   importProfiles: (path: string) => Promise<void>;
@@ -41,6 +43,7 @@ export const useConnections = create<ConnectionsState>((set, get) => ({
   statuses: {},
   secretsAvailable: true,
   activeId: null,
+  opened: [],
 
   load: async () => {
     const list = await ConnectionService.List();
@@ -97,7 +100,7 @@ export const useConnections = create<ConnectionsState>((set, get) => ({
     await get().load();
   },
 
-  connect: async (id, secrets = {}, remember = false) => {
+  connect: async (id, secrets = {}, remember = false, opts = {}) => {
     const c = get().connections.find((x) => x.id === id);
     set({ activeId: id });
     try {
@@ -108,7 +111,8 @@ export const useConnections = create<ConnectionsState>((set, get) => ({
         remember,
       });
       notify("success", t("conn.connected", { name: c?.name ?? id }), `${info.endpoint} · etcd ${info.version}`);
-      useTabs.getState().open("connection", id);
+      set((s) => ({ opened: s.opened.includes(id) ? s.opened : [...s.opened, id] }));
+      if (opts.openTab !== false) useTabs.getState().open("connection", id);
       void get().load(); // último uso
       return info;
     } catch (err) {
@@ -139,6 +143,7 @@ export const useConnections = create<ConnectionsState>((set, get) => ({
   },
 
   disconnect: async (id) => {
+    set((s) => ({ opened: s.opened.filter((x) => x !== id) }));
     await ConnectionService.Disconnect(id);
     const c = get().connections.find((x) => x.id === id);
     notify("info", t("conn.disconnected", { name: c?.name ?? id }));

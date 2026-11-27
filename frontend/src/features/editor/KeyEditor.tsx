@@ -35,7 +35,9 @@ import { cn } from "@/lib/utils";
 import { displayOf } from "@/lib/keys";
 import { errorCode, errorDetail, errorKey } from "@/lib/errors";
 import { formatBytes } from "@/lib/format";
-import { useConnections } from "@/stores/connections";
+import { connState, useConnections } from "@/stores/connections";
+import { useTabs } from "@/stores/tabs";
+import { useContributeCommands, type PaletteItem } from "@/stores/commands";
 import { useExplorer } from "@/stores/explorer";
 import { useActivity } from "@/stores/activity";
 import { useEditors } from "@/stores/editors";
@@ -169,6 +171,13 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
     first.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connId, keyId, extVersion]);
+
+  // aba aberta antes de conectar (sessão reaberta, reconexão): carrega quando a conexão voltar
+  const online = useConnections((s) => connState(s.statuses[connId]) === "connected");
+  useEffect(() => {
+    if (online && status === "error") void load("initial");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
 
   // Validação com atraso enquanto digita.
   const validateNow = useCallback(async (text: string, f: EditFormat): Promise<Issue[]> => {
@@ -459,11 +468,31 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   const isPinned = (prefs?.pinned ?? []).some((b) => !b.isDir && b.id === keyId);
   const env = conn?.environment ?? "";
 
+  // Command Palette: ações do editor desta aba enquanto ela está ativa
+  const isActiveTab = useTabs((s) => s.activeId === tabId);
+  useContributeCommands(`editor:${tabId}`, isActiveTab && status === "ok", () => {
+    const cat = `${t("cmd.cat.editor")}: ${path}`;
+    const item = (id: string, title: string, run: () => void, extra: Partial<PaletteItem> = {}): PaletteItem => ({ id: `editor.${id}`, title, category: cat, run, ...extra });
+    return [
+      item("save", t("editor.save"), () => void save(), { keys: "Ctrl+S", disabled: !dirty || !editable }),
+      item("discard", t("editor.discard"), discard, { disabled: !dirty }),
+      item("viewRaw", `${t("editor.view")}: ${t("editor.viewRaw")}`, () => void changeView("raw"), { disabled: view === "raw" }),
+      item("viewFormatted", `${t("editor.view")}: ${t("editor.viewFormatted")}`, () => void changeView("formatted"), { disabled: view === "formatted" }),
+      item("format", t("editor.format"), () => void transform("pretty"), { disabled: !editable || fmt === "text" || view !== "raw" }),
+      item("minify", t("editor.minify"), () => void transform("minify"), { disabled: !editable || fmt !== "json" || view !== "raw" }),
+      item("undo", t("editor.undo"), () => activeEditor()?.undo(), { keys: "Ctrl+Z", disabled: !editable }),
+      item("redo", t("editor.redo"), () => activeEditor()?.redo(), { keys: "Ctrl+Shift+Z", disabled: !editable }),
+      item("search", t("editor.search"), () => activeEditor()?.openSearch(), { keys: "Ctrl+F" }),
+      item("history", t("history.title"), () => setHistoryOpen((o) => !o)),
+      item("refresh", t("tree.refresh"), () => void load("manual")),
+    ];
+  });
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2">
         <Breadcrumb id={keyId} sep={sep} onDir={(p) => openDir(connId, p)} />
-        {dirty && <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">{t("editor.unsaved")}</span>}
+        {dirty && <span className="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning">{t("editor.unsaved")}</span>}
         <div className="flex-1" />
         <Button size="sm" variant="ghost" onClick={() => void copyText(path)}>
           <Copy className="h-3.5 w-3.5" />

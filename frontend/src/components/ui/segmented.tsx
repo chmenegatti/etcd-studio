@@ -26,7 +26,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
             aria-checked={active}
             onClick={() => onChange(o.value)}
             className={cn(
-              "h-7 rounded-full px-4 text-[13px] font-medium transition-ui",
+              "h-7 rounded-full px-4 text-ui font-medium transition-ui",
               active ? "bg-accent-gradient text-accent-fg shadow-panel" : "text-muted hover:text-fg",
             )}
           >

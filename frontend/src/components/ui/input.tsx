@@ -2,7 +2,7 @@ import { forwardRef, type InputHTMLAttributes, type ReactNode, type TextareaHTML
 import { cn } from "@/lib/utils";
 
 const base =
-  "w-full rounded-lg border border-line-strong bg-bg/60 px-3 text-[13px] text-fg placeholder:text-faint transition-ui focus:border-accent-2 focus:shadow-glow-2 focus:outline-none disabled:opacity-60 aria-[invalid=true]:border-danger select-text";
+  "w-full rounded-lg border border-line-strong bg-bg/60 px-3 text-ui text-fg placeholder:text-faint transition-ui focus:border-accent-2 focus:shadow-glow-2 focus:outline-none disabled:opacity-60 aria-[invalid=true]:border-danger select-text";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...props },

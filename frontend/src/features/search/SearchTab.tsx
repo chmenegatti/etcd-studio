@@ -12,6 +12,7 @@ import { connState, useConnections } from "@/stores/connections";
 import { useDialogs } from "@/stores/dialogs";
 import { flatResults, useSearch, type Field, type Match } from "@/stores/search";
 import { currentLocale, useT } from "@/stores/settings";
+import { useContributeCommands } from "@/stores/commands";
 import type { MessageKey } from "@/lib/i18n";
 
 const ENVS = ["dev", "hml", "qa", "prod"];
@@ -55,6 +56,11 @@ export function SearchTab() {
 
   const field = (value: Field, label: MessageKey) => ({ value, label: t(label) });
   const total = order.reduce((n, id) => n + (groups[id]?.results.length ?? 0), 0);
+  // Command Palette: exportar resultados (menu "Exportar") enquanto a aba está aberta
+  useContributeCommands("search", true, () => [
+    { id: "search.exportJson", title: `${t("search.export")}: JSON`, category: t("cmd.cat.search"), disabled: !searchId || total === 0, run: () => void exportAs("json") },
+    { id: "search.exportCsv", title: `${t("search.export")}: CSV`, category: t("cmd.cat.search"), disabled: !searchId || total === 0, run: () => void exportAs("csv") },
+  ]);
 
   return (
     <div className="flex h-full min-h-0" data-search-tab>
@@ -92,7 +98,7 @@ export function SearchTab() {
               {ENVS.map((env) => (
                 <button type="button" key={env} onClick={() => toggleEnv(env)}
                   disabled={!connected.some((c) => c.environment === env)}
-                  className={cn("rounded-full border px-2 py-0.5 text-[11px] uppercase transition-ui disabled:opacity-30",
+                  className={cn("rounded-full border px-2 py-0.5 text-2xs uppercase transition-ui disabled:opacity-30",
                     form.envs.includes(env) ? "border-accent bg-accent/15 text-fg" : "border-line text-muted hover:text-fg")}>
                   {env}
                 </button>
@@ -195,7 +201,7 @@ function SavedList({ title, icon, items, clearable }: { title: string; icon: Rea
   if (items.length === 0) return null;
   return (
     <section className="flex flex-col gap-1">
-      <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-faint uppercase">
+      <div className="flex items-center gap-1.5 text-2xs font-semibold tracking-wider text-faint uppercase">
         {icon}
         {title}
         <div className="flex-1" />
@@ -294,7 +300,7 @@ function ResultsList() {
                 {res.matchIn === "key" ? <Highlight text={res.key} start={res.start} end={res.end} /> : res.key}
               </span>
               {res.snippet && (
-                <span className="truncate font-mono text-[11px] text-muted">
+                <span className="truncate font-mono text-2xs text-muted">
                   <Highlight text={res.snippet} start={res.start} end={res.end} />
                 </span>
               )}

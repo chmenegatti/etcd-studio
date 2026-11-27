@@ -8,12 +8,13 @@ import { relativeTime } from "@/lib/format";
 import { useTabs } from "@/stores/tabs";
 import { connState, useConnections } from "@/stores/connections";
 import { useDialogs } from "@/stores/dialogs";
-import { currentLocale, useT } from "@/stores/settings";
-import { shortcuts } from "@/hooks/useShortcuts";
+import { currentLocale, useSettings, useT } from "@/stores/settings";
+import { commandDefs, keysOf } from "@/features/commands/commands";
 import { importProfiles } from "@/features/connections/actions";
 
 export function WelcomeTab() {
   const t = useT();
+  const keybindings = useSettings((s) => s.settings?.keybindings);
   const open = useTabs((s) => s.open);
   const openEditor = useDialogs((s) => s.openEditor);
   const { connections, statuses, connect } = useConnections();
@@ -54,7 +55,7 @@ export function WelcomeTab() {
                       <StatusDot state={st} label={t(`state.${st}`)} />
                       <span className="font-medium">{c.name}</span>
                       <EnvBadge env={c.environment} />
-                      <span className="truncate font-mono text-[11px] text-faint">{c.endpoints?.[0]}</span>
+                      <span className="truncate font-mono text-2xs text-faint">{c.endpoints?.[0]}</span>
                       <span className="ml-auto text-xs text-faint">{relativeTime(c.lastUsedAt, locale)}</span>
                       <Plug className="h-3.5 w-3.5 text-accent opacity-0 group-hover:opacity-100" />
                     </button>
@@ -67,12 +68,14 @@ export function WelcomeTab() {
         <Card className="flex flex-col gap-4 p-5">
           <h2 className="text-sm font-semibold">{t("welcome.shortcuts")}</h2>
           <ul className="flex flex-col gap-2">
-            {shortcuts.map((s) => (
-              <li key={s.combo} className="flex items-center justify-between">
-                <span className="text-muted">{t(s.label)}</span>
-                <Kbd>{s.combo}</Kbd>
-              </li>
-            ))}
+            {commandDefs
+              .filter((d) => d.welcome && keysOf(d, keybindings))
+              .map((d) => (
+                <li key={d.id} className="flex items-center justify-between">
+                  <span className="text-muted">{t(d.title)}</span>
+                  <Kbd>{keysOf(d, keybindings)!}</Kbd>
+                </li>
+              ))}
           </ul>
           <div className="mt-auto flex items-start gap-2 text-xs text-muted">
             <WifiOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />

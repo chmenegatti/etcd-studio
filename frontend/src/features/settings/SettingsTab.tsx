@@ -1,11 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import * as TransferService from "@bindings/service/transferservice";
 import { Archive, ArchiveRestore } from "lucide-react";
-import { backupConfig, pickConfigBackup } from "@/features/transfer/transfer-actions";
-import { useDialogs } from "@/stores/dialogs";
-import { useConnections } from "@/stores/connections";
-import { useExplorer } from "@/stores/explorer";
-import { t as tr } from "@/stores/settings";
+import { backupConfig, restoreConfig } from "@/features/transfer/transfer-actions";
 import { FolderOpen, LayoutTemplate } from "lucide-react";
 import * as AppService from "@bindings/service/appservice";
 import type { AppInfo } from "@bindings/service/models";
@@ -17,33 +12,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSettings, useT } from "@/stores/settings";
 import { useActivity } from "@/stores/activity";
 import { errorDetail } from "@/lib/errors";
+import { AppearanceSection } from "./AppearanceSection";
+import { ShortcutsSection } from "./ShortcutsSection";
 
-type Theme = "system" | "studio-dark" | "studio-light";
 type Language = "system" | "pt-BR" | "en";
-
-/** Restaura o backup de configurações (valida o SHA-256 antes de trocar arquivos). */
-async function restoreConfig() {
-  const path = await pickConfigBackup();
-  if (!path) return;
-  useDialogs.getState().askConfirm({
-    title: tr("settings.backup.restore"),
-    message: tr("settings.backup.restoreConfirm", { file: path.split(/[/\\]/).pop() ?? path }),
-    confirmLabel: tr("settings.backup.restore"),
-    danger: true,
-    onConfirm: async () => {
-      const n = await TransferService.RestoreConfig(path);
-      await Promise.all([useSettings.getState().load(), useConnections.getState().load()]);
-      useExplorer.setState({ trees: {} }); // favoritos e fixadas recarregam ao abrir
-      useActivity.getState().notify("success", tr("settings.backup.restored", { n }), path);
-    },
-  });
-}
 
 export function SettingsTab() {
   const t = useT();
   const settings = useSettings((s) => s.settings!);
   const update = useSettings((s) => s.update);
   const resetLayout = useSettings((s) => s.resetLayout);
+  const updateLayoutShape = useSettings((s) => s.updateLayoutShape);
   const notify = useActivity((s) => s.notify);
   const [info, setInfo] = useState<AppInfo | null>(null);
 
@@ -59,17 +38,7 @@ export function SettingsTab() {
       <h1 className="text-xl font-semibold tracking-tight">{t("tabs.settings")}</h1>
 
       <Section title={t("settings.appearance")}>
-        <Row label={t("settings.theme")}>
-          <Segmented<Theme>
-            label={t("settings.theme")}
-            value={settings.theme as Theme}
-            onChange={(theme) => update({ theme })}
-            options={(["system", "studio-dark", "studio-light"] as const).map((v) => ({
-              value: v,
-              label: t(`settings.theme.${v}`),
-            }))}
-          />
-        </Row>
+        <AppearanceSection Row={Row} />
         <Row label={t("settings.language")}>
           <Segmented<Language>
             label={t("settings.language")}
@@ -123,6 +92,28 @@ export function SettingsTab() {
       </Section>
 
       <Section title={t("settings.layout")}>
+        <Row label={t("settings.sidebarSide")}>
+          <Segmented<"left" | "right">
+            label={t("settings.sidebarSide")}
+            value={settings.layout.sidebarSide as "left" | "right"}
+            onChange={(sidebarSide) => updateLayoutShape({ sidebarSide })}
+            options={[
+              { value: "left", label: t("settings.side.left") },
+              { value: "right", label: t("settings.side.right") },
+            ]}
+          />
+        </Row>
+        <Row label={t("settings.panelSide")}>
+          <Segmented<"bottom" | "right">
+            label={t("settings.panelSide")}
+            value={settings.layout.panelSide as "bottom" | "right"}
+            onChange={(panelSide) => updateLayoutShape({ panelSide })}
+            options={[
+              { value: "bottom", label: t("settings.side.bottom") },
+              { value: "right", label: t("settings.side.right") },
+            ]}
+          />
+        </Row>
         <Row label={t("settings.layout")} hint={t("settings.layout.hint")}>
           <Button onClick={resetLayout}>
             <LayoutTemplate className="h-4 w-4" />
@@ -130,6 +121,14 @@ export function SettingsTab() {
           </Button>
         </Row>
       </Section>
+
+      <Section title={t("settings.session")}>
+        <Row label={t("settings.restoreSession")} hint={t("settings.restoreSession.hint")}>
+          <Switch label={t("settings.restoreSession")} checked={settings.restoreSession} onCheckedChange={(restoreSession) => update({ restoreSession })} />
+        </Row>
+      </Section>
+
+      <ShortcutsSection Section={Section} />
 
       <Section title={t("settings.backup")}>
         <Row label={t("settings.backup")} hint={t("settings.backup.hint")}>
@@ -179,7 +178,7 @@ export function SettingsTab() {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card className="p-5">
-      <h2 className="mb-4 text-[11px] font-semibold tracking-wider text-faint uppercase">{title}</h2>
+      <h2 className="mb-4 text-2xs font-semibold tracking-wider text-faint uppercase">{title}</h2>
       <div className="flex flex-col gap-4">{children}</div>
     </Card>
   );

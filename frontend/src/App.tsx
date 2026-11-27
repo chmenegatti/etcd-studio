@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Toaster } from "@/components/ui/toaster";
 import { Skeleton } from "@/components/ui/skeleton";
-import { t, useSettings, useResolvedTheme } from "@/stores/settings";
+import { listenSettingsChanges, t, useSettings, useResolvedTheme } from "@/stores/settings";
 import { applyDocument } from "@/lib/theme";
 import { resolveLocale } from "@/lib/i18n";
 import { useShortcuts } from "@/hooks/useShortcuts";
@@ -18,6 +18,9 @@ import { ImportDialog } from "@/features/transfer/ImportDialog";
 import { ExportProgress } from "@/features/transfer/ExportProgress";
 import { PromptDialog } from "@/features/connections/PromptDialog";
 import { HostKeyDialog } from "@/features/connections/HostKeyDialog";
+import { CommandPalette } from "@/features/commands/CommandPalette";
+import { listenDetachedWindows } from "@/features/windows/detach";
+import { startSession } from "@/features/session/session";
 
 export function App() {
   const loaded = useSettings((s) => s.settings !== null);
@@ -25,19 +28,30 @@ export function App() {
   const animations = useSettings((s) => s.settings?.animations ?? true);
   const locale = useSettings((s) => resolveLocale(s.settings?.language ?? "system", s.systemLanguage));
   const theme = useResolvedTheme();
+  const appearance = useSettings((s) => s.settings?.appearance);
   useShortcuts();
 
   const loadConnections = useConnections((s) => s.load);
   useEffect(() => {
-    load().catch(() => useSettings.setState({ settings: null }));
-    loadConnections().catch((err) => {
+    const settings = load().catch(() => useSettings.setState({ settings: null }));
+    const conns = loadConnections().catch((err) => {
       // Ex.: connections.json corrompido. O arquivo não é sobrescrito; o usuário precisa saber.
       useConnections.setState({ loaded: true });
       useActivity.getState().notify("error", t("conn.loadFailed"), errorDetail(err));
     });
+    // a sessão precisa das preferências (reabrir ou não) e das conexões (as que ainda existem)
+    void Promise.all([settings, conns]).then(() => startSession());
+    const offWindows = listenDetachedWindows();
+    const offSettings = listenSettingsChanges();
+    return () => {
+      offWindows();
+      offSettings();
+    };
   }, [load, loadConnections]);
 
-  useEffect(() => applyDocument(theme, locale, animations), [theme, locale, animations]);
+  useEffect(() => {
+    if (appearance) applyDocument(theme, appearance, locale, animations);
+  }, [theme, appearance, locale, animations]);
 
   if (!loaded) return <BootSkeleton />;
   return (
@@ -53,6 +67,7 @@ export function App() {
       <ImportDialog />
       <ExportProgress />
       <HostKeyDialog />
+      <CommandPalette />
     </>
   );
 }

@@ -70,7 +70,7 @@ export function OperationsPanel() {
           {t("ops.onlyActive")}
         </label>
         <div className="flex-1" />
-        <span className="text-[11px] text-faint">{t("ops.hint")}</span>
+        <span className="text-2xs text-faint">{t("ops.hint")}</span>
         <Button size="icon" variant="ghost" aria-label={t("tree.refresh")} title={t("tree.refresh")} onClick={() => void load()}>
           <RefreshCw className="h-3.5 w-3.5" />
         </Button>

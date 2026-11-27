@@ -1,4 +1,7 @@
-import { Database, File, Folder, Home, Search, Settings, X } from "lucide-react";
+import { Database, File, Folder, Home, PanelTopOpen, RotateCcw, Search, Settings, X, XCircle } from "lucide-react";
+import { ContextMenu, type MenuItem } from "@/components/ui/menu";
+import { canDetach, detachTab } from "@/features/windows/detach";
+import { t as tr } from "@/stores/settings";
 import { useTabs, type Tab, type TabKind } from "@/stores/tabs";
 import { breadcrumb, displayOf } from "@/lib/keys";
 import { KeyEditor } from "@/features/editor/KeyEditor";
@@ -36,6 +39,19 @@ function tabTitle(tab: Tab, connName: string | undefined, fallback: string, sep?
   return fallback;
 }
 
+const ico = "h-3.5 w-3.5";
+/** Menu de contexto da aba (as mesmas ações estão na Command Palette). */
+function tabMenu(tab: Tab): MenuItem[] {
+  const st = useTabs.getState();
+  return [
+    { label: tr("tabs.close"), icon: <X className={ico} />, shortcut: "Ctrl+W", onSelect: () => requestCloseTab(tab.id) },
+    { label: tr("cmd.closeOthers"), icon: <XCircle className={ico} />, disabled: st.tabs.length < 2, onSelect: () => st.tabs.filter((x) => x.id !== tab.id).forEach((x) => requestCloseTab(x.id)) },
+    { label: tr("cmd.closeAll"), icon: <XCircle className={ico} />, onSelect: () => st.tabs.forEach((x) => requestCloseTab(x.id)) },
+    { label: tr("cmd.reopenTab"), icon: <RotateCcw className={ico} />, disabled: st.closed.length === 0, onSelect: () => st.reopenClosed() },
+    { label: tr("cmd.detachTab"), icon: <PanelTopOpen className={ico} />, separatorBefore: true, disabled: !canDetach(tab), onSelect: () => void detachTab(tab) },
+  ];
+}
+
 /** Área central: barra de abas + conteúdo da aba ativa. */
 export function Workspace() {
   const t = useT();
@@ -53,8 +69,8 @@ export function Workspace() {
           const { icon: Icon, title } = meta[tab.kind];
           const selected = tab.id === activeId;
           return (
+            <ContextMenu key={tab.id} items={tabMenu(tab)}>
             <div
-              key={tab.id}
               role="tab"
               aria-selected={selected}
               tabIndex={0}
@@ -91,6 +107,7 @@ export function Workspace() {
                 <X className="h-3 w-3" />
               </button>
             </div>
+            </ContextMenu>
           );
         })}
       </div>
@@ -104,15 +121,7 @@ export function Workspace() {
           </div>
         ))}
         {active?.kind === "key" ? null : active ? (
-          <ErrorBoundary key={active.id} source={active.kind}>
-            {active.kind === "welcome" && <WelcomeTab />}
-            {active.kind === "settings" && <SettingsTab />}
-            {active.kind === "search" && <SearchTab />}
-            {active.kind === "connection" && active.connId && <ConnectionOverview connId={active.connId} />}
-            {active.kind === "dir" && active.connId && active.ref !== undefined && (
-              <DirView tabId={active.id} connId={active.connId} prefixId={active.ref} />
-            )}
-          </ErrorBoundary>
+          <TabBody key={active.id} tab={active} />
         ) : (
           <div className="grid h-full place-items-center">
             <button onClick={() => open("welcome")} className="text-muted hover:text-accent">
@@ -122,5 +131,19 @@ export function Workspace() {
         )}
       </div>
     </main>
+  );
+}
+
+/** Conteúdo de uma aba (também usado na janela destacada). */
+export function TabBody({ tab }: { tab: Tab }) {
+  return (
+    <ErrorBoundary source={tab.kind}>
+      {tab.kind === "welcome" && <WelcomeTab />}
+      {tab.kind === "settings" && <SettingsTab />}
+      {tab.kind === "search" && <SearchTab />}
+      {tab.kind === "connection" && tab.connId && <ConnectionOverview connId={tab.connId} />}
+      {tab.kind === "key" && tab.connId && tab.ref !== undefined && <KeyEditor tabId={tab.id} connId={tab.connId} keyId={tab.ref} />}
+      {tab.kind === "dir" && tab.connId && tab.ref !== undefined && <DirView tabId={tab.id} connId={tab.connId} prefixId={tab.ref} />}
+    </ErrorBoundary>
   );
 }

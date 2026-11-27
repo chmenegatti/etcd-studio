@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { useTabs } from "./tabs";
 
 describe("tabs", () => {
-  beforeEach(() => useTabs.setState({ tabs: [{ id: "welcome", kind: "welcome" }], activeId: "welcome" }));
+  beforeEach(() => useTabs.setState({ tabs: [{ id: "welcome", kind: "welcome" }], activeId: "welcome", closed: [] }));
 
   it("abre aba única e reativa a existente", () => {
     useTabs.getState().open("settings");
@@ -49,5 +49,29 @@ describe("tabs", () => {
     expect(useTabs.getState().activeId).toBe("welcome");
     useTabs.getState().close("welcome");
     expect(useTabs.getState().activeId).toBeNull();
+  });
+
+  it("reabre a última aba fechada (com o histórico) e pula a que já voltou", () => {
+    useTabs.getState().open("dir", "a", "p1");
+    useTabs.getState().navigate("dir:a:p1", "p2");
+    useTabs.getState().open("settings");
+    useTabs.getState().close("dir:a:p1");
+    useTabs.getState().close("settings");
+    useTabs.getState().open("settings");
+    useTabs.getState().reopenClosed();
+    const dir = useTabs.getState().tabs.find((t) => t.id === "dir:a:p1");
+    expect(dir?.ref).toBe("p2");
+    expect(dir?.back).toEqual(["p1"]);
+    expect(useTabs.getState().activeId).toBe("dir:a:p1");
+    useTabs.getState().reopenClosed(); // nada mais para reabrir
+    expect(useTabs.getState().tabs).toHaveLength(3);
+  });
+
+  it("alterna abas em círculo", () => {
+    useTabs.getState().open("settings");
+    useTabs.getState().cycle(1);
+    expect(useTabs.getState().activeId).toBe("welcome");
+    useTabs.getState().cycle(-1);
+    expect(useTabs.getState().activeId).toBe("settings");
   });
 });

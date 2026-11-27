@@ -16,6 +16,7 @@ import (
 //
 //	ETCD_STUDIO_SCRIPT=arquivo.js   executa o JS na janela quando o runtime fica pronto
 //	ETCD_STUDIO_QUIT_AFTER=10       encerra o app N segundos depois
+//	ETCD_STUDIO_SCRIPT_WINDOWS=b.js executa o JS em cada janela destacada
 //
 // Usado só em desenvolvimento e na verificação de capturas de tela.
 func attachDevScript(app *application.App, win *application.WebviewWindow, log *slog.Logger) {
@@ -31,6 +32,24 @@ func attachDevScript(app *application.App, win *application.WebviewWindow, log *
 						time.Sleep(1500 * time.Millisecond) // React montar
 						win.ExecJS(string(js))
 					}()
+				})
+			})
+		}
+	}
+	if path := os.Getenv("ETCD_STUDIO_SCRIPT_WINDOWS"); path != "" {
+		if js, err := os.ReadFile(path); err == nil {
+			app.Window.OnCreate(func(w application.Window) {
+				if w.Name() == win.Name() {
+					return
+				}
+				var once sync.Once
+				w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+					once.Do(func() {
+						go func() {
+							time.Sleep(1500 * time.Millisecond)
+							w.ExecJS(string(js))
+						}()
+					})
 				})
 			})
 		}

@@ -28,7 +28,7 @@ export function ConnectionOverview({ connId }: { connId: string }) {
         <h1 className="text-xl font-semibold tracking-tight">{conn.name}</h1>
         <EnvBadge env={conn.environment} />
         {conn.readOnly && (
-          <span className="inline-flex items-center gap-1 rounded border border-line-strong px-1.5 text-[11px] text-muted">
+          <span className="inline-flex items-center gap-1 rounded border border-line-strong px-1.5 text-2xs text-muted">
             <Lock className="h-3 w-3" />
             {t("conn.readOnly")}
           </span>
@@ -70,7 +70,7 @@ export function ConnectionOverview({ connId }: { connId: string }) {
 
           {status?.tunnel && (
             <Card className="p-5">
-              <h2 className="mb-3 text-[11px] font-semibold tracking-wider text-faint uppercase">{t("overview.tunnel")}</h2>
+              <h2 className="mb-3 text-2xs font-semibold tracking-wider text-faint uppercase">{t("overview.tunnel")}</h2>
               <dl className="grid grid-cols-[160px_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-xs select-text">
                 <Row k={t("overview.bastion")} v={`${conn.ssh.user}@${status.tunnel.bastion}`} />
                 {(conn.ssh.jumpHosts ?? []).length > 0 && <Row k={t("ssh.jumps")} v={(conn.ssh.jumpHosts ?? []).join(" → ")} />}
@@ -80,7 +80,7 @@ export function ConnectionOverview({ connId }: { connId: string }) {
           )}
 
           <Card className="p-5">
-            <h2 className="mb-3 text-[11px] font-semibold tracking-wider text-faint uppercase">{t("overview.cluster")}</h2>
+            <h2 className="mb-3 text-2xs font-semibold tracking-wider text-faint uppercase">{t("overview.cluster")}</h2>
             <dl className="grid grid-cols-[160px_minmax(0,1fr)] gap-x-4 gap-y-2 font-mono text-xs select-text">
               <Row k={t("overview.clusterId")} v={info.clusterId} />
               <Row k={t("overview.memberId")} v={info.memberId} />
@@ -90,20 +90,20 @@ export function ConnectionOverview({ connId }: { connId: string }) {
 
           <div className="grid gap-4 md:grid-cols-2">
             <Card className="p-5">
-              <h2 className="mb-3 text-[11px] font-semibold tracking-wider text-faint uppercase">{t("overview.members", { count: info.members?.length ?? 0 })}</h2>
+              <h2 className="mb-3 text-2xs font-semibold tracking-wider text-faint uppercase">{t("overview.members", { count: info.members?.length ?? 0 })}</h2>
               <ul className="flex flex-col gap-2">
                 {(info.members ?? []).map((m) => (
                   <li key={m.id} className="flex items-center gap-2">
                     {m.isLeader ? <Crown className="h-3.5 w-3.5 text-warning" aria-label={t("overview.leader")} /> : <span className="w-3.5" />}
                     <span className="font-medium">{m.name || m.id}</span>
-                    {m.isLearner && <span className="text-[11px] text-accent-2-light">{t("overview.learner")}</span>}
-                    <span className="ml-auto truncate font-mono text-[11px] text-faint">{(m.clientUrls ?? []).join(", ")}</span>
+                    {m.isLearner && <span className="text-2xs text-accent-2-light">{t("overview.learner")}</span>}
+                    <span className="ml-auto truncate font-mono text-2xs text-faint">{(m.clientUrls ?? []).join(", ")}</span>
                   </li>
                 ))}
               </ul>
             </Card>
             <Card className="p-5">
-              <h2 className="mb-3 text-[11px] font-semibold tracking-wider text-faint uppercase">{t("overview.endpoints")}</h2>
+              <h2 className="mb-3 text-2xs font-semibold tracking-wider text-faint uppercase">{t("overview.endpoints")}</h2>
               <ul className="flex flex-col gap-2 font-mono text-xs">
                 {(info.endpoints ?? []).map((e) => (
                   <li key={e.endpoint} className="flex items-center gap-2">
@@ -124,7 +124,7 @@ export function ConnectionOverview({ connId }: { connId: string }) {
 function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: string }) {
   return (
     <Card className="p-4">
-      <div className="text-[11px] font-semibold tracking-wider text-faint uppercase">{label}</div>
+      <div className="text-2xs font-semibold tracking-wider text-faint uppercase">{label}</div>
       <div className="mt-1 truncate font-mono text-lg font-semibold">{value}</div>
       {sub && <div className="text-xs text-muted">{sub}</div>}
     </Card>

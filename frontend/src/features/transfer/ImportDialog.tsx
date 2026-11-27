@@ -157,9 +157,9 @@ function Body({ connId, initialPrefix }: { connId: string; initialPrefix: string
                     {info.meta.prefixes?.length ? ` · ${info.meta.prefixes.join(", ")}` : ""}
                   </p>
                 )}
-                {info.sha256 && <p className="font-mono text-[11px] text-faint select-text">SHA-256 {info.sha256}</p>}
+                {info.sha256 && <p className="font-mono text-2xs text-faint select-text">SHA-256 {info.sha256}</p>}
                 {(info.sample ?? []).length > 0 && (
-                  <ul className="max-h-28 overflow-auto font-mono text-[11px] text-muted">
+                  <ul className="max-h-28 overflow-auto font-mono text-2xs text-muted">
                     {(info.sample ?? []).map((k) => <li key={k} className="truncate">{k}</li>)}
                     {info.entries > (info.sample ?? []).length && <li className="text-faint">…</li>}
                   </ul>

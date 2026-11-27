@@ -5,7 +5,9 @@ import * as AppService from "@bindings/service/appservice";
 import { StatusDot } from "@/components/ui/status-dot";
 import { envColor, envLabel, type Env } from "@/lib/env";
 import { connState, useConnections } from "@/stores/connections";
-import { currentLocale, useT } from "@/stores/settings";
+import { currentLocale, useResolvedTheme, useT } from "@/stores/settings";
+import { readableOn } from "@/lib/contrast";
+import type { Palette } from "@/lib/themes";
 
 export function StatusBar() {
   const t = useT();
@@ -18,10 +20,14 @@ export function StatusBar() {
   const state = connState(status);
   const info = status?.info;
   const isProd = conn?.environment === "prod";
+  const palette = useResolvedTheme().palette;
+  // Texto sobre a cor do ambiente: preto ou branco, o que tiver contraste (as cores mudam por tema).
+  const envKey = conn?.environment ? (`env${conn.environment[0].toUpperCase()}${conn.environment.slice(1)}` as keyof Palette) : undefined;
+  const envFg = envKey && palette[envKey] ? readableOn(palette[envKey]) : "#ffffff";
   return (
-    <footer className="flex h-6 shrink-0 items-center gap-3 border-t border-line bg-bg-elevated text-[11px] text-muted">
+    <footer className="flex h-6 shrink-0 items-center gap-3 border-t border-line bg-panel text-2xs text-muted">
       {conn?.environment ? (
-        <span className="flex h-full items-center px-2.5 font-bold tracking-wider text-white" style={{ background: envColor(conn.environment) }}>
+        <span className="flex h-full items-center px-2.5 font-bold tracking-wider" style={{ background: envColor(conn.environment), color: envFg }}>
           {isProd ? t("status.production") : t(envLabel[conn.environment as Env])}
         </span>
       ) : (

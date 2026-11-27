@@ -17,15 +17,23 @@ type SettingsStore interface {
 	Save(settings.Settings) (settings.Settings, error)
 }
 
+// EventSettingsChanged: preferências gravadas (as janelas destacadas acompanham).
+const EventSettingsChanged = "settings:changed"
+
 // SettingsService lê e grava as preferências do usuário.
 type SettingsService struct {
-	store SettingsStore
-	log   *slog.Logger
+	store   SettingsStore
+	log     *slog.Logger
+	changed func(settings.Settings)
 }
 
 func NewSettingsService(store SettingsStore, log *slog.Logger) *SettingsService {
-	return &SettingsService{store: store, log: log}
+	return &SettingsService{store: store, log: log, changed: func(settings.Settings) {}}
 }
+
+// ConfigureSettingsChanged define quem é avisado depois de cada gravação
+// (função, e não método: métodos do serviço viram bindings).
+func ConfigureSettingsChanged(s *SettingsService, f func(settings.Settings)) { s.changed = f }
 
 // Get devolve as preferências atuais (padrões se não houver arquivo).
 func (s *SettingsService) Get(ctx context.Context) (settings.Settings, error) {
@@ -47,6 +55,7 @@ func (s *SettingsService) Save(ctx context.Context, st settings.Settings) (setti
 		return out, domain.Wrap(domain.CodeInternal, "salvar preferências", err)
 	}
 	s.log.Info("preferências salvas", "language", out.Language, "theme", out.Theme)
+	s.changed(out)
 	return out, nil
 }
 

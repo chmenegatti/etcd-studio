@@ -31,6 +31,9 @@ func (p Paths) HistoryFile() string { return filepath.Join(p.DataDir, "history.d
 // AuditFile é o banco do audit trail (operações e resultado por chave; sem valores).
 func (p Paths) AuditFile() string { return filepath.Join(p.DataDir, "audit.db") }
 
+// SessionFile guarda as abas e conexões da última sessão.
+func (p Paths) SessionFile() string { return filepath.Join(p.ConfigDir, "session.json") }
+
 // SearchesFile guarda histórico e favoritos de pesquisa.
 func (p Paths) SearchesFile() string { return filepath.Join(p.ConfigDir, "searches.json") }
 

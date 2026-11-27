@@ -53,7 +53,7 @@ export function HostKeyDialog() {
           <Fingerprint className="h-4 w-4 text-accent-2-light" />
           {req.keyType}
         </div>
-        <p className="mt-1 font-mono text-[13px] break-all text-fg select-text">{req.fingerprint}</p>
+        <p className="mt-1 font-mono text-ui break-all text-fg select-text">{req.fingerprint}</p>
       </div>
       <p className="mt-3 text-xs text-faint">{t("hostkey.how")}</p>
       {error && <p className="mt-3 text-xs text-danger">{error}</p>}

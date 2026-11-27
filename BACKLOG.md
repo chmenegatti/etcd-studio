@@ -241,42 +241,42 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 11. Interface e personalização
 
-- [ ] **11.1** 10 temas escuros. `E8`
-- [ ] **11.2** 5 temas claros. `E8`
+- [x] **11.1** 10 temas escuros. `E8`
+- [x] **11.2** 5 temas claros. `E8`
 - [x] **11.3** Tema automático conforme sistema operacional. `E0`
-- [ ] **11.4** Personalização de cores. `E8`
-- [ ] **11.5** Personalização da fonte. `E8`
-- [ ] **11.6** Fonte monoespaçada. `E8`
-- [ ] **11.7** Tamanho de fonte configurável. `E8`
-- [ ] **11.8** Espaçamento entre linhas. `E8`
-- [ ] **11.9** Densidade da interface. `E8`
-- [ ] **11.10** Tamanho dos ícones. `E8`
+- [x] **11.4** Personalização de cores. `E8`
+- [x] **11.5** Personalização da fonte. `E8`
+- [x] **11.6** Fonte monoespaçada. `E8`
+- [x] **11.7** Tamanho de fonte configurável. `E8`
+- [x] **11.8** Espaçamento entre linhas. `E8`
+- [x] **11.9** Densidade da interface. `E8`
+- [x] **11.10** Tamanho dos ícones. `E8`
 - [x] **11.11** Sidebar redimensionável. `E0`
 - [x] **11.12** Sidebar recolhível. `E0`
 - [x] **11.13** Painéis redimensionáveis. `E0`
-- [ ] **11.14** Layout personalizável. `E8`
+- [x] **11.14** Layout personalizável. `E8`
 - [x] **11.15** Múltiplas abas. `E0`
-- [ ] **11.16** Transparência de painéis. `E8`
+- [x] **11.16** Transparência de painéis. `E8`
 - [x] **11.17** Efeitos de profundidade. `E0`
 - [x] **11.18** Animações suaves. `E0`
 - [x] **11.19** Skeleton loading. `E0`
 - [x] **11.20** Feedback visual de operações. `E0`
-- [ ] **11.21** Command Palette. `E8`
-- [ ] **11.22** Atalhos personalizáveis. `E8`
-- [ ] **11.23** Suporte a múltiplos monitores. `E8`
+- [x] **11.21** Command Palette. `E8`
+- [x] **11.22** Atalhos personalizáveis. `E8`
+- [x] **11.23** Suporte a múltiplos monitores. `E8`
 - [x] **11.24** Persistência das preferências. `E0`
 
 ## 12. Produtividade
 
-- [ ] **12.1** Command Palette (Ctrl+Shift+P). `E8`
-- [ ] **12.2** Atalhos de teclado. `E8`
-- [ ] **12.3** Busca rápida de comandos. `E8`
+- [x] **12.1** Command Palette (Ctrl+Shift+P). `E8`
+- [x] **12.2** Atalhos de teclado. `E8`
+- [x] **12.3** Busca rápida de comandos. `E8`
 - [x] **12.4** Favoritos de chaves. `E3`
 - [x] **12.5** Favoritos de conexões. `E1`
 - [x] **12.6** Histórico de operações. `E5`
 - [x] **12.7** Histórico de navegação. `E3`
-- [ ] **12.8** Abas persistentes. `E8`
-- [ ] **12.9** Reabertura de sessões anteriores. `E8`
+- [x] **12.8** Abas persistentes. `E8`
+- [x] **12.9** Reabertura de sessões anteriores. `E8`
 - [x] **12.10** Ações rápidas no menu contextual. `E3`
 - [x] **12.11** Copiar caminho com um clique. `E3`
 - [x] **12.12** Abrir chave por caminho. `E3`

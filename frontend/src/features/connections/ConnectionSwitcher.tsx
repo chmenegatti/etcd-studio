@@ -51,7 +51,7 @@ export function ConnectionSwitcher() {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="center" sideOffset={6} className="animate-toast z-50 w-96 overflow-hidden rounded-xl border border-line-strong bg-bg-elevated shadow-panel">
-          <div className="bg-accent-gradient px-3 py-2 text-[13px] font-semibold text-accent-fg">{t("switcher.title")}</div>
+          <div className="bg-accent-gradient px-3 py-2 text-ui font-semibold text-accent-fg">{t("switcher.title")}</div>
           {usedEnvs.length > 0 && (
             <div className="flex flex-wrap gap-1 border-b border-line px-2 py-2" role="radiogroup" aria-label={t("switcher.filterEnv")}>
               {(["all", ...usedEnvs] as const).map((e) => (
@@ -76,7 +76,7 @@ export function ConnectionSwitcher() {
                   <button onClick={() => choose(c.id)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-surface-hover">
                     <StatusDot state={st} label={t(`state.${st}`)} />
                     <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                    <span className="truncate font-mono text-[11px] text-faint">{c.endpoints?.[0]}</span>
+                    <span className="truncate font-mono text-2xs text-faint">{c.endpoints?.[0]}</span>
                     <EnvBadge env={c.environment} />
                     {c.id === activeId && <Check className="h-3.5 w-3.5 text-accent" />}
                   </button>

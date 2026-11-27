@@ -18,6 +18,8 @@ export interface Tab {
 interface TabsState {
   tabs: Tab[];
   activeId: string | null;
+  /** Abas fechadas, mais recente por último (reabrir com Ctrl+Shift+T). */
+  closed: Tab[];
   /** Abre (ou ativa, se já aberta) a aba. */
   open: (kind: TabKind, connId?: string, ref?: string) => void;
   close: (id: string) => void;
@@ -28,6 +30,12 @@ interface TabsState {
   navigate: (id: string, ref: string) => void;
   back: (id: string) => void;
   forward: (id: string) => void;
+  /** Reabre a última aba fechada. */
+  reopenClosed: () => void;
+  /** Ativa a próxima (1) ou a anterior (-1), em círculo. */
+  cycle: (dir: 1 | -1) => void;
+  /** Troca todas as abas (restaurar a sessão). */
+  restore: (tabs: Tab[], activeId: string | null) => void;
 }
 
 export function tabId(kind: TabKind, connId?: string, ref?: string) {
@@ -36,10 +44,12 @@ export function tabId(kind: TabKind, connId?: string, ref?: string) {
 }
 
 const MAX_HISTORY = 50;
+const MAX_CLOSED = 20;
 
 export const useTabs = create<TabsState>((set, get) => ({
   tabs: [{ id: "welcome", kind: "welcome" }],
   activeId: "welcome",
+  closed: [],
   open: (kind, connId, ref) => {
     // Aba de diretório que já mostra esse prefixo (mesmo tendo navegado até ele).
     const showing = get().tabs.find((t) => t.kind === kind && t.connId === connId && t.ref === ref);
@@ -58,12 +68,29 @@ export const useTabs = create<TabsState>((set, get) => ({
       if (idx < 0) return s;
       const tabs = s.tabs.filter((t) => t.id !== id);
       const activeId = s.activeId === id ? ((tabs[idx] ?? tabs[idx - 1])?.id ?? null) : s.activeId;
-      return { tabs, activeId };
+      const closed = [...s.closed.filter((t) => t.id !== id), s.tabs[idx]].slice(-MAX_CLOSED);
+      return { tabs, activeId, closed };
     }),
   closeConnection: (connId) => {
     for (const t of get().tabs.filter((t) => t.connId === connId)) get().close(t.id);
   },
   activate: (id) => set({ activeId: id }),
+  reopenClosed: () =>
+    set((s) => {
+      const closed = [...s.closed];
+      let tab = closed.pop();
+      // pula as que já voltaram a estar abertas
+      while (tab && s.tabs.some((t) => t.id === tab!.id)) tab = closed.pop();
+      if (!tab) return { closed };
+      return { tabs: [...s.tabs, tab], activeId: tab.id, closed };
+    }),
+  cycle: (dir) =>
+    set((s) => {
+      if (!s.tabs.length) return s;
+      const i = s.tabs.findIndex((t) => t.id === s.activeId);
+      return { activeId: s.tabs[(i + dir + s.tabs.length) % s.tabs.length].id };
+    }),
+  restore: (tabs, activeId) => set({ tabs, activeId: tabs.some((t) => t.id === activeId) ? activeId : (tabs[0]?.id ?? null) }),
   navigate: (id, ref) =>
     set((s) => ({
       tabs: s.tabs.map((t) =>

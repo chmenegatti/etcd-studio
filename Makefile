@@ -5,7 +5,7 @@ FRONTEND := frontend
 COMPOSE  := docker compose -f dev/docker-compose.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help deps dev build run test test-race vet lint typecheck test-web check bindings seed etcd-up etcd-down clean
+.PHONY: help deps dev build run test test-race vet lint typecheck test-web contrast check bindings seed etcd-up etcd-down clean
 
 help: ## Lista os alvos
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -41,7 +41,10 @@ typecheck: ## Typecheck do frontend
 test-web: ## Testes do frontend (Vitest)
 	cd $(FRONTEND) && npm test
 
-check: vet lint test-race typecheck test-web ## Tudo o que roda antes de um commit (= CI)
+contrast: ## Contraste AA dos 15 temas
+	cd $(FRONTEND) && npm run -s contrast
+
+check: vet lint test-race typecheck test-web contrast ## Tudo o que roda antes de um commit (= CI)
 
 bindings: ## Regenera os bindings TypeScript
 	wails3 generate bindings -clean=true -ts -i

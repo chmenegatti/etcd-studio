@@ -45,7 +45,7 @@ export function HistoryPanel({ connId, keyId, version, onOpen, onClose }: Props)
           <X className="h-3.5 w-3.5" />
         </Button>
       </div>
-      <p className="border-b border-line px-3 py-2 text-[11px] leading-4 text-faint">{t("history.hint")}</p>
+      <p className="border-b border-line px-3 py-2 text-2xs leading-4 text-faint">{t("history.hint")}</p>
       <div className="min-h-0 flex-1 overflow-auto">
         {list && !list.enabled && (
           <p className="flex items-start gap-2 p-3 text-xs text-muted">
@@ -64,7 +64,7 @@ export function HistoryPanel({ connId, keyId, version, onOpen, onClose }: Props)
               <span className="font-medium text-fg">{t(`history.action.${e.action}` as MessageKey)}</span>
               <span className="ml-auto text-faint">{fmt.format(new Date(e.at))}</span>
             </span>
-            <span className="font-mono text-[11px] text-muted">
+            <span className="font-mono text-2xs text-muted">
               {e.revBefore ? `rev ${e.revBefore}` : "—"} → {e.revAfter ? `rev ${e.revAfter}` : "—"}
               {" · "}
               {formatBytes(e.hasAfter ? e.sizeAfter : e.sizeBefore, locale)}

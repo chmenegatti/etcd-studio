@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
  * "Inactive" é o estado disabled.
  */
 export const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 rounded-lg border text-[13px] font-medium whitespace-nowrap transition-ui disabled:pointer-events-none disabled:border-line disabled:bg-transparent disabled:text-faint disabled:opacity-70",
+  "inline-flex items-center justify-center gap-1.5 rounded-lg border text-ui font-medium whitespace-nowrap transition-ui disabled:pointer-events-none disabled:border-line disabled:bg-transparent disabled:text-faint disabled:opacity-70",
   {
     variants: {
       variant: {

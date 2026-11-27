@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestSettingsServiceRoundTrip(t *testing.T) {
 		t.Fatalf("got %+v", out)
 	}
 	again, _ := svc.Get(ctx)
-	if again != out {
+	if !reflect.DeepEqual(again, out) {
 		t.Fatalf("persistido %+v, esperado %+v", again, out)
 	}
 }
@@ -52,7 +53,7 @@ func (failingStore) Save(s settings.Settings) (settings.Settings, error) {
 
 func TestSettingsServiceErrors(t *testing.T) {
 	svc := NewSettingsService(failingStore{}, quietLog())
-	if st, err := svc.Get(context.Background()); err != nil || st != settings.Defaults() {
+	if st, err := svc.Get(context.Background()); err != nil || !reflect.DeepEqual(st, settings.Defaults()) {
 		t.Fatalf("Get deve cair nos padrões: %+v %v", st, err)
 	}
 	if _, err := svc.Save(context.Background(), settings.Defaults()); domain.CodeOf(err) != domain.CodeInternal {

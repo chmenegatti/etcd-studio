@@ -3,75 +3,63 @@
 @import "@fontsource-variable/jetbrains-mono";
 
 /*
- * Tokens de tema. Todos os temas definem as mesmas variáveis; o Tailwind as
- * expõe como cores (bg-surface, text-muted, border-line…). Paleta do Studio
- * Dark extraída da referência em design/DESIGN.md.
+ * Tokens de tema. Os 15 temas ficam em src/lib/themes.ts e são aplicados como
+ * variáveis no <html> (lib/theme.ts). Aqui fica só o Studio Dark, usado no
+ * primeiro quadro antes das preferências carregarem. O Tailwind expõe as
+ * variáveis como cores (bg-surface, text-muted, border-line…).
  */
-:root,
-[data-theme="studio-dark"] {
+:root {
   color-scheme: dark;
   --bg: #101b2f;
   --bg-elevated: #1a2238;
   --surface: #202b49;
   --surface-hover: #293754;
-  --surface-glass: rgb(32 43 73 / 0.72);
+  --surface-glass: rgb(32 43 73 / 0.75);
   --border: #3a4666;
   --border-strong: #5b6686;
   --text: #e8edf7;
-  --text-muted: #8f99bb;
-  --text-faint: #6d779b;
+  --text-muted: #959fbf;
+  --text-faint: #8b95af;
   --track: #3d4a6c;
   --accent: #00b7be;
   --accent-fg: #04121c;
   --accent-from: #0090ca;
   --accent-via: #00b7be;
   --accent-to: #03d9b0;
-  --accent-2: #8661fb;
-  --accent-2-light: #9b77fe;
+  --accent-2: #7e57fb;
+  --accent-2-light: #9f7cfe;
   --accent-2-fg: #ffffff;
   --success: #03d9b0;
   --warning: #f59e0b;
-  --danger: #ef4444;
+  --danger: #ef6767;
   --env-dev: #22c55e;
   --env-hml: #f59e0b;
-  --env-qa: #3b82f6;
-  --env-prod: #ef4444;
+  --env-qa: #5994f6;
+  --env-prod: #ef6767;
   --shadow: 0 8px 28px rgb(0 0 0 / 0.35);
   --glow-accent: 0 0 0 1px rgb(0 183 190 / 0.55), 0 0 14px rgb(0 183 190 / 0.25);
-  --glow-accent-2: 0 0 0 1px rgb(134 97 251 / 0.6), 0 0 14px rgb(134 97 251 / 0.25);
+  --glow-accent-2: 0 0 0 1px rgb(126 87 251 / 0.6), 0 0 14px rgb(126 87 251 / 0.25);
+  /* Aparência (lib/theme.ts → appearanceVars) */
+  --panel-opacity: 0.75;
+  --ui-font: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --mono-font: "JetBrains Mono Variable", ui-monospace, monospace;
+  --fs-scale: 1;
+  --editor-font-size: 13px;
+  --editor-line-height: 1.55;
+  --icon-scale: 1;
 }
 
-[data-theme="studio-light"] {
-  color-scheme: light;
-  --bg: #eef1f8;
-  --bg-elevated: #f6f8fc;
-  --surface: #ffffff;
-  --surface-hover: #f0f3fa;
-  --surface-glass: rgb(255 255 255 / 0.8);
-  --border: #d7dcea;
-  --border-strong: #b3bbd2;
-  --text: #17203a;
-  --text-muted: #4f5a7a;
-  --text-faint: #7a84a3;
-  --track: #d7dcea;
-  --accent: #007f86;
-  --accent-fg: #ffffff;
-  --accent-from: #0077a8;
-  --accent-via: #00939a;
-  --accent-to: #00a884;
-  --accent-2: #6b46f0;
-  --accent-2-light: #8661fb;
-  --accent-2-fg: #ffffff;
-  --success: #008f73;
-  --warning: #b45309;
-  --danger: #dc2626;
-  --env-dev: #15803d;
-  --env-hml: #b45309;
-  --env-qa: #1d4ed8;
-  --env-prod: #dc2626;
-  --shadow: 0 8px 24px rgb(23 32 58 / 0.12);
-  --glow-accent: 0 0 0 1px rgb(0 127 134 / 0.5), 0 0 10px rgb(0 127 134 / 0.15);
-  --glow-accent-2: 0 0 0 1px rgb(107 70 240 / 0.5), 0 0 10px rgb(107 70 240 / 0.15);
+/* Densidade: o espaçamento do Tailwind inteiro sai de --spacing. */
+:root[data-density="compact"] {
+  --spacing: 0.215rem;
+}
+:root[data-density="comfortable"] {
+  --spacing: 0.285rem;
+}
+
+/* Tamanho dos ícones (lucide): zoom mexe no layout, sem sobrepor vizinhos. */
+svg.lucide {
+  zoom: var(--icon-scale);
 }
 
 @theme inline {
@@ -94,8 +82,18 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --font-sans: var(--ui-font);
+  --font-mono: var(--mono-font);
+  /* Tamanho de fonte configurável: todos os tamanhos escalam com --fs-scale. */
+  --text-3xs: calc(10px * var(--fs-scale));
+  --text-2xs: calc(11px * var(--fs-scale));
+  --text-xs: calc(12px * var(--fs-scale));
+  --text-ui: calc(13px * var(--fs-scale));
+  --text-sm: calc(14px * var(--fs-scale));
+  --text-base: calc(16px * var(--fs-scale));
+  --text-lg: calc(18px * var(--fs-scale));
+  --text-xl: calc(20px * var(--fs-scale));
+  --text-2xl: calc(24px * var(--fs-scale));
   --shadow-panel: var(--shadow);
   --shadow-glow: var(--glow-accent);
   --shadow-glow-2: var(--glow-accent-2);
@@ -125,7 +123,7 @@ body {
   background: linear-gradient(180deg, var(--bg-elevated) 0%, var(--bg) 60%);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: calc(13px * var(--fs-scale));
   -webkit-font-smoothing: antialiased;
   user-select: none;
   overflow: hidden;
@@ -170,4 +168,9 @@ body {
 :focus-visible {
   outline: 2px solid var(--accent-2);
   outline-offset: 1px;
+}
+
+/* Painéis em vidro: transparência configurável. */
+.bg-panel {
+  background-color: color-mix(in srgb, var(--bg-elevated) calc(var(--panel-opacity) * 100%), transparent);
 }

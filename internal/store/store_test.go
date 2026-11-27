@@ -158,3 +158,45 @@ func TestKeyPrefs(t *testing.T) {
 		t.Fatal("marcações sobraram após excluir a conexão")
 	}
 }
+
+func TestSessionRoundTripAndLimits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.json")
+	s := NewSession(path)
+	empty, err := s.Load()
+	if err != nil || len(empty.Tabs) != 0 || empty.ActiveTab != -1 || empty.Connected == nil || empty.Expanded == nil {
+		t.Fatalf("vazia: %+v %v", empty, err)
+	}
+	ref := "/a"
+	big := strings.Repeat("x", maxSessionRef+1)
+	in := Session{
+		Tabs: []SessionTab{
+			{Kind: "welcome"},
+			{Kind: "bogus"},
+			{Kind: "dir", ConnID: "c1", Ref: &ref, Back: []string{"/", big}},
+			{Kind: "key", ConnID: "c1", Ref: &big},
+		},
+		ActiveTab:  2,
+		ActiveConn: "c1",
+		Connected:  []string{"c1"},
+		Expanded:   map[string][]string{"c1": {"/", "/a/"}},
+	}
+	if _, err := s.Save(in); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Tabs) != 2 || got.Tabs[1].Kind != "dir" || *got.Tabs[1].Ref != "/a" || got.ActiveTab != 1 {
+		t.Fatalf("abas: %+v", got)
+	}
+	if len(got.Tabs[1].Back) != 1 || got.Expanded["c1"][1] != "/a/" {
+		t.Fatalf("histórico/expandidas: %+v", got)
+	}
+	if err := os.WriteFile(path, []byte("{x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if bad, err := s.Load(); err != nil || len(bad.Tabs) != 0 {
+		t.Fatalf("corrompida: %+v %v", bad, err)
+	}
+}

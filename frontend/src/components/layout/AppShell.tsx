@@ -45,6 +45,44 @@ export function AppShell() {
       else updateLayout({ [sizeKey]: Math.round(size.asPercentage * 10) / 10, [collapsedKey]: false });
     };
 
+  const sep = (key: string) => <Separator key={key} className={separator} />;
+  const sidebarPanel = (
+    <Panel
+      key="sidebar"
+      id="sidebar"
+      panelRef={sidebar}
+      defaultSize={`${layout.sidebarSize}`}
+      minSize="12"
+      maxSize="45"
+      collapsible
+      onResize={track("sidebarSize", "sidebarCollapsed")}
+    >
+      <Sidebar />
+    </Panel>
+  );
+  // painel de atividade embaixo (padrão) ou à direita do espaço de trabalho
+  const main = (
+    <Panel key="main" id="main" minSize="40">
+      <Group orientation={layout.panelSide === "right" ? "horizontal" : "vertical"}>
+        <Panel id="workspace" minSize="30">
+          <Workspace />
+        </Panel>
+        {sep("p")}
+        <Panel
+          id="bottom"
+          panelRef={panel}
+          defaultSize={`${layout.panelSize}`}
+          minSize="10"
+          maxSize="70"
+          collapsible
+          onResize={track("panelSize", "panelCollapsed")}
+        >
+          <BottomPanel />
+        </Panel>
+      </Group>
+    </Panel>
+  );
+
   return (
     <div
       className="flex h-full flex-col"
@@ -54,37 +92,7 @@ export function AppShell() {
     >
       <TopBar />
       <Group key={epoch} orientation="horizontal" className="min-h-0 flex-1">
-        <Panel
-          id="sidebar"
-          panelRef={sidebar}
-          defaultSize={`${layout.sidebarSize}`}
-          minSize="12"
-          maxSize="45"
-          collapsible
-          onResize={track("sidebarSize", "sidebarCollapsed")}
-        >
-          <Sidebar />
-        </Panel>
-        <Separator className={separator} />
-        <Panel id="main" minSize="40">
-          <Group orientation="vertical">
-            <Panel id="workspace" minSize="30">
-              <Workspace />
-            </Panel>
-            <Separator className={separator} />
-            <Panel
-              id="bottom"
-              panelRef={panel}
-              defaultSize={`${layout.panelSize}`}
-              minSize="10"
-              maxSize="70"
-              collapsible
-              onResize={track("panelSize", "panelCollapsed")}
-            >
-              <BottomPanel />
-            </Panel>
-          </Group>
-        </Panel>
+        {layout.sidebarSide === "right" ? [main, sep("s"), sidebarPanel] : [sidebarPanel, sep("s"), main]}
       </Group>
       <StatusBar />
     </div>

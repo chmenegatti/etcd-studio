@@ -275,6 +275,8 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 
 **Pronto quando:** toda ação dos menus está na palette; contraste AA dos 15 temas verificado por script; sessão reabre como foi fechada.
 
+**Concluída em 2026-11-26.** A palette monta os itens com as mesmas funções dos menus de contexto; um teste confere item a item (chave, pasta, conexão, barra lateral, grupos, aba). `npm run contrast` (também no `make check`) verifica 42 pares AA em cada um dos 15 temas. A sessão (abas, histórico da pasta, conexões abertas, pastas expandidas) reabre como foi fechada, em teste e no app real. Uma aba pode ser destacada em janela própria e voltar. Decisões em `docs/adr/0010`.
+
 ### Fase 4 — Diff entre ambientes e sincronização (Alta) — o diferencial
 
 #### E9 — Environment Diff

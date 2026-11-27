@@ -1,60 +1,38 @@
 import { useEffect } from "react";
-import type { MessageKey } from "@/lib/i18n";
-import { useLayout } from "@/stores/layout";
-import { useTabs } from "@/stores/tabs";
-import { useDialogs } from "@/stores/dialogs";
-import { requestCloseTab } from "@/features/editor/close-tab";
-import { openSearch } from "@/features/search/open-search";
-import { useSearch } from "@/stores/search";
+import { comboFromEvent } from "@/lib/keycombo";
+import { useSettings } from "@/stores/settings";
+import { commandDefs, keysOf } from "@/features/commands/commands";
 
-interface Shortcut {
-  combo: string;
-  label: MessageKey;
-  key: string;
-  shift?: boolean;
-  run: () => void;
+/** Enquanto a tela de atalhos grava uma combinação, os atalhos globais param. */
+export const recording = { active: false };
+
+/** Mapa combinação → comando, com os atalhos personalizados. */
+export function bindingMap(custom: Record<string, string | undefined> | null | undefined) {
+  const map = new Map<string, (typeof commandDefs)[number]>();
+  for (const def of commandDefs) {
+    const k = keysOf(def, custom);
+    if (k && !map.has(k)) map.set(k, def);
+  }
+  return map;
 }
 
-/** Atalhos globais. A lista é a fonte da tela de boas-vindas. */
-export const shortcuts: Shortcut[] = [
-  { combo: "Ctrl+N", key: "n", label: "shortcut.newConnection", run: () => useDialogs.getState().openEditor(null) },
-  {
-    combo: "Ctrl+L",
-    key: "l",
-    label: "shortcut.openPath",
-    run: () => document.getElementById("open-path")?.focus(),
-  },
-  { combo: "Ctrl+Shift+F", key: "f", shift: true, label: "shortcut.search", run: () => openSearch() },
-  { combo: "Ctrl+B", key: "b", label: "shortcut.toggleSidebar", run: () => useLayout.getState().toggleSidebar() },
-  { combo: "Ctrl+J", key: "j", label: "shortcut.togglePanel", run: () => useLayout.getState().togglePanel() },
-  { combo: "Ctrl+,", key: ",", label: "shortcut.settings", run: () => useTabs.getState().open("settings") },
-  {
-    combo: "Ctrl+W",
-    key: "w",
-    label: "shortcut.closeTab",
-    run: () => {
-      const { activeId } = useTabs.getState();
-      if (activeId) requestCloseTab(activeId); // pede confirmação se houver alteração não salva
-    },
-  },
-];
-
+/** Atalhos globais: saem dos comandos (features/commands) e das preferências. */
 export function useShortcuts() {
+  const custom = useSettings((s) => s.settings?.keybindings);
   useEffect(() => {
+    const map = bindingMap(custom);
     const onKey = (e: KeyboardEvent) => {
-      // F3 / Shift+F3: próximo/anterior resultado da busca, de qualquer aba.
-      // Dentro do editor, fica com o "buscar próximo" do CodeMirror.
-      if (e.key === "F3" && !e.ctrlKey && !e.altKey && !(e.target as HTMLElement)?.closest?.(".cm-editor")) {
-        if (useSearch.getState().step(e.shiftKey ? -1 : 1)) e.preventDefault();
-        return;
-      }
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-      const s = shortcuts.find((x) => x.key === e.key.toLowerCase() && !!x.shift === e.shiftKey);
-      if (!s) return;
+      if (recording.active || e.defaultPrevented) return;
+      const combo = comboFromEvent(e);
+      if (!combo) return;
+      const def = map.get(combo);
+      if (!def) return;
+      if (def.skipInEditor && (e.target as HTMLElement)?.closest?.(".cm-editor")) return;
+      if (def.enabled && !def.enabled()) return;
+      if (def.run() === false) return;
       e.preventDefault();
-      s.run();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [custom]);
 }
