@@ -29,6 +29,8 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let revision = 0;
 /** Gravações locais em andamento (o aviso "settings:changed" delas não é de outra janela). */
 let inflight = 0;
+/** Campos alterados aqui e ainda não confirmados pelo Go (prevalecem sobre os de outra janela). */
+const touched = new Set<keyof Settings>();
 
 export const useSettings = create<SettingsState>((set, get) => {
   const persist = (quiet: boolean) => {
@@ -41,7 +43,10 @@ export const useSettings = create<SettingsState>((set, get) => {
       inflight++;
       try {
         const saved = await SettingsService.Save(current);
-        if (sent === revision) set({ settings: saved });
+        if (sent === revision) {
+          set({ settings: saved });
+          touched.clear();
+        }
         if (!quiet) useActivity.getState().notify("success", t("toast.saved"));
       } catch (err) {
         useActivity.getState().notify("error", t("toast.saveFailed"), errorDetail(err));
@@ -64,6 +69,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       const current = get().settings;
       if (!current) return;
       revision++;
+      for (const k of Object.keys(patch)) touched.add(k as keyof Settings);
       set({ settings: { ...current, ...patch } });
       persist(!!opts?.quiet);
     },
@@ -71,6 +77,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       const current = get().settings;
       if (!current) return;
       revision++;
+      touched.add("layout");
       set({ settings: { ...current, layout: { ...current.layout, ...patch } } });
       persist(true);
     },
@@ -78,6 +85,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       const current = get().settings;
       if (!current) return;
       revision++;
+      touched.add("layout");
       set((s) => ({ settings: { ...current, layout: { ...current.layout, ...patch } }, layoutEpoch: s.layoutEpoch + 1 }));
       persist(true);
     },
@@ -86,6 +94,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       const current = get().settings;
       if (!current) return;
       revision++;
+      touched.add("layout");
       set((s) => ({ settings: { ...current, layout: defaults.layout }, layoutEpoch: s.layoutEpoch + 1 }));
       persist(true);
       useActivity.getState().notify("success", t("toast.layoutReset"));
@@ -120,15 +129,29 @@ export function useResolvedTheme(): Theme {
 
 /**
  * Preferências gravadas em outra janela (principal ↔ destacadas): aplica sem
- * gravar de novo. Ignora enquanto há gravação local pendente.
+ * gravar de novo. Com gravação local pendente ou em andamento, junta: os
+ * campos alterados aqui prevalecem, os outros vêm da outra janela, e o
+ * resultado é gravado (as duas janelas convergem para a mesma combinação).
  */
 export function listenSettingsChanges(): () => void {
   return Events.On("settings:changed", (ev) => {
-    const next = ev.data as Settings;
+    const remote = ev.data as Settings;
     const cur = useSettings.getState().settings;
-    if (!next || saveTimer !== undefined || inflight > 0 || JSON.stringify(cur) === JSON.stringify(next)) return;
+    if (!remote || !cur || JSON.stringify(cur) === JSON.stringify(remote)) return;
+    const local = saveTimer !== undefined || inflight > 0;
+    const next = { ...remote } as Record<keyof Settings, unknown>;
+    if (local) for (const k of touched) next[k] = cur[k];
+    const merged = next as unknown as Settings;
+    if (local && JSON.stringify(merged) === JSON.stringify(cur)) return; // eco da própria gravação
     // disposição trocada noutra janela: remonta os painéis, como em updateLayoutShape
     const shape = (x: Settings | null) => `${x?.layout?.sidebarSide}|${x?.layout?.panelSide}`;
-    useSettings.setState((s) => ({ settings: next, layoutEpoch: s.layoutEpoch + (shape(cur) !== shape(next) ? 1 : 0) }));
+    if (!local) {
+      useSettings.setState((s) => ({ settings: merged, layoutEpoch: s.layoutEpoch + (shape(cur) !== shape(merged) ? 1 : 0) }));
+      return;
+    }
+    // grava a junção (a resposta da gravação em andamento, sem os campos da outra janela, é descartada)
+    useSettings.setState((s) => ({ layoutEpoch: s.layoutEpoch + (shape(cur) !== shape(merged) ? 1 : 0) }));
+    useSettings.setState({ settings: merged });
+    useSettings.getState().update({}, { quiet: true });
   });
 }

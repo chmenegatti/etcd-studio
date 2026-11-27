@@ -62,4 +62,25 @@ describe("settings store", () => {
     expect(useSettings.getState().layoutEpoch).toBe(epoch + 1);
     off();
   });
+
+  it("alteração simultânea em duas janelas: junta os campos e grava a junção", async () => {
+    vi.useFakeTimers();
+    const off = listenSettingsChanges();
+    const base = useSettings.getState().settings!;
+    useSettings.getState().update({ language: "en" }, { quiet: true }); // pendente aqui
+    handlers["settings:changed"]({ data: { ...base, theme: "ember" } }); // outra janela gravou o tema
+    expect(useSettings.getState().settings).toMatchObject({ language: "en", theme: "ember" });
+    await vi.advanceTimersByTimeAsync(400);
+    const sent = pending.shift()!;
+    expect(sent.st).toMatchObject({ language: "en", theme: "ember" });
+
+    // gravação em andamento + aviso de outra janela: a resposta antiga não desfaz a junção, e a junção é regravada
+    handlers["settings:changed"]({ data: { ...sent.st, language: base.language, treeSort: "name" } });
+    sent.resolve(sent.st);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(useSettings.getState().settings).toMatchObject({ language: "en", theme: "ember", treeSort: "name" });
+    expect(pending.shift()!.st).toMatchObject({ language: "en", theme: "ember", treeSort: "name" });
+    off();
+    vi.useRealTimers();
+  });
 });

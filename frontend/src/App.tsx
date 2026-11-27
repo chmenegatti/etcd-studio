@@ -19,7 +19,7 @@ import { ExportProgress } from "@/features/transfer/ExportProgress";
 import { PromptDialog } from "@/features/connections/PromptDialog";
 import { HostKeyDialog } from "@/features/connections/HostKeyDialog";
 import { CommandPalette } from "@/features/commands/CommandPalette";
-import { listenDetachedWindows } from "@/features/windows/detach";
+import { listenCloseRequests, listenDetachedWindows, trackUnsaved } from "@/features/windows/detach";
 import { startSession } from "@/features/session/session";
 
 export function App() {
@@ -41,12 +41,8 @@ export function App() {
     });
     // a sessão precisa das preferências (reabrir ou não) e das conexões (as que ainda existem)
     void Promise.all([settings, conns]).then(() => startSession());
-    const offWindows = listenDetachedWindows();
-    const offSettings = listenSettingsChanges();
-    return () => {
-      offWindows();
-      offSettings();
-    };
+    const offs = [listenDetachedWindows(), listenSettingsChanges(), trackUnsaved("main"), listenCloseRequests("main")];
+    return () => offs.forEach((off) => off());
   }, [load, loadConnections]);
 
   useEffect(() => {

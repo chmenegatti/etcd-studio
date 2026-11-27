@@ -92,9 +92,17 @@ Critérios: toda ação dos menus está na palette; contraste AA dos 15 temas ve
   - "Voltar para a janela principal" devolve a aba **como está agora**: a pasta pode ter navegado.
 - Fechar a janela destacada pelo sistema avisa a principal (`window:detached-closed`): a aba vai para "reabrir aba fechada".
 - Fechar a janela principal fecha as destacadas.
+- **Edições não salvas ao fechar uma janela** (revisão da E8):
+  - cada janela informa ao Go se tem edições não salvas (`WindowService.SetDirty`);
+  - um hook do Wails no fechamento (botão do sistema, Alt+F4, `Close`) cancela e emite `window:confirm-close` para a janela;
+  - a janela pergunta. A principal também conta as destacadas com edições, porque fecham junto. "Fechar e descartar" chama `ConfirmClose`, que libera aquele fechamento uma vez;
+  - fechar a aba (Ctrl+W, botão) já pergunta. Na janela destacada ela fecha a janela por `ConfirmClose`, sem perguntar de novo;
+  - "voltar para a principal" e o fechamento das destacadas junto com a principal não perguntam (a principal já perguntou).
+  - O hook e o fechamento das destacadas ficam em funções do pacote (`ShouldCloseWindow`, `CloseDetachedWindows`), não em métodos: métodos do serviço viram bindings do frontend.
+- A aba da janela destacada que navega é informada ao Go (`UpdateTab`, evento `window:tab-changed`). A sessão e "reabrir aba fechada" usam a aba atual, não a de quando foi destacada.
 - Aba com edição não salva não é destacada nem volta. É preciso salvar ou descartar antes.
 - As abas destacadas entram na sessão e voltam como abas da janela principal.
-- **Preferências entre janelas**: cada gravação emite `settings:changed`. As outras janelas aplicam sem gravar de novo, e quem tem gravação local pendente ou em andamento ignora o aviso. Se a disposição (lado da barra lateral ou do painel) mudou, os painéis remontam, como na troca local.
+- **Preferências entre janelas**: cada gravação emite `settings:changed`. As outras janelas aplicam sem gravar de novo. Quem tem gravação local pendente ou em andamento junta: os campos alterados ali prevalecem, os outros vêm da outra janela, e a junção é gravada. Mudanças simultâneas em campos diferentes não se perdem (no mesmo campo vale a última). Se a disposição (lado da barra lateral ou do painel) mudou, os painéis remontam, como na troca local.
 - **Comandos só da janela principal** (`mainOnly`): abas (reabrir, próxima/anterior, fechar as outras/todas, destacar) e layout não aparecem na palette nem disparam por atalho na janela destacada. "Destacar" ali deixava a janela vazia, com a aba numa terceira janela que a principal não conhecia.
 
 ## Consequências
@@ -103,8 +111,7 @@ Critérios: toda ação dos menus está na palette; contraste AA dos 15 temas ve
 - A lista de comandos é a fonte da tela inicial (atalhos), dos atalhos globais, da palette e da tela de atalhos.
 - A transparência é dos painéis sobre o fundo do app. A janela continua opaca (transparência nativa depende do compositor de cada sistema).
 - Destacar o painel inferior (atividade/operações) não foi feito; só abas.
-- Fechar uma janela pelo sistema (a principal ou uma destacada) não pergunta sobre edições não salvas; vale desde a E4 para a principal. Fechar a aba (Ctrl+W, botão) pergunta.
-- A aba de uma janela destacada fechada pelo sistema vai para "reabrir aba fechada" como foi destacada (sem a navegação feita na janela).
+- Um app encerrado sem fechar a janela (sinal do sistema, `app.Quit`) não pergunta sobre edições não salvas.
 - Verificação no app real feita pelo DOM e pelo log, porque a tela do sistema estava bloqueada para capturas:
   - a palette lista 79 itens (editor, item, conexão, explorador, busca, exibir, geral, abas, tema) e o filtro funciona;
   - o tema pela palette troca as variáveis;
@@ -113,3 +120,4 @@ Critérios: toda ação dos menus está na palette; contraste AA dos 15 temas ve
   - o atalho trocado para Alt+W fecha a aba e o Ctrl+W deixa de fechar; o conflito é detectado;
   - a sessão reabre abas, conexão, editor e árvore expandida;
   - a aba destacada abre noutra janela, Ctrl+, nela abre Preferências na principal, e "voltar" devolve a aba; fechar a janela permite reabrir com Ctrl+Shift+T.
+  - com edição não salva, fechar a principal pergunta; "Cancelar" mantém a janela e a edição, "Fechar e descartar" encerra o app (`ETCD_STUDIO_CLOSE_AT` pede o fechamento como o botão do sistema).

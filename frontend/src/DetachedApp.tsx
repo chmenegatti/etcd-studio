@@ -28,7 +28,7 @@ import { ChangePreviewDialog } from "@/features/batch/ChangePreviewDialog";
 import { ImportDialog } from "@/features/transfer/ImportDialog";
 import { ExportProgress } from "@/features/transfer/ExportProgress";
 import { CommandPalette } from "@/features/commands/CommandPalette";
-import { parseSpec, tabOf, windowTitle } from "@/features/windows/detach";
+import { listenCloseRequests, parseSpec, specJSON, tabOf, trackUnsaved, windowTitle } from "@/features/windows/detach";
 
 /**
  * Janela destacada: mostra uma aba só. Abrir outra coisa (uma chave a partir
@@ -50,13 +50,15 @@ export function DetachedApp({ spec: raw, win }: { spec: string; win: string }) {
       tabs: [tab],
       activeId: tab.id,
       open: (kind, connId, ref) => void Events.Emit("window:open-tab", JSON.stringify({ kind, connId, ref })),
-      close: () => void Window.Close(),
+      // fechar a aba já perguntou sobre edições não salvas: fecha sem perguntar de novo
+      close: () => void WindowService.ConfirmClose(win),
     });
     if (spec.connId) useConnections.getState().setActive(spec.connId);
     void useSettings.getState().load();
     useConnections.getState().load().catch((err) => useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err)));
-    return listenSettingsChanges();
-  }, [spec]);
+    const offs = [listenSettingsChanges(), trackUnsaved(win), listenCloseRequests(win)];
+    return () => offs.forEach((off) => off());
+  }, [spec, win]);
 
   useEffect(() => {
     if (appearance) applyDocument(theme, appearance, locale, animations);
@@ -64,6 +66,10 @@ export function DetachedApp({ spec: raw, win }: { spec: string; win: string }) {
 
   const tab = useTabs((s) => s.tabs[0]);
   const conn = useConnections((s) => s.connections.find((c) => c.id === spec?.connId));
+  // a pasta navegou: a principal guarda a aba atual (sessão, reabrir aba fechada)
+  useEffect(() => {
+    if (tab) void WindowService.UpdateTab(win, specJSON(tab)).catch(() => {});
+  }, [tab, win]);
   useEffect(() => {
     if (spec && loaded) void Window.SetTitle(windowTitle({ ...spec, ref: tab?.ref }));
   }, [spec, tab?.ref, conn?.name, loaded]);
@@ -107,7 +113,7 @@ function DetachedBar({ win }: { win: string }) {
     }
     // a aba volta como está agora (a pasta pode ter navegado)
     try {
-      await WindowService.Reattach(win, JSON.stringify({ kind: tab.kind, connId: tab.connId, ref: tab.ref, back: tab.back, forward: tab.forward }));
+      await WindowService.Reattach(win, specJSON(tab));
     } catch (err) {
       useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err));
     }

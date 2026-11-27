@@ -32,6 +32,8 @@ func init() {
 	application.RegisterEvent[service.TransferProgress](service.EventTransferProgress)
 	application.RegisterEvent[service.DetachedWindow](service.EventWindowReattach)
 	application.RegisterEvent[service.DetachedWindow](service.EventWindowClosed)
+	application.RegisterEvent[service.DetachedWindow](service.EventWindowTabChanged)
+	application.RegisterEvent[service.CloseRequest](service.EventWindowConfirmClose)
 	application.RegisterEvent[settings.Settings](service.EventSettingsChanged)
 	// emitido pelo frontend da janela destacada: abrir aba na principal (descrição em JSON)
 	application.RegisterEvent[string](service.EventWindowOpenTab)
@@ -138,7 +140,7 @@ func run() error {
 		}
 	})
 	sessionSvc := service.NewSessionService(store.NewSession(paths.SessionFile()), log)
-	windowSvc := service.NewWindowService(windowHost{func() *application.App { return app }}, func(name string, d service.DetachedWindow) {
+	windowSvc := service.NewWindowService(windowHost{func() *application.App { return app }}, func(name string, d any) {
 		if app != nil {
 			app.Event.Emit(name, d)
 		}
@@ -187,7 +189,7 @@ func run() error {
 	})
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:             "main",
+		Name:             service.MainWindow,
 		Title:            "ETCD Studio",
 		Width:            1400,
 		Height:           880,
@@ -196,8 +198,14 @@ func run() error {
 		BackgroundColour: application.NewRGB(0x10, 0x1b, 0x2f), // --bg do Studio Dark
 		URL:              "/",
 	})
+	// Edições não salvas (aqui ou nas destacadas): pergunta antes de fechar.
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if !service.ShouldCloseWindow(windowSvc, service.MainWindow) {
+			e.Cancel()
+		}
+	})
 	// Fechar a janela principal fecha as destacadas (e o app sai com a última).
-	win.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { go windowSvc.CloseAll() })
+	win.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { go service.CloseDetachedWindows(windowSvc) })
 	attachDevScript(app, win, log)
 
 	if err := app.Run(); err != nil {
@@ -223,7 +231,7 @@ func (f fileManager) OpenFileManager(path string, selectFile bool) error {
 // windowHost abre e fecha as janelas destacadas (vários monitores).
 type windowHost struct{ app func() *application.App }
 
-func (h windowHost) Open(name, title, url string, onClosed func()) {
+func (h windowHost) Open(name, title, url string, shouldClose func() bool, onClosed func()) {
 	w := h.app().Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             name,
 		Title:            title,
@@ -233,6 +241,11 @@ func (h windowHost) Open(name, title, url string, onClosed func()) {
 		MinHeight:        420,
 		BackgroundColour: application.NewRGB(0x10, 0x1b, 0x2f),
 		URL:              url,
+	})
+	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if !shouldClose() {
+			e.Cancel()
+		}
 	})
 	w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { onClosed() })
 }

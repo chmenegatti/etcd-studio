@@ -5,6 +5,7 @@ import { displayOf } from "@/lib/keys";
 import { errorDetail, errorKey } from "@/lib/errors";
 import { useActivity } from "@/stores/activity";
 import { useConnections } from "@/stores/connections";
+import { useDialogs } from "@/stores/dialogs";
 import { useEditors } from "@/stores/editors";
 import { t } from "@/stores/settings";
 import { tabId, useTabs, type Tab, type TabKind } from "@/stores/tabs";
@@ -15,6 +16,11 @@ export type TabSpec = Pick<Tab, "kind" | "connId" | "ref" | "back" | "forward">;
 /** Esta é uma janela destacada (`?detached=`)? */
 export function isDetachedWindow(): boolean {
   return new URLSearchParams(location.search).has("detached");
+}
+
+/** Nome desta janela no Go ("main" ou o `win` da destacada). */
+export function windowName(): string {
+  return isDetachedWindow() ? (new URLSearchParams(location.search).get("win") ?? "") : "main";
 }
 
 const detachable: TabKind[] = ["key", "dir", "search", "connection", "settings"];
@@ -63,7 +69,7 @@ export async function detachTab(tab: Tab) {
   }
   try {
     const spec = specOf(tab);
-    const name = await WindowService.Detach(JSON.stringify(spec), windowTitle(spec));
+    const name = await WindowService.Detach(specJSON(tab), windowTitle(spec));
     useWindows.setState((s) => ({ detached: [...s.detached, { name, tab }] }));
     // sai da principal sem ir para "reabrir aba fechada"
     useTabs.setState((s) => {
@@ -75,6 +81,42 @@ export async function detachTab(tab: Tab) {
   } catch (err) {
     useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err));
   }
+}
+
+/** Descrição da aba em JSON (o que vai e volta entre as janelas). */
+export const specJSON = (tab: Tab) => JSON.stringify(specOf(tab));
+
+/**
+ * Informa ao Go se esta janela tem edições não salvas: fechar a janela (botão
+ * do sistema, ou a principal levando as destacadas) passa a perguntar.
+ */
+export function trackUnsaved(name: string): () => void {
+  let last = false;
+  const report = (dirty: Record<string, boolean>) => {
+    const has = Object.keys(dirty).length > 0;
+    if (has === last) return;
+    last = has;
+    void WindowService.SetDirty(name, has).catch(() => {});
+  };
+  report(useEditors.getState().dirty);
+  return useEditors.subscribe((s) => report(s.dirty));
+}
+
+/** O Go barrou o fechamento desta janela: pergunta e, se confirmar, fecha. */
+export function listenCloseRequests(name: string): () => void {
+  return Events.On("window:confirm-close", (ev) => {
+    const r = ev.data as { name: string; here: boolean; others: number };
+    if (r.name !== name) return;
+    void Window.Focus();
+    const parts = [r.here && t("window.closeDirtyHere"), r.others > 0 && t("window.closeDirtyOthers", { n: r.others })].filter(Boolean);
+    useDialogs.getState().askConfirm({
+      title: t("window.closeDirtyTitle"),
+      message: parts.join(" "),
+      confirmLabel: t("window.closeDirtyConfirm"),
+      danger: true,
+      onConfirm: () => void WindowService.ConfirmClose(name),
+    });
+  });
 }
 
 const forget = (name: string) => useWindows.setState((s) => ({ detached: s.detached.filter((d) => d.name !== name) }));
@@ -97,6 +139,12 @@ export function listenDetachedWindows(): () => void {
       forget(d.name);
       // fechar a janela é fechar a aba: dá para reabrir com Ctrl+Shift+T
       if (spec) useTabs.setState((s) => ({ closed: [...s.closed, tabOf(spec)].slice(-20) }));
+    }),
+    // a aba da destacada navegou: é a atual que entra na sessão
+    Events.On("window:tab-changed", (ev) => {
+      const d = ev.data as { name: string; tab: string };
+      const spec = parseSpec(d.tab);
+      if (spec) useWindows.setState((s) => ({ detached: s.detached.map((x) => (x.name === d.name ? { ...x, tab: tabOf(spec) } : x)) }));
     }),
     Events.On("window:open-tab", (ev) => {
       const spec = parseSpec(ev.data as string);
