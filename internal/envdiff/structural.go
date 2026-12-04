@@ -33,7 +33,7 @@ const (
 
 // Diff compara dois valores JSON/YAML campo a campo. Mudanças em campos
 // ignorados (padrões já filtrados para a chave) vêm marcadas.
-func Diff(a, b []byte, pats [][]string) Structural {
+func Diff(a, b []byte, pats []Pattern) Structural {
 	ta, okA := parseTree(a)
 	tb, okB := parseTree(b)
 	if !okA || !okB {
@@ -45,7 +45,7 @@ func Diff(a, b []byte, pats [][]string) Structural {
 }
 
 type differ struct {
-	pats [][]string
+	pats []Pattern
 	out  Structural
 }
 

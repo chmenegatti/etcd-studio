@@ -118,8 +118,11 @@ describe("Environment Diff", () => {
     rtl.fireEvent.click(rtl.screen.getByText("db"));
     await rtl.screen.findByText("/host");
     expect(rtl.screen.getByText("mudou desde a comparação")).toBeTruthy();
-    rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "Ignorar este campo nas comparações" }));
-    await rtl.waitFor(() => expect(calls.find((c) => c[0] === "SaveIgnoreRules")?.[1]).toEqual([{ prefix: "", pattern: "/host" }]));
+    // escopo do campo ignorado: todas as chaves ou só esta (sem pasta: "db" está na raiz)
+    rtl.fireEvent.keyDown(rtl.screen.getByRole("button", { name: "Ignorar este campo nas comparações" }), { key: "Enter" });
+    expect((await rtl.screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual(["Ignorar em todas as chaves", "Ignorar só em db"]);
+    rtl.fireEvent.click(rtl.screen.getByRole("menuitem", { name: "Ignorar só em db" }));
+    await rtl.waitFor(() => expect(calls.find((c) => c[0] === "SaveIgnoreRules")?.[1]).toEqual([{ prefix: "db", pattern: "/host" }]));
 
     await d.useEnvDiff.getState().exportAs("html", true);
     expect(calls.find((c) => c[0] === "Export")).toEqual(["Export", "7", "/tmp/r.html", "html", true]);
@@ -168,5 +171,25 @@ describe("Environment Diff", () => {
     // comparação já descartada no backend: fica só o formulário
     await d.useEnvDiff.getState().restore(JSON.stringify({ ...JSON.parse(snap), diffId: "99" }));
     expect([d.useEnvDiff.getState().diffId, d.useEnvDiff.getState().state, d.useEnvDiff.getState().sides[0].path]).toEqual([null, "idle", "/app/dev"]);
+  });
+
+  it("diferença só de formatação é explicada no diff estrutural", async () => {
+    const rtl = await import("@testing-library/react");
+    const { StructuralViewForTest } = await import("./DiffTab");
+    rtl.render(<StructuralViewForTest changes={[]} ok truncated={false} formattingOnly scopes={[]} onIgnore={() => {}} />);
+    expect(rtl.screen.getByText(/diferem só na formatação/)).toBeTruthy();
+    rtl.cleanup();
+  });
+
+  it("busca levada para outra janela volta com o formulário e busca de novo", async () => {
+    const search = await import("@/stores/search");
+    search.useSearch.setState({ form: { ...search.defaultForm(), text: "", connIds: ["dev"] }, order: ["dev"] });
+    const snap = search.searchSnapshot();
+    expect(JSON.parse(snap)).toMatchObject({ ran: true, form: { connIds: ["dev"] } });
+    const start = vi.spyOn(search.useSearch.getState(), "start");
+    search.useSearch.setState({ form: search.defaultForm(), order: [] });
+    search.useSearch.getState().restore(snap);
+    expect(search.useSearch.getState().form.connIds).toEqual(["dev"]);
+    expect(start).toHaveBeenCalled();
   });
 });

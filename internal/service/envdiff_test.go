@@ -183,6 +183,18 @@ func TestEnvDiffServiceFlow(t *testing.T) {
 		t.Fatalf("valores do backup %+v", vc.Values)
 	}
 
+	// arquivo grande: valores não ficam na memória; abrir a linha relê o arquivo
+	d3 := svc.get(st3.DiffID)
+	saved := d3.files[0]
+	d3.files[0] = nil
+	if vc, _ := svc.Values(ctx, st3.DiffID, explorer.ID("same")); vc.Values[0].Text != "antigo" || !vc.Values[0].Present {
+		t.Fatalf("relendo o backup %+v", vc.Values)
+	}
+	d3.files[0] = saved
+	if fileValues([]envdiff.Entry{{Key: "/a/x", Value: make([]byte, maxFileValues)}}, "/a/") != nil {
+		t.Fatal("acima do teto não deveria guardar valores")
+	}
+
 	// retomar em outra janela: lados e andamento pelo ID
 	if stt, err := svc.Status(ctx, st3.DiffID); err != nil || stt.Update.State != "done" || stt.Sides[0].File != path || stt.Update.Progress.Counts.Different != 1 {
 		t.Fatalf("status %+v %v", stt, err)

@@ -59,6 +59,18 @@ interface SearchState {
   openResult: (i: number) => void;
   /** Próximo/anterior a partir do cursor, abrindo a chave (F3 / Shift+F3). */
   step: (delta: number) => boolean;
+  /**
+   * Retoma a busca de outra janela (aba destacada ou que voltou). Os
+   * resultados só existem na janela que buscou: com busca feita, busca de
+   * novo (só leitura, com os mesmos tetos).
+   */
+  restore: (snapshot: string) => void;
+}
+
+/** O que a aba de busca leva ao mudar de janela. */
+export function searchSnapshot(): string {
+  const { form, order } = useSearch.getState();
+  return JSON.stringify({ form, ran: order.length > 0 });
 }
 
 export const defaultForm = (): SearchForm => ({
@@ -122,6 +134,16 @@ export const useSearch = create<SearchState>((set, get) => {
     cursor: -1,
     saved: { recent: [], favorites: [] },
     setForm: (patch) => set((s) => ({ form: { ...s.form, ...patch } })),
+    restore: (raw) => {
+      try {
+        const snap = JSON.parse(raw) as { form?: Partial<SearchForm>; ran?: boolean };
+        if (!snap.form || typeof snap.form !== "object") return;
+        set({ form: { ...defaultForm(), ...snap.form } });
+        if (snap.ran) void get().start();
+      } catch {
+        /* estado inválido: fica o formulário atual */
+      }
+    },
     start: async () => {
       const { form, searchId } = get();
       if (!form.text || form.connIds.length === 0) return;

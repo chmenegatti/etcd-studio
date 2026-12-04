@@ -10,11 +10,13 @@ import { useEditors } from "@/stores/editors";
 import { t } from "@/stores/settings";
 import { tabId, useTabs, type Tab, type TabKind } from "@/stores/tabs";
 import { diffSnapshot, useEnvDiff } from "@/stores/envdiff";
+import { searchSnapshot, useSearch } from "@/stores/search";
 
 /**
  * Descrição da aba que vai para outra janela (e volta). `state` leva o que a
  * aba guarda fora dela (comparação de ambientes: formulário e ID da
- * comparação); não entra na identidade da aba.
+ * comparação; busca: formulário, refeita na outra janela); não entra na
+ * identidade da aba.
  */
 export type TabSpec = Pick<Tab, "kind" | "connId" | "ref" | "back" | "forward"> & { state?: string };
 
@@ -37,12 +39,15 @@ export function canDetach(tab: Tab): boolean {
 export function specOf(tab: Tab): TabSpec {
   const spec: TabSpec = { kind: tab.kind, connId: tab.connId, ref: tab.ref, back: tab.back, forward: tab.forward };
   if (tab.kind === "diff") spec.state = diffSnapshot();
+  if (tab.kind === "search") spec.state = searchSnapshot();
   return spec;
 }
 
 /** A aba chegou de outra janela: retoma o que ela levou. */
 export function restoreSpecState(spec: TabSpec) {
-  if (spec.kind === "diff" && spec.state) void useEnvDiff.getState().restore(spec.state);
+  if (!spec.state) return;
+  if (spec.kind === "diff") void useEnvDiff.getState().restore(spec.state);
+  if (spec.kind === "search") useSearch.getState().restore(spec.state);
 }
 
 export function tabOf(spec: TabSpec): Tab {

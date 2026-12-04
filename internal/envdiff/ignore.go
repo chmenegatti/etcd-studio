@@ -17,6 +17,8 @@ import (
 // da chave relativa à pasta comparada ("" = todas as chaves); Pattern é um
 // JSON Pointer com curingas por segmento: "*" casa um segmento, "**" casa
 // zero ou mais. Ex.: "/metadata/updatedAt", "/items/*/id", "/**/timestamp".
+// Campo chamado "*" de verdade se escreve "~2" (extensão: "~2" é um "*"
+// literal, como "~1" é a "/").
 type Rule struct {
 	Prefix  string `json:"prefix"`
 	Pattern string `json:"pattern"`
@@ -46,7 +48,7 @@ func ValidateRules(rules []Rule) ([]Rule, error) {
 			continue
 		}
 		if !strings.HasPrefix(r.Pattern, "/") || len(r.Pattern) > maxRuleLength || len(r.Prefix) > maxRuleLength ||
-			countSeg(pointerSegments(r.Pattern), "**") > maxDeepWildcards {
+			countDeep(compilePattern(r.Pattern)) > maxDeepWildcards {
 			return nil, domain.NewError(domain.CodeInvalidArgument, "campo ignorado inválido (use um JSON Pointer, ex.: /metadata/updatedAt)").WithDetail("pattern", r.Pattern)
 		}
 		if !seen[r] {
@@ -57,79 +59,115 @@ func ValidateRules(rules []Rule) ([]Rule, error) {
 	return out, nil
 }
 
-func countSeg(segs []string, s string) int {
+func countDeep(p Pattern) int {
 	n := 0
-	for _, x := range segs {
-		if x == s {
+	for _, x := range p {
+		if x.wild == wildDeep {
 			n++
 		}
 	}
 	return n
 }
 
+// Pattern é um padrão compilado: nomes literais e curingas separados (um
+// campo chamado "*" não vira curinga).
+type Pattern []seg
+
+type seg struct {
+	name string
+	wild uint8
+}
+
+const (
+	wildNone uint8 = iota
+	wildOne        // "*"
+	wildDeep       // "**"
+)
+
+// compilePattern: "*" e "**" sozinhos no segmento são curingas; o resto é
+// nome (com ~0, ~1 e ~2 desfeitos).
+func compilePattern(p string) Pattern {
+	if p == "" || p == "/" {
+		return Pattern{}
+	}
+	parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	out := make(Pattern, len(parts))
+	for i, raw := range parts {
+		switch raw {
+		case "*":
+			out[i] = seg{wild: wildOne}
+		case "**":
+			out[i] = seg{wild: wildDeep}
+		default:
+			out[i] = seg{name: unescapeSeg.Replace(raw)}
+		}
+	}
+	return out
+}
+
+var (
+	unescapeSeg = strings.NewReplacer("~1", "/", "~2", "*", "~0", "~")
+	escapeSeg   = strings.NewReplacer("~", "~0", "/", "~1")
+)
+
 // Matcher diz quais padrões valem para uma chave relativa.
 type Matcher struct{ rules []compiledRule }
 
 type compiledRule struct {
 	prefix string
-	segs   []string
+	pat    Pattern
 }
 
 // NewMatcher compila regras já validadas.
 func NewMatcher(rules []Rule) *Matcher {
 	m := &Matcher{}
 	for _, r := range rules {
-		m.rules = append(m.rules, compiledRule{prefix: r.Prefix, segs: pointerSegments(r.Pattern)})
+		m.rules = append(m.rules, compiledRule{prefix: r.Prefix, pat: compilePattern(r.Pattern)})
 	}
 	return m
 }
 
-// For devolve os padrões (em segmentos) que valem para a chave relativa.
-func (m *Matcher) For(rel string) [][]string {
+// For devolve os padrões que valem para a chave relativa.
+func (m *Matcher) For(rel string) []Pattern {
 	if m == nil {
 		return nil
 	}
-	var out [][]string
+	var out []Pattern
 	for _, r := range m.rules {
 		if strings.HasPrefix(rel, r.prefix) {
-			out = append(out, r.segs)
+			out = append(out, r.pat)
 		}
 	}
 	return out
 }
 
-// pointerSegments divide um JSON Pointer ("/a/b~1c" → ["a", "b/c"]).
-func pointerSegments(p string) []string {
-	if p == "" || p == "/" {
-		return []string{}
-	}
-	parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
-	for i, s := range parts {
-		parts[i] = strings.NewReplacer("~1", "/", "~0", "~").Replace(s)
-	}
-	return parts
-}
-
-// pointer monta um JSON Pointer a partir dos segmentos.
+// pointer monta o caminho de um campo (JSON Pointer; um nome que é só "*"
+// ou "**" sai como "~2"/"~2~2" para não virar curinga ao ser ignorado).
 func pointer(path []string) string {
 	if len(path) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	esc := strings.NewReplacer("~", "~0", "/", "~1")
 	for _, s := range path {
 		b.WriteByte('/')
-		b.WriteString(esc.Replace(s))
+		switch s {
+		case "*":
+			b.WriteString("~2")
+		case "**":
+			b.WriteString("~2~2")
+		default:
+			b.WriteString(escapeSeg.Replace(s))
+		}
 	}
 	return b.String()
 }
 
 // matchPath: o caminho casa com o padrão (com "*" e "**").
-func matchPath(pat, path []string) bool {
+func matchPath(pat Pattern, path []string) bool {
 	if len(pat) == 0 {
 		return len(path) == 0
 	}
-	if pat[0] == "**" {
+	if pat[0].wild == wildDeep {
 		for i := 0; i <= len(path); i++ {
 			if matchPath(pat[1:], path[i:]) {
 				return true
@@ -140,13 +178,13 @@ func matchPath(pat, path []string) bool {
 	if len(path) == 0 {
 		return false
 	}
-	if pat[0] != "*" && pat[0] != path[0] {
+	if pat[0].wild != wildOne && pat[0].name != path[0] {
 		return false
 	}
 	return matchPath(pat[1:], path[1:])
 }
 
-func ignored(pats [][]string, path []string) bool {
+func ignored(pats []Pattern, path []string) bool {
 	for _, p := range pats {
 		if matchPath(p, path) {
 			return true
@@ -196,7 +234,7 @@ func parseTree(v []byte) (any, bool) {
 }
 
 // prune remove da árvore os nós que casam com os padrões.
-func prune(v any, path []string, pats [][]string) any {
+func prune(v any, path []string, pats []Pattern) any {
 	switch t := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(t))
@@ -262,7 +300,7 @@ func canonNumber(s string) string {
 // normHash é o hash do valor sem os campos ignorados (JSON canônico: chaves
 // ordenadas, sem espaços). ok=false quando não há regra para a chave ou o
 // valor não é estruturado: a comparação fica pelos bytes.
-func normHash(v []byte, pats [][]string) ([32]byte, bool) {
+func normHash(v []byte, pats []Pattern) ([32]byte, bool) {
 	if len(pats) == 0 {
 		return [32]byte{}, false
 	}

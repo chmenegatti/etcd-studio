@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { useShallow } from "zustand/react/shallow";
 import { AlertTriangle, ArrowLeftRight, Download, EyeOff, FileArchive, GitCompare, Loader2, Plus, Square, Trash2, X } from "lucide-react";
 import type { Change, Rule } from "@bindings/envdiff/models";
 import type { DiffRow, DiffSideInfo, SideValue } from "@bindings/service/models";
@@ -24,7 +25,7 @@ const fmtN = (n: number) => n.toLocaleString(currentLocale());
 /** Environment Diff (E9): compara pastas ou chaves entre ambientes e backups. */
 export function DiffTab() {
   const t = useT();
-  const st = useEnvDiff();
+  const st = useEnvDiff(useShallow((s) => ({ loadRules: s.loadRules, diffId: s.diffId, exportAs: s.exportAs, mode: s.mode, sides: s.sides, rules: s.rules, selected: s.selected, setMode: s.setMode, start: s.start, state: s.state })));
   const [showRules, setShowRules] = useState(false);
   useEffect(() => {
     void st.loadRules();
@@ -77,7 +78,7 @@ export function DiffTab() {
 
 function SidesForm() {
   const t = useT();
-  const { mode, sides, setSide, addSide, removeSide, swap, pickFile, start, cancel, state } = useEnvDiff();
+  const { mode, sides, setSide, addSide, removeSide, swap, pickFile, start, cancel, state } = useEnvDiff(useShallow((s) => ({ mode: s.mode, sides: s.sides, setSide: s.setSide, addSide: s.addSide, removeSide: s.removeSide, swap: s.swap, pickFile: s.pickFile, start: s.start, cancel: s.cancel, state: s.state })));
   const connections = useConnections((s) => s.connections);
   const statuses = useConnections((s) => s.statuses);
   const online = connections.filter((c) => ["connected", "reconnecting"].includes(connState(statuses[c.id])));
@@ -163,7 +164,7 @@ const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 function StatusLine() {
   const t = useT();
-  const { state, progress, info, error, mode } = useEnvDiff();
+  const { state, progress, info, error, mode } = useEnvDiff(useShallow((s) => ({ state: s.state, progress: s.progress, info: s.info, error: s.error, mode: s.mode })));
   if (state === "idle" || mode === "keys" && state !== "error") return null;
   return (
     <div role="status" className="flex flex-wrap items-center gap-3 text-xs text-muted">
@@ -186,7 +187,7 @@ const STATUS_FILTERS: StatusFilter[] = ["changes", "different", "onlySource", "o
 
 function Results() {
   const t = useT();
-  const { state, progress, filter, setFilter, rows, total, loadRows, loadingRows, info, selected, select, exportAs, diffId } = useEnvDiff();
+  const { state, progress, filter, setFilter, rows, total, loadRows, loadingRows, info, selected, select, exportAs, diffId } = useEnvDiff(useShallow((s) => ({ state: s.state, progress: s.progress, filter: s.filter, setFilter: s.setFilter, rows: s.rows, total: s.total, loadRows: s.loadRows, loadingRows: s.loadingRows, info: s.info, selected: s.selected, select: s.select, exportAs: s.exportAs, diffId: s.diffId })));
   const [onlyChanges, setOnlyChanges] = useState(true);
   const parent = useRef<HTMLDivElement>(null);
   const v = useVirtualizer({ count: rows.length, getScrollElement: () => parent.current, estimateSize: () => ROW, overscan: 12, initialRect: { width: 800, height: 600 } });
@@ -332,7 +333,7 @@ const editFormat = (f?: string): EditFormat => (EDIT_FORMATS.includes(f as EditF
 /** Valores da linha aberta: lado a lado, inline ou estrutural (origem × destino escolhido). */
 function Detail({ onClose }: { onClose: () => void }) {
   const t = useT();
-  const { compare, loadingValues, view, setView, target, setTarget, info, rows, selected, mode, ignoreField } = useEnvDiff();
+  const { compare, loadingValues, view, setView, target, setTarget, info, rows, selected, mode, ignoreField } = useEnvDiff(useShallow((s) => ({ compare: s.compare, loadingValues: s.loadingValues, view: s.view, setView: s.setView, target: s.target, setTarget: s.setTarget, info: s.info, rows: s.rows, selected: s.selected, mode: s.mode, ignoreField: s.ignoreField })));
   const row = rows.find((r) => r.relId === selected);
   const values = compare?.values ?? [];
   const a = values[0];
@@ -382,7 +383,14 @@ function Detail({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           {view === "structural" ? (
-            <StructuralView changes={compare.structural?.[target]?.changes ?? []} ok={!!compare.structural?.[target]?.ok} truncated={!!compare.structural?.[target]?.truncated} onIgnore={(p) => void ignoreField(p)} />
+            <StructuralView
+              changes={compare.structural?.[target]?.changes ?? []}
+              ok={!!compare.structural?.[target]?.ok}
+              truncated={!!compare.structural?.[target]?.truncated}
+              formattingOnly={!!a?.present && !!b?.present && (a.text !== b.text || a.size !== b.size)}
+              scopes={mode === "keys" ? [] : ignoreScopes(row?.key ?? "", sepOfSide(info[0]), t)}
+              onIgnore={(p, prefix) => void ignoreField(p, prefix)}
+            />
           ) : a?.binary || b?.binary ? (
             <div className="grid flex-1 place-items-center text-sm text-muted">{t("diff.binary")}</div>
           ) : view === "split" ? (
@@ -394,6 +402,24 @@ function Detail({ onClose }: { onClose: () => void }) {
       )}
     </section>
   );
+}
+
+/** Separador da conexão do lado (arquivo: "/"). */
+function sepOfSide(side?: DiffSideInfo): string {
+  if (!side?.connId) return "/";
+  return useConnections.getState().connections.find((c) => c.id === side.connId)?.separator || "/";
+}
+
+/** Onde vale o campo ignorado: todas as chaves, a pasta da chave ou só ela. */
+function ignoreScopes(key: string, sep: string, t: ReturnType<typeof useT>): { label: string; prefix: string }[] {
+  if (!key) return [];
+  const i = key.lastIndexOf(sep, key.length - sep.length - 1);
+  const folder = i > 0 ? key.slice(0, i + sep.length) : "";
+  return [
+    { label: t("diff.ignoreAll"), prefix: "" },
+    ...(folder ? [{ label: t("diff.ignoreFolder", { p: folder }), prefix: folder }] : []),
+    { label: t("diff.ignoreKey", { k: key }), prefix: key },
+  ];
 }
 
 function SideNote({ side, value, keyId }: { side?: DiffSideInfo; value?: SideValue; keyId?: string }) {
@@ -424,10 +450,33 @@ function SideNote({ side, value, keyId }: { side?: DiffSideInfo; value?: SideVal
   );
 }
 
-function StructuralView({ changes, ok, truncated, onIgnore }: { changes: Change[]; ok: boolean; truncated: boolean; onIgnore: (pointer: string) => void }) {
+function StructuralView({
+  changes,
+  ok,
+  truncated,
+  formattingOnly,
+  scopes,
+  onIgnore,
+}: {
+  changes: Change[];
+  ok: boolean;
+  truncated: boolean;
+  /** Os textos diferem: sem mudança de conteúdo, a diferença é de formatação. */
+  formattingOnly: boolean;
+  /** Onde o campo ignorado vale (vazio: só em todas as chaves). */
+  scopes: { label: string; prefix: string }[];
+  onIgnore: (pointer: string, prefix: string) => void;
+}) {
   const t = useT();
   if (!ok) return <div className="grid flex-1 place-items-center text-sm text-muted">{t("diff.notStructured")}</div>;
-  if (changes.length === 0) return <div className="grid flex-1 place-items-center text-sm text-success">{t("diff.noStructuralChanges")}</div>;
+  const formatting = formattingOnly && !changes.some((c) => !c.ignored) && <div className="p-2 text-xs text-muted">{t("diff.formattingOnly")}</div>;
+  if (changes.length === 0)
+    return <div className={cn("grid flex-1 place-items-center p-4 text-center text-sm", formattingOnly ? "text-muted" : "text-success")}>{formattingOnly ? t("diff.formattingOnly") : t("diff.noStructuralChanges")}</div>;
+  const ignoreBtn = (
+    <Button size="icon" variant="ghost" title={t("diff.ignoreThis")} aria-label={t("diff.ignoreThis")}>
+      <EyeOff className="h-3.5 w-3.5" />
+    </Button>
+  );
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-line">
       <table className="w-full text-ui">
@@ -451,16 +500,21 @@ function StructuralView({ changes, ok, truncated, onIgnore }: { changes: Change[
               <td className="px-2 py-1 font-mono text-xs break-all text-danger">{c.left}</td>
               <td className="px-2 py-1 font-mono text-xs break-all text-success">{c.right}</td>
               <td className="px-1 py-0.5">
-                {!c.ignored && c.path && (
-                  <Button size="icon" variant="ghost" title={t("diff.ignoreThis")} aria-label={t("diff.ignoreThis")} onClick={() => onIgnore(c.path)}>
-                    <EyeOff className="h-3.5 w-3.5" />
-                  </Button>
-                )}
+                {!c.ignored &&
+                  c.path &&
+                  (scopes.length > 1 ? (
+                    <DropdownMenu trigger={ignoreBtn} items={scopes.map((sc) => ({ label: sc.label, onSelect: () => onIgnore(c.path, sc.prefix) }))} />
+                  ) : (
+                    <Button size="icon" variant="ghost" title={t("diff.ignoreThis")} aria-label={t("diff.ignoreThis")} onClick={() => onIgnore(c.path, "")}>
+                      <EyeOff className="h-3.5 w-3.5" />
+                    </Button>
+                  ))}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {formatting}
       {truncated && <div className="p-2 text-xs text-warning">{t("diff.changesTruncated")}</div>}
     </div>
   );
@@ -469,7 +523,7 @@ function StructuralView({ changes, ok, truncated, onIgnore }: { changes: Change[
 /** Campos ignorados (JSON Pointer com curingas), por prefixo da chave relativa. */
 function RulesPanel({ onClose }: { onClose: () => void }) {
   const t = useT();
-  const { rules, saveRules } = useEnvDiff();
+  const { rules, saveRules } = useEnvDiff(useShallow((s) => ({ rules: s.rules, saveRules: s.saveRules })));
   const [draft, setDraft] = useState<Rule[]>(() => (rules.length ? rules : [{ prefix: "", pattern: "" }]));
   const dirty = useMemo(() => JSON.stringify(draft.filter((r) => r.pattern.trim())) !== JSON.stringify(rules), [draft, rules]);
   const set = (i: number, patch: Partial<Rule>) => setDraft((d) => d.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -519,3 +573,6 @@ function RulesPanel({ onClose }: { onClose: () => void }) {
     </section>
   );
 }
+
+/** Só para testes. */
+export const StructuralViewForTest = StructuralView;

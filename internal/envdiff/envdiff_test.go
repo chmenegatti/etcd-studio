@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 
@@ -27,9 +28,11 @@ func TestMatchPathAndPrune(t *testing.T) {
 		{"/**/ts", "/a/b/ts", true},
 		{"/a/**", "/a/b/c", true},
 		{"/x~1y", "/x~1y", true}, // "/" escapado no nome do campo
+		{"/~2/id", "/~2/id", true},  // campo chamado "*"
+		{"/~2/id", "/a/id", false}, // ~2 não é curinga
 	}
 	for _, c := range cases {
-		if got := matchPath(pointerSegments(c.pat), pointerSegments(c.path)); got != c.want {
+		if got := matchPath(compilePattern(c.pat), pathOf(c.path)); got != c.want {
 			t.Errorf("%s × %s = %v", c.pat, c.path, got)
 		}
 	}
@@ -57,7 +60,7 @@ func TestMatchPathAndPrune(t *testing.T) {
 func TestStructuralDiff(t *testing.T) {
 	a := []byte(`{"name":"svc","port":8080,"tags":["a","b"],"meta":{"updatedAt":"1"},"old":true,"n":1}`)
 	b := []byte(`{"name":"svc","port":9090,"tags":["a"],"meta":{"updatedAt":"2"},"new":1,"n":1.0}`)
-	s := Diff(a, b, [][]string{pointerSegments("/meta/updatedAt")})
+	s := Diff(a, b, []Pattern{compilePattern("/meta/updatedAt")})
 	if !s.OK || !s.Differs {
 		t.Fatalf("%+v", s)
 	}
@@ -81,7 +84,7 @@ func TestStructuralDiff(t *testing.T) {
 		}
 	}
 	// só campo ignorado mudou: não há diferença
-	only := Diff([]byte(`{"a":1,"ts":1}`), []byte(`{"a":1,"ts":2}`), [][]string{{"ts"}})
+	only := Diff([]byte(`{"a":1,"ts":1}`), []byte(`{"a":1,"ts":2}`), []Pattern{compilePattern("/ts")})
 	if only.Differs || len(only.Changes) != 1 || !only.Changes[0].Ignored {
 		t.Fatalf("%+v", only)
 	}
@@ -110,10 +113,10 @@ func TestRunClassifiesNSides(t *testing.T) {
 	got := []string{}
 	for _, r := range res.Rows {
 		cells := []string{}
-		for _, c := range r.Cells {
+		for _, c := range r.Cells() {
 			cells = append(cells, c.State)
 		}
-		got = append(got, fmt.Sprintf("%s:%s:%v:%s", r.Rel, r.Status, r.Ignored, strings.Join(cells, ",")))
+		got = append(got, fmt.Sprintf("%s:%s:%v:%s", r.Rel, r.Status(), r.Ignored, strings.Join(cells, ",")))
 	}
 	want := []string{
 		"a:identical:false:base,same,same",
@@ -202,10 +205,14 @@ func TestRunTenThousandKeysTwoClusters(t *testing.T) {
 	if len(progress) < 2 {
 		t.Fatal("sem avisos de andamento")
 	}
+	cells := make([][]Cell, len(res.Rows))
+	for i, r := range res.Rows {
+		cells[i] = r.Cells()
+	}
 	blob, _ := json.Marshal(struct {
-		Rows     []Row
+		Cells    [][]Cell
 		Progress []Progress
-	}{res.Rows, progress})
+	}{cells, progress})
 	if strings.Contains(string(blob), secret) {
 		t.Fatal("valor vazou nas linhas ou no andamento")
 	}
@@ -262,5 +269,45 @@ func TestRunSideError(t *testing.T) {
 	ok := NewEntriesSource([]Entry{{Key: "/a/x", Value: []byte("1")}}, "/a/", nil)
 	if _, err := Run(ctx, []Source{ok, failingSource{}}, nil); err == nil || err.Error() != "falhou" {
 		t.Fatalf("erro esperado: %v", err)
+	}
+}
+
+// pathOf: caminho de teste no formato que pointer() gera.
+func pathOf(p string) []string {
+	if p == "" {
+		return []string{}
+	}
+	parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	for i, s := range parts {
+		parts[i] = unescapeSeg.Replace(s)
+	}
+	return parts
+}
+
+// "Ignorar este campo" num campo chamado "*" ignora só ele, não os irmãos.
+func TestLiteralStarField(t *testing.T) {
+	s := Diff([]byte(`{"m":{"*":1,"b":1}}`), []byte(`{"m":{"*":2,"b":2}}`), nil)
+	var star string
+	for _, c := range s.Changes {
+		if strings.HasSuffix(c.Path, "/~2") {
+			star = c.Path
+		}
+	}
+	if star != "/m/~2" {
+		t.Fatalf("caminho do campo *: %+v", s.Changes)
+	}
+	s = Diff([]byte(`{"m":{"*":1,"b":1}}`), []byte(`{"m":{"*":2,"b":2}}`), []Pattern{compilePattern(star)})
+	if !s.Differs || s.Changes[0].Ignored == s.Changes[1].Ignored {
+		t.Fatalf("só o campo * deveria ser ignorado: %+v", s.Changes)
+	}
+}
+
+// Linha guardada compacta: célula de tamanho fixo, sem textos.
+func TestCompactRow(t *testing.T) {
+	if n := unsafe.Sizeof(cell{}); n != 32 {
+		t.Fatalf("célula com %d bytes", n)
+	}
+	if n := unsafe.Sizeof(Row{}); n > 48 {
+		t.Fatalf("linha com %d bytes", n)
 	}
 }

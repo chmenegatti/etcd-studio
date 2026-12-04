@@ -8,6 +8,7 @@ package envdiff
 import (
 	"context"
 	"encoding/hex"
+	"math"
 )
 
 // Situação da linha (chave) em relação ao primeiro lado (origem).
@@ -36,14 +37,66 @@ type Cell struct {
 	Hash        string `json:"hash,omitempty"` // primeiros 16 hex do SHA-256
 }
 
-// Row é uma chave comparada.
+// Row é uma chave comparada. Guardada compacta (até centenas de milhares
+// por comparação): situação em código e células de tamanho fixo; Status() e
+// Cells() expandem para a forma exibida.
 type Row struct {
-	Rel    string `json:"-"` // chave relativa (bytes crus)
-	Status string `json:"status"`
+	Rel string // chave relativa (bytes crus)
 	// Ignored: os bytes diferem, mas os valores são iguais sem os campos
 	// ignorados (a linha conta como idêntica).
-	Ignored bool   `json:"ignored"`
-	Cells   []Cell `json:"cells"`
+	Ignored bool
+	status  uint8
+	cells   []cell
+}
+
+// cell: 32 bytes por lado (a Cell exibida tem textos e passa de 80).
+type cell struct {
+	modRevision int64
+	version     int64
+	size        int32
+	state       uint8
+	hash        [8]byte
+}
+
+var statusNames = [...]string{StatusIdentical, StatusDifferent, StatusOnlySource, StatusOnlyTarget}
+
+var cellNames = [...]string{CellBase, CellSame, CellDiffers, CellMissing, CellOnly}
+
+const (
+	stIdentical uint8 = iota
+	stDifferent
+	stOnlySource
+	stOnlyTarget
+)
+
+const (
+	cBase uint8 = iota
+	cSame
+	cDiffers
+	cMissing
+	cOnly
+)
+
+// Status é a situação da linha (Status*).
+func (r Row) Status() string { return statusNames[r.status] }
+
+// Present: a chave existe no lado i.
+func (r Row) Present(i int) bool { return r.cells[i].state != cMissing }
+
+// ModRevision do lado i (0 se ausente ou arquivo sem revisão).
+func (r Row) ModRevision(i int) int64 { return r.cells[i].modRevision }
+
+// Cells expande as células para exibição.
+func (r Row) Cells() []Cell {
+	out := make([]Cell, len(r.cells))
+	for i, c := range r.cells {
+		out[i] = Cell{State: cellNames[c.state]}
+		if c.state != cMissing {
+			out[i].ModRevision, out[i].Version, out[i].Size = c.modRevision, c.version, int(c.size)
+			out[i].Hash = hex.EncodeToString(c.hash[:])
+		}
+	}
+	return out
 }
 
 // Counts são os totais por situação.
@@ -124,20 +177,20 @@ func Run(ctx context.Context, sides []Source, onProgress func(Progress)) (*Resul
 			break
 		}
 		row := classify(heads, live, lo)
-		switch row.Status {
-		case StatusIdentical:
+		switch row.status {
+		case stIdentical:
 			p.Counts.Identical++
 			if row.Ignored {
 				p.Counts.Ignored++
 			}
-		case StatusDifferent:
+		case stDifferent:
 			p.Counts.Different++
-		case StatusOnlySource:
+		case stOnlySource:
 			p.Counts.OnlySource++
-		case StatusOnlyTarget:
+		case stOnlyTarget:
 			p.Counts.OnlyTarget++
 		}
-		if keep(row.Status, p.Counts) {
+		if keep(row.status, p.Counts) {
 			res.Rows = append(res.Rows, row)
 		} else {
 			p.Truncated = true
@@ -162,8 +215,8 @@ func Run(ctx context.Context, sides []Source, onProgress func(Progress)) (*Resul
 	return res, nil
 }
 
-func keep(status string, c Counts) bool {
-	if status == StatusIdentical {
+func keep(status uint8, c Counts) bool {
+	if status == stIdentical {
 		return c.Identical <= MaxIdenticalRows
 	}
 	return c.Different+c.OnlySource+c.OnlyTarget <= MaxChangedRows
@@ -177,25 +230,25 @@ func snapshot(p Progress) Progress {
 
 // classify monta a linha da chave `rel` com os lados que a têm.
 func classify(heads []Item, live []bool, rel string) Row {
-	row := Row{Rel: rel, Cells: make([]Cell, len(heads))}
+	row := Row{Rel: rel, cells: make([]cell, len(heads))}
 	has := func(i int) bool { return live[i] && heads[i].Rel == rel }
 	base := has(0)
 	allPresent, allRaw, allNorm := true, true, true
 	for i := range heads {
-		c := &row.Cells[i]
+		c := &row.cells[i]
 		if !has(i) {
-			c.State = CellMissing
+			c.state = cMissing
 			allPresent = false
 			continue
 		}
 		it := heads[i]
-		c.ModRevision, c.Version, c.Size = it.ModRevision, it.Version, it.Size
-		c.Hash = hex.EncodeToString(it.Hash[:8])
+		c.modRevision, c.version, c.size = it.ModRevision, it.Version, int32(min(it.Size, math.MaxInt32))
+		copy(c.hash[:], it.Hash[:8])
 		switch {
 		case i == 0:
-			c.State = CellBase
+			c.state = cBase
 		case !base:
-			c.State = CellOnly
+			c.state = cOnly
 		default:
 			b := heads[0]
 			sameRaw := it.Hash == b.Hash
@@ -205,22 +258,22 @@ func classify(heads []Item, live []bool, rel string) Row {
 			}
 			if !sameNorm {
 				allNorm = false
-				c.State = CellDiffers
+				c.state = cDiffers
 			} else {
-				c.State = CellSame
+				c.state = cSame
 			}
 		}
 	}
 	switch {
 	case !base:
-		row.Status = StatusOnlyTarget
+		row.status = stOnlyTarget
 	case !allPresent:
-		row.Status = StatusOnlySource
+		row.status = stOnlySource
 	case allNorm:
-		row.Status = StatusIdentical
+		row.status = stIdentical
 		row.Ignored = !allRaw
 	default:
-		row.Status = StatusDifferent
+		row.status = stDifferent
 	}
 	return row
 }

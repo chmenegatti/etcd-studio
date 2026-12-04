@@ -135,6 +135,10 @@ const (
 	keepDiffs     = 4
 	maxRowPage    = 1000
 	maxShownValue = 1 << 20 // valores maiores aparecem cortados
+	// maxFileValues: valores de um lado arquivo guardados para abrir linhas.
+	// Acima disso, abrir uma linha relê o arquivo (lento, mas sem prender
+	// centenas de MB por comparação).
+	maxFileValues = 64 << 20
 	diffEmitEvery = 200 * time.Millisecond
 )
 
@@ -157,7 +161,7 @@ type runningDiff struct {
 	created time.Time
 	sides   []DiffSideInfo
 	roots   []string            // pasta de cada lado (bytes crus)
-	files   []map[string][]byte // arquivo: chave relativa → valor (nil em conexão)
+	files   []map[string][]byte // arquivo: chave relativa → valor (nil em conexão ou arquivo grande)
 	matcher *envdiff.Matcher
 
 	mu       sync.Mutex
@@ -225,12 +229,7 @@ func (s *EnvDiffService) Start(ctx context.Context, req DiffRequest) (DiffStart,
 			if meta != nil {
 				info.Environment = meta.Environment
 			}
-			values = map[string][]byte{}
-			for _, e := range entries {
-				if strings.HasPrefix(e.Key, root) {
-					values[strings.TrimPrefix(e.Key, root)] = e.Value
-				}
-			}
+			values = fileValues(entries, root)
 			src = envdiff.NewEntriesSource(entries, root, m)
 		default:
 			cancel()
@@ -257,6 +256,47 @@ func (s *EnvDiffService) Start(ctx context.Context, req DiffRequest) (DiffStart,
 	s.mu.Unlock()
 	go s.run(rctx, id, d, sources)
 	return DiffStart{DiffID: id, Sides: d.sides}, nil
+}
+
+// fileValues guarda os valores do arquivo sob root para abrir linhas, se
+// couberem em maxFileValues; senão nil (Values relê o arquivo).
+func fileValues(entries []envdiff.Entry, root string) map[string][]byte {
+	total := 0
+	for _, e := range entries {
+		if strings.HasPrefix(e.Key, root) {
+			total += len(e.Key) + len(e.Value)
+		}
+	}
+	if total > maxFileValues {
+		return nil
+	}
+	values := make(map[string][]byte)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Key, root) {
+			values[strings.TrimPrefix(e.Key, root)] = e.Value
+		}
+	}
+	return values
+}
+
+// fileValue lê uma chave relativa de um lado arquivo (do mapa ou relendo).
+func (d *runningDiff) fileValue(i int, rel string) ([]byte, bool, string) {
+	if d.files[i] != nil {
+		v, ok := d.files[i][rel]
+		return v, ok, ""
+	}
+	entries, _, err := readDiffFile(d.sides[i].File)
+	if err != nil {
+		return nil, false, string(domain.CodeOf(err))
+	}
+	var v []byte
+	found := false
+	for _, e := range entries {
+		if e.Key == d.roots[i]+rel {
+			v, found = e.Value, true // repetida: vale a última, como na comparação
+		}
+	}
+	return v, found, ""
 }
 
 // readDiffFile lê um backup (.etcdstudio, com integridade conferida) ou
@@ -379,11 +419,11 @@ func matchRow(r envdiff.Row, q RowQuery, text string) bool {
 	switch q.Status {
 	case "":
 	case "changes":
-		if r.Status == envdiff.StatusIdentical {
+		if r.Status() == envdiff.StatusIdentical {
 			return false
 		}
 	default:
-		if r.Status != q.Status {
+		if r.Status() != q.Status {
 			return false
 		}
 	}
@@ -420,10 +460,11 @@ func (s *EnvDiffService) Rows(ctx context.Context, diffID string, q RowQuery) (R
 
 func (d *runningDiff) rowOut(r envdiff.Row) DiffRow {
 	disp, _ := explorer.Display(r.Rel)
-	out := DiffRow{Key: disp, RelID: explorer.ID(r.Rel), Status: r.Status, Ignored: r.Ignored, Cells: make([]DiffCell, len(r.Cells))}
-	for i, c := range r.Cells {
+	cells := r.Cells()
+	out := DiffRow{Key: disp, RelID: explorer.ID(r.Rel), Status: r.Status(), Ignored: r.Ignored, Cells: make([]DiffCell, len(cells))}
+	for i, c := range cells {
 		out.Cells[i] = DiffCell{Cell: c}
-		if d.files[i] == nil && c.State != envdiff.CellMissing {
+		if d.sides[i].File == "" && c.State != envdiff.CellMissing {
 			out.Cells[i].KeyID = explorer.ID(d.roots[i] + r.Rel)
 		}
 	}
@@ -450,15 +491,14 @@ func (s *EnvDiffService) Values(ctx context.Context, diffID, relID string) (Valu
 	for i, side := range d.sides {
 		var v []byte
 		var present bool
-		if d.files[i] != nil {
-			v, present = d.files[i][rel]
+		if side.File != "" {
+			v, present, vals[i].Error = d.fileValue(i, rel)
 		} else {
 			v, vals[i].ModRevision, present, vals[i].Error = s.readKey(ctx, side.ConnID, d.roots[i]+rel)
 		}
 		if row != nil {
-			c := row.Cells[i]
-			was := c.State != envdiff.CellMissing
-			vals[i].Changed = was != present || (d.files[i] == nil && present && c.ModRevision != vals[i].ModRevision)
+			was := row.Present(i)
+			vals[i].Changed = was != present || (side.File == "" && present && row.ModRevision(i) != vals[i].ModRevision)
 		}
 		vals[i].Present = present
 		if present {
@@ -528,7 +568,7 @@ func fillShown(sv *SideValue, v []byte) {
 	sv.Text = string(bytes.ToValidUTF8(v, []byte("�")))
 }
 
-func structural(raws [][]byte, pats [][]string) []envdiff.Structural {
+func structural(raws [][]byte, pats []envdiff.Pattern) []envdiff.Structural {
 	out := make([]envdiff.Structural, len(raws))
 	out[0] = envdiff.Structural{Changes: []envdiff.Change{}}
 	for i := 1; i < len(raws); i++ {
