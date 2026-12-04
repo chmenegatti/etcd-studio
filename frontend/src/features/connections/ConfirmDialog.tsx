@@ -49,7 +49,7 @@ export function ConfirmDialog() {
     >
       <div className="flex gap-3">
         {req.danger && <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />}
-        <p className="text-muted select-text">{req.message}</p>
+        <p className="whitespace-pre-line text-muted select-text">{req.message}</p>
       </div>
       {req.typeToConfirm && (
         <Field label={t("confirm.typeToConfirm", { text: req.typeToConfirm })} htmlFor="cf-type" className="mt-4">

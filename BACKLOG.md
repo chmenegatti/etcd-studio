@@ -191,23 +191,23 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 8. Administração do cluster
 
-- [ ] **8.1** Consultar saúde do cluster. `E12`
-- [ ] **8.2** Consultar membros. `E12`
-- [ ] **8.3** Identificar líder. `E12`
-- [ ] **8.4** Consultar endpoints. `E12`
-- [ ] **8.5** Consultar versão do etcd. `E12`
-- [ ] **8.6** Consultar tamanho do banco. `E12`
-- [ ] **8.7** Consultar revision atual. `E12`
-- [ ] **8.8** Consultar alarmes. `E12`
-- [ ] **8.9** Consultar status do banco. `E12`
-- [ ] **8.10** Consultar métricas disponíveis. `E12`
-- [ ] **8.11** Exibir informações de quorum. `E12`
-- [ ] **8.12** Adicionar membros. `E12`
-- [ ] **8.13** Remover membros. `E12`
-- [ ] **8.14** Atualizar membros. `E12`
-- [ ] **8.15** Executar compactação. `E12`
-- [ ] **8.16** Consultar defragmentação. `E12`
-- [ ] **8.17** Executar defragmentação. `E12`
+- [x] **8.1** Consultar saúde do cluster. `E12`
+- [x] **8.2** Consultar membros. `E12`
+- [x] **8.3** Identificar líder. `E12`
+- [x] **8.4** Consultar endpoints. `E12`
+- [x] **8.5** Consultar versão do etcd. `E12`
+- [x] **8.6** Consultar tamanho do banco. `E12`
+- [x] **8.7** Consultar revision atual. `E12`
+- [x] **8.8** Consultar alarmes. `E12`
+- [x] **8.9** Consultar status do banco. `E12`
+- [x] **8.10** Consultar métricas disponíveis. `E12`
+- [x] **8.11** Exibir informações de quorum. `E12`
+- [x] **8.12** Adicionar membros. `E12`
+- [x] **8.13** Remover membros. `E12`
+- [x] **8.14** Atualizar membros. `E12`
+- [x] **8.15** Executar compactação. `E12`
+- [x] **8.16** Consultar defragmentação. `E12`
+- [x] **8.17** Executar defragmentação. `E12`
 - [ ] **8.18** Exibir alertas de saúde. `E13`
 > Operações administrativas devem ter permissões e confirmações específicas.
 

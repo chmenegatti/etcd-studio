@@ -47,6 +47,15 @@ const (
 	// (ex.: varrer o histórico num etcd antigo).
 	CodeUnsupported Code = "unsupported"
 
+	// Administração do cluster (E12).
+	// CodeQuorumRisk: a mudança de membros deixaria o cluster sem quorum
+	// (recusada pelo app antes, ou pelo próprio etcd).
+	CodeQuorumRisk Code = "quorum_risk"
+	// CodeLearnerNotReady: promover um learner que ainda não alcançou o líder.
+	CodeLearnerNotReady Code = "learner_not_ready"
+	// CodeTooManyLearners: o cluster já tem o máximo de learners.
+	CodeTooManyLearners Code = "too_many_learners"
+
 	// CodeIntegrity: arquivo de backup/exportação não confere com os
 	// próprios checksums (adulterado, truncado ou corrompido).
 	CodeIntegrity Code = "integrity"

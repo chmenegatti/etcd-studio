@@ -42,7 +42,7 @@ const (
 	maxSessionConnID   = 128
 )
 
-var sessionKinds = map[string]bool{"welcome": true, "settings": true, "connection": true, "key": true, "dir": true, "search": true, "diff": true}
+var sessionKinds = map[string]bool{"welcome": true, "settings": true, "connection": true, "key": true, "dir": true, "search": true, "diff": true, "cluster": true}
 
 // SessionStore lê e grava session.json.
 type SessionStore struct {

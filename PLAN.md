@@ -319,6 +319,8 @@ No app real, DEV → HML com 2 linhas marcadas: "Aplicar" só liberou depois de 
 
 **Pronto quando:** painel bate com `etcdctl endpoint status`; adicionar/remover membro testado no cluster de 3 do compose.
 
+**Concluída em 2026-12-04.** Aba "Administração" por conexão com Status (o `endpoint status` e o `endpoint health` de cada endpoint, quorum, líder, revisão e compactada, alarmes com desarme), Membros (adicionar como learner ou votante com a configuração para subir o processo, trocar URLs de peer, promover, remover), Manutenção (compactar mantendo N revisões ou até uma revisão; desfragmentar um membro por vez com o líder por último, com fragmentação e recomendação) e Métricas (`/metrics` pelo transporte da sessão, destaques e lista filtrável). O impacto no quorum aparece antes de cada mudança de membro, e o app recusa o que tiraria o quorum. Toda escrita pede confirmação digitada em qualquer ambiente (o nome do membro ao remover), é recusada em somente leitura no backend e entra no audit trail, inclusive se falhar. No cluster de 3 do compose, o painel bateu com `etcdctl endpoint status`; um learner etcd4 foi adicionado, subiu, foi promovido e removido; houve compactação até a rev 26 e desfragmentação dos 3. Decisões em `docs/adr/0014`.
+
 #### E13 — Monitoramento e diagnóstico
 - Dashboard de saúde; disponibilidade por endpoint; latência medida pelo app; endpoints lentos destacados.
 - Taxas de leitura/escrita e utilização via **métricas Prometheus** do etcd (`/metrics`, pelo túnel se houver); sem métricas, mostra só o que o app mede e diz isso.

@@ -29,9 +29,16 @@ const (
 	KindRename        = "rename"
 	KindImport        = "import"
 	KindExport        = "export"
-	KindRestore       = "restore" // restaurar backup .etcdstudio
-	KindSync          = "sync"    // sincronizar a partir do Environment Diff
-	KindRevert        = "revert"  // restaurar versão anterior de uma chave (MVCC)
+	KindRestore       = "restore"    // restaurar backup .etcdstudio
+	KindSync          = "sync"       // sincronizar a partir do Environment Diff
+	KindRevert        = "revert"     // restaurar versão anterior de uma chave (MVCC)
+	KindMemberAdd     = "member-add" // administração do cluster (E12)
+	KindMemberRemove  = "member-remove"
+	KindMemberUpdate  = "member-update"
+	KindMemberPromote = "member-promote"
+	KindCompact       = "compact"
+	KindDefrag        = "defrag"
+	KindAlarmDisarm   = "alarm-disarm"
 	KindConfigBackup  = "config-backup"
 	KindConfigRestore = "config-restore"
 )

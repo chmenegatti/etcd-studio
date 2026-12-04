@@ -1,4 +1,4 @@
-import { Copy, CopyPlus, Download, GitCompare, Info, Pencil, Plug, Star, Trash2, Unplug } from "lucide-react";
+import { Copy, CopyPlus, Download, GitCompare, Info, Pencil, Plug, ServerCog, Star, Trash2, Unplug } from "lucide-react";
 
 const cls = "h-3.5 w-3.5";
 export const menuIcons = {
@@ -6,6 +6,7 @@ export const menuIcons = {
   disconnect: <Unplug className={cls} />,
   overview: <Info className={cls} />,
   compare: <GitCompare className={cls} />,
+  admin: <ServerCog className={cls} />,
   edit: <Pencil className={cls} />,
   duplicate: <CopyPlus className={cls} />,
   favorite: <Star className={cls} />,
