@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, BellOff, CheckCircle2, Crown, Loader2, Lock, RefreshCw, XCircle } from "lucide-react";
+import { AlertTriangle, BellOff, CheckCircle2, Crown, Loader2, Lock, Plug, RefreshCw, XCircle } from "lucide-react";
 import * as AdminService from "@bindings/service/adminservice";
 import type { AdminOverview } from "@bindings/service/models";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,8 @@ import { Card } from "@/components/ui/card";
 import { EnvBadge } from "@/components/ui/env-badge";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
-import { errorDetail, errorKey } from "@/lib/errors";
+import { errorCode, errorDetail, errorKey } from "@/lib/errors";
+import { connState, useConnections } from "@/stores/connections";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useActivity } from "@/stores/activity";
@@ -56,9 +57,11 @@ export function ClusterAdmin({ connId, initialSection = "status" }: { connId: st
     }
   }, [connId]);
 
+  // Relê quando a conexão muda de estado (aba restaurada com a conexão fechada recarrega ao conectar).
+  const state = useConnections((s) => connState(s.statuses[connId]));
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (state !== "connecting") void reload();
+  }, [reload, state]);
 
   const ctx = ov ? { connId, ov, reload } : null;
   return (
@@ -88,7 +91,16 @@ export function ClusterAdmin({ connId, initialSection = "status" }: { connId: st
 
       {err != null && (
         <Card className="border-danger/50 p-4 text-danger">
-          <div className="font-medium">{t(errorKey(err))}</div>
+          <div className="flex items-center gap-3">
+            <div className="font-medium">{t(errorKey(err))}</div>
+            <div className="flex-1" />
+            {errorCode(err) === "not_connected" && (
+              <Button variant="selected" size="sm" onClick={() => void useConnections.getState().connect(connId).catch(() => {})}>
+                <Plug className="h-4 w-4" />
+                {t("conn.connect")}
+              </Button>
+            )}
+          </div>
           <p className="mt-1 font-mono text-xs text-muted select-text">{errorDetail(err)}</p>
         </Card>
       )}
@@ -146,13 +158,25 @@ function StatusSection({ connId, ov, reload }: AdminCtx) {
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
         <Stat label={t("overview.revision")} value={ov.revision.toLocaleString(locale)} />
-        <Stat label={t("admin.compacted")} value={ov.compactRevision ? ov.compactRevision.toLocaleString(locale) : "—"} sub={ov.compactRevision ? undefined : t("admin.neverCompacted")} />
+        <Stat
+          label={t("admin.compacted")}
+          value={!ov.compactKnown ? "?" : ov.compactRevision ? ov.compactRevision.toLocaleString(locale) : "—"}
+          sub={!ov.compactKnown ? t("admin.compactUnknown") : ov.compactRevision ? undefined : t("admin.neverCompacted")}
+        />
         <Stat label={t("overview.leader")} value={leader?.name || ov.leaderId || "—"} sub={ov.leaderId ? `id ${ov.leaderId}` : t("admin.noLeader")} />
         <Stat
           label={t("admin.quorum")}
           value={(ov.members ?? []).length ? t("admin.quorumValue", { healthy: q.healthyVoters, voters: q.voters }) : "—"}
-          sub={(ov.members ?? []).length ? (q.hasQuorum ? t("admin.canLose", { n: q.canLose }) : t("admin.noQuorum")) : t(errorKey({ cause: { code: ov.membersError } }))}
-          tone={!q.hasQuorum && (ov.members ?? []).length ? "danger" : q.canLose === 0 && q.voters > 1 ? "warning" : undefined}
+          sub={
+            !q.hasQuorum
+              ? t("admin.noQuorum")
+              : !(ov.members ?? []).length
+                ? t(errorKey({ cause: { code: ov.membersError } }))
+                : q.exact
+                  ? t("admin.canLose", { n: q.canLose })
+                  : t("admin.notVisibleCount", { n: q.unknownVoters })
+          }
+          tone={!q.hasQuorum ? "danger" : q.exact && q.canLose === 0 && q.voters > 1 ? "warning" : undefined}
         />
         <Stat
           label={t("admin.alarms")}
@@ -166,6 +190,7 @@ function StatusSection({ connId, ov, reload }: AdminCtx) {
         <p className="text-xs text-muted">
           {t("admin.quorumExplain", { voters: q.voters, quorum: q.quorum, tolerance: q.tolerance })}
           {q.learners > 0 && " " + t("admin.learnersExplain", { n: q.learners })}
+          {!q.exact && " " + t("admin.notVisibleExplain")}
         </p>
       )}
 

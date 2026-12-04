@@ -1096,4 +1096,12 @@ export const en: Record<MessageKey, string> = {
   "metric.backendCommit": "Backend commit (average)",
   "metric.memory": "Memory (RSS)",
   "metric.openFds": "Open files",
+  "admin.compactUnknown": "unknown (no read permission)",
+  "admin.compactPending": "etcd accepted it; physical removal exceeded the wait and continues on the server.",
+  "admin.notVisibleCount": "can lose ≥ 0; {n} not visible from here",
+  "admin.notVisibleExplain": "Some members advertise URLs outside the connection's hosts: the app does not query them, so their health is unknown (it does not mean they are down). Quorum comes from a linearizable read.",
+  "admin.impact.uncertain": "Some members are not visible from here: the numbers above are a lower bound, and etcd checks quorum (it refuses the change if it would lose quorum).",
+  "admin.notVisible": "not visible from here",
+  "admin.notVisibleHint": "The advertised URL is not among the connection's hosts; the app does not query it. To see this member, add its endpoint to the connection.",
+  "admin.defragRunning": "defragmenting…",
 };

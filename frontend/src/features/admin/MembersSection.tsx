@@ -31,6 +31,7 @@ export function impactText(im: Impact, removing: boolean): string {
         lose: Math.max(im.after.canLose, 0),
       }),
     );
+    if (im.uncertain) lines.push(tr("admin.impact.uncertain"));
     if (im.lastVoter) lines.push(tr("admin.impact.lastVoter"));
     else if (im.losesQuorum) lines.push(tr(removing ? "admin.impact.losesQuorum" : "admin.impact.losesQuorumAdd"));
     else if (im.reducesTolerance) lines.push(tr(removing ? "admin.impact.reduces" : "admin.impact.reducesAdd"));
@@ -127,7 +128,15 @@ export function MembersSection({ connId, ov, reload }: AdminCtx) {
                   ) : m.isLearner ? t("overview.learner") : t("admin.follower")}
                 </td>
                 <td className="py-1.5 pr-3">
-                  {m.healthy ? <span className="text-success">{t("admin.healthy")}</span> : !m.started ? <span className="text-warning">{t("admin.notStarted")}</span> : <span className="text-danger">{t("admin.noResponse")}</span>}
+                  {m.reach === "ok" ? (
+                    <span className="text-success">{t("admin.healthy")}</span>
+                  ) : m.reach === "not_started" ? (
+                    <span className="text-warning">{t("admin.notStarted")}</span>
+                  ) : m.reach === "not_visible" ? (
+                    <span className="text-muted" title={t("admin.notVisibleHint")}>{t("admin.notVisible")}</span>
+                  ) : (
+                    <span className="text-danger">{t("admin.noResponse")}</span>
+                  )}
                 </td>
                 <td className="py-1.5 pr-3 font-mono break-all">{(m.peerUrls ?? []).join(", ")}</td>
                 <td className="py-1.5 pr-3 font-mono break-all">{(m.clientUrls ?? []).join(", ") || "—"}</td>

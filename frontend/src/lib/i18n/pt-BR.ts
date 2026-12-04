@@ -1096,6 +1096,14 @@ export const ptBR = {
   "metric.backendCommit": "Commit do banco (média)",
   "metric.memory": "Memória (RSS)",
   "metric.openFds": "Arquivos abertos",
+  "admin.compactUnknown": "desconhecida (sem permissão de leitura)",
+  "admin.compactPending": "O etcd aceitou; a remoção física passou do tempo de espera e continua no servidor.",
+  "admin.notVisibleCount": "pode perder ≥ 0; {n} não visível(is) daqui",
+  "admin.notVisibleExplain": "Alguns membros anunciam URLs fora dos hosts da conexão: o app não os consulta, e a saúde deles é desconhecida (não quer dizer que caíram). O quorum vem de uma leitura linearizável.",
+  "admin.impact.uncertain": "Há membros que o app não vê daqui: as contas acima são um piso, e quem confere o quorum é o etcd (recusa a mudança se ela tirar o quorum).",
+  "admin.notVisible": "não visível daqui",
+  "admin.notVisibleHint": "A URL anunciada não está entre os hosts da conexão; o app não a consulta. Para ver este membro, inclua o endpoint dele na conexão.",
+  "admin.defragRunning": "desfragmentando…",
 } as const;
 
 export type MessageKey = keyof typeof ptBR;

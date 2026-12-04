@@ -134,3 +134,27 @@ etcd_mvcc_db_total_size_in_bytes 1.048576e+06
 		t.Fatal(hs)
 	}
 }
+
+func TestQuorumWithUnknownMembers(t *testing.T) {
+	// conexão com 1 endpoint; os outros 2 anunciam URLs fora do alcance
+	m := []Member{{ID: "a", Healthy: true}, {ID: "b", Unknown: true}, {ID: "c", Unknown: true}}
+	q := QuorumOf(m)
+	if q.Exact || q.UnknownVoters != 2 || q.HealthyVoters != 1 {
+		t.Fatalf("%+v", q)
+	}
+	// sem saber dos outros, o app não afirma perda de quorum: o etcd decide
+	im, _ := RemovalImpact(m, "a", "a")
+	if !im.Uncertain || im.LosesQuorum || im.ReducesTolerance || im.Unhealthy {
+		t.Fatalf("remover com desconhecidos %+v", im)
+	}
+	if im, _ := RemovalImpact(m, "b", ""); im.Unhealthy {
+		t.Fatalf("desconhecido não é caído %+v", im)
+	}
+	if im := AdditionImpact(m, false); !im.Uncertain || im.LosesQuorum {
+		t.Fatalf("add com desconhecidos %+v", im)
+	}
+	// learner desconhecido não tira a exatidão
+	if q := QuorumOf([]Member{{ID: "a", Healthy: true}, {ID: "l", Learner: true, Unknown: true}}); !q.Exact {
+		t.Fatalf("%+v", q)
+	}
+}

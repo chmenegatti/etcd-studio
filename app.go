@@ -28,6 +28,7 @@ func init() {
 	application.RegisterEvent[etcd.StatusEvent](service.EventConnectionStatus)
 	application.RegisterEvent[service.KeysChanged](service.EventKeysChanged)
 	application.RegisterEvent[service.BatchProgress](service.EventBatchProgress)
+	application.RegisterEvent[service.DefragProgress](service.EventAdminDefrag)
 	application.RegisterEvent[service.SearchUpdate](service.EventSearchUpdate)
 	application.RegisterEvent[service.DiffUpdate](service.EventEnvDiffUpdate)
 	application.RegisterEvent[service.TransferProgress](service.EventTransferProgress)
@@ -106,7 +107,11 @@ func run() error {
 	defer func() { _ = auditLog.Close() }()
 	editSvc := service.NewEditService(sessions, hist, auditLog, log)
 	mvccSvc := service.NewMVCCService(sessions, editSvc, log)
-	adminSvc := service.NewAdminService(sessions, mvccSvc, auditLog, log)
+	adminSvc := service.NewAdminService(sessions, mvccSvc, auditLog, func(p service.DefragProgress) {
+		if app != nil {
+			app.Event.Emit(service.EventAdminDefrag, p)
+		}
+	}, log)
 	batchSvc := service.NewBatchService(sessions, auditLog, hist, func(p service.BatchProgress) {
 		if app != nil {
 			app.Event.Emit(service.EventBatchProgress, p)

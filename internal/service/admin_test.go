@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"etcdstudio/internal/admin"
 	"etcdstudio/internal/audit"
 	"etcdstudio/internal/domain"
 	"etcdstudio/internal/etcd"
@@ -31,7 +32,8 @@ func TestAdminService(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
-	svc := NewAdminService(m, NewMVCCService(m, nil, quietLog()), a, quietLog())
+	var progress []DefragProgress
+	svc := NewAdminService(m, NewMVCCService(m, nil, quietLog()), a, func(p DefragProgress) { progress = append(progress, p) }, quietLog())
 	cli := srv.Client(t)
 	for i := 0; i < 5; i++ {
 		if _, err := cli.Put(ctx, "/k", strings.Repeat("x", i)); err != nil {
@@ -50,7 +52,7 @@ func TestAdminService(t *testing.T) {
 	if len(ov.Health) != 1 || !ov.Health[0].Healthy || ov.Health[0].Source != "http" {
 		t.Fatalf("health %+v", ov.Health)
 	}
-	if len(ov.Members) != 1 || !ov.Members[0].Healthy || !ov.Members[0].IsLeader || ov.LeaderID != ov.Members[0].ID || len(ov.Members[0].PeerURLs) != 1 {
+	if len(ov.Members) != 1 || ov.Members[0].Reach != ReachOK || !ov.CompactKnown || !ov.Members[0].Healthy || !ov.Members[0].IsLeader || ov.LeaderID != ov.Members[0].ID || len(ov.Members[0].PeerURLs) != 1 {
 		t.Fatalf("membros %+v", ov.Members)
 	}
 	if q := ov.Quorum; q.Voters != 1 || q.Quorum != 1 || q.CanLose != 0 || !q.HasQuorum || ov.State != ClusterHealthy || ov.Revision < 6 || ov.CompactRevision != 0 {
@@ -98,7 +100,13 @@ func TestAdminService(t *testing.T) {
 		t.Fatalf("URL repetida: %v", err)
 	}
 	ov, _ = svc.Overview(ctx, "dev")
-	if len(ov.Members) != 2 || ov.Quorum.Voters != 1 || ov.Quorum.Learners != 1 || ov.State != ClusterDegraded {
+	notStarted := 0
+	for _, mv := range ov.Members {
+		if mv.Reach == ReachNotStarted {
+			notStarted++
+		}
+	}
+	if len(ov.Members) != 2 || notStarted != 1 || ov.Quorum.Voters != 1 || ov.Quorum.Learners != 1 || !ov.Quorum.Exact || ov.State != ClusterDegraded {
 		t.Fatalf("learner parado %+v %s", ov.Members, ov.State)
 	}
 	learner := res.Member.ID
@@ -152,9 +160,13 @@ func TestAdminService(t *testing.T) {
 	}
 
 	// desfragmentação e alarmes
-	dr, err := svc.Defragment(ctx, "dev", []string{srv.Endpoint}, "Dev")
+	// o mesmo membro por duas entradas: desfragmenta uma vez; progresso por membro
+	dr, err := svc.Defragment(ctx, "dev", []string{srv.Endpoint, srv.Endpoint}, "Dev")
 	if err != nil || len(dr) != 1 || !dr[0].OK || dr[0].Before == 0 || dr[0].After == 0 {
 		t.Fatalf("desfragmentar %+v %v", dr, err)
+	}
+	if len(progress) != 2 || !progress[0].Running || progress[1].Result == nil || !progress[1].Result.OK || progress[1].ConnID != "dev" {
+		t.Fatalf("progresso %+v", progress)
 	}
 	if _, err := svc.Defragment(ctx, "ro", []string{srv.Endpoint}, "ro"); domain.CodeOf(err) != domain.CodeReadOnly {
 		t.Fatalf("desfragmentar somente leitura: %v", err)
@@ -178,5 +190,90 @@ func TestAdminService(t *testing.T) {
 		if kinds[k] == "" {
 			t.Errorf("audit sem %s: %v", k, kinds)
 		}
+	}
+}
+
+// A1/B5: membro com URL fora dos hosts da conexão não é discado e fica
+// "não visível" (saúde desconhecida, não caído); membro num host da
+// conexão que não responde é "sem resposta", dentro do tempo de discagem.
+// A2: endpoint da conexão sem resposta não segura o painel.
+func TestAdminVisibilityAndDeadEndpoint(t *testing.T) {
+	srv := etcdtest.Start(t)
+	m := etcd.NewManager(quietLog(), nil, time.Hour)
+	t.Cleanup(m.CloseAll)
+	ctx := context.Background()
+	conn := domain.Connection{ID: "c", Name: "c", Endpoints: []string{srv.Endpoint, "http://192.0.2.1:2379"}, RequestTimeoutSec: 2, DialTimeoutSec: 1}
+	if _, err := m.Connect(ctx, conn.Normalize(), etcd.Credentials{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewAdminService(m, NewMVCCService(m, nil, quietLog()), nil, nil, quietLog())
+	sess, _ := m.Session("c")
+
+	start := time.Now()
+	ov, err := svc.Overview(ctx, "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if el := time.Since(start); el > 3500*time.Millisecond {
+		t.Fatalf("painel levou %v com um endpoint morto", el)
+	}
+	if !ov.Quorum.HasQuorum || ov.State != ClusterDegraded || len(ov.Health) != 2 || ov.Health[1].Healthy || ov.Health[1].Source != "status" {
+		t.Fatalf("endpoint morto %+v %s %+v", ov.Quorum, ov.State, ov.Health)
+	}
+
+	fake := []etcd.MemberInfo{
+		{ID: "aa", Name: "interno", ClientURLs: []string{"http://etcd-2.interno.example:2379"}},
+		{ID: "bb", Name: "porta-morta", ClientURLs: []string{"http://127.0.0.1:1"}},
+		{ID: "cc", Name: "", ClientURLs: nil},
+	}
+	start = time.Now()
+	views := svc.memberViews(ctx, sess, fake, ov.Endpoints)
+	if el := time.Since(start); el > 1500*time.Millisecond {
+		t.Fatalf("membros levaram %v", el)
+	}
+	if ov.LeaderID == "" || ov.Endpoints[0].LeaderID != ov.LeaderID {
+		t.Fatalf("líder pelo Status %q %+v", ov.LeaderID, ov.Endpoints[0])
+	}
+	if views[0].Reach != ReachNotVisible || views[1].Reach != ReachDown || views[2].Reach != ReachNotStarted {
+		t.Fatalf("alcance %s %s %s", views[0].Reach, views[1].Reach, views[2].Reach)
+	}
+	if q := admin.QuorumOf(quorumMembers(views)); q.Exact || q.UnknownVoters != 1 {
+		t.Fatalf("quorum com não visível %+v", q)
+	}
+}
+
+func TestCompactOutcomeAndFragmentationQuota(t *testing.T) {
+	timeout := domain.NewError(domain.CodeConnTimeout, "tempo esgotado")
+	if !compactOutcome(timeout, 50, 50) || compactOutcome(timeout, 40, 50) || compactOutcome(domain.NewError(domain.CodeConnUnavailable, "x"), 50, 50) {
+		t.Fatal("compactOutcome")
+	}
+	if compactTimeout(2<<30) <= compactTimeout(0) || compactTimeout(0) != 2*time.Minute {
+		t.Fatal("compactTimeout")
+	}
+	st := etcd.EndpointStatus{Endpoint: "e", OK: true, MemberID: "a", DBSize: 1700 << 20, DBSizeInUse: 1400 << 20}
+	f := fragmentation(nil, []etcd.EndpointStatus{st}, 2<<30)
+	if len(f) != 1 || f[0].QuotaBytes != 2<<30 || !f[0].NearQuota {
+		t.Fatalf("quota pelas métricas %+v", f)
+	}
+}
+
+// M1: /health e /metrics por HTTPS com certificado de cliente obrigatório.
+func TestAdminHTTPOverMTLS(t *testing.T) {
+	srv := etcdtest.StartWith(t, etcdtest.Options{TLS: true, ClientCertAuth: true})
+	m := etcd.NewManager(quietLog(), nil, time.Hour)
+	t.Cleanup(m.CloseAll)
+	ctx := context.Background()
+	conn := domain.Connection{ID: "tls", Name: "tls", Endpoints: []string{srv.Endpoint},
+		TLS: domain.TLS{Enabled: true, CAPath: srv.Certs.CA, CertPath: srv.Certs.ClientCert, KeyPath: srv.Certs.ClientKey}}
+	if _, err := m.Connect(ctx, conn.Normalize(), etcd.Credentials{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewAdminService(m, NewMVCCService(m, nil, quietLog()), nil, nil, quietLog())
+	ov, err := svc.Overview(ctx, "tls")
+	if err != nil || len(ov.Health) != 1 || ov.Health[0].Source != "http" || !ov.Health[0].Healthy {
+		t.Fatalf("health por mTLS %+v %v", ov.Health, err)
+	}
+	if mr, err := svc.Metrics(ctx, "tls", srv.Endpoint); err != nil || len(mr.Families) < 20 {
+		t.Fatalf("métricas por mTLS %v", err)
 	}
 }

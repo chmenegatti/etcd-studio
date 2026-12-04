@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Events } from "@wailsio/runtime";
 import { Eraser, HardDrive, Loader2 } from "lucide-react";
 import * as AdminService from "@bindings/service/adminservice";
-import type { DefragResult } from "@bindings/service/models";
+import type { DefragProgress, DefragResult } from "@bindings/service/models";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
@@ -36,19 +37,21 @@ function CompactCard({ connId, ov, reload }: AdminCtx) {
   const [physical, setPhysical] = useState(true);
   const keepN = Number(keep) || 0;
   const target = rev ? Number(rev) : Math.max(ov.revision - keepN, 0);
-  const valid = target > ov.compactRevision && target <= ov.revision;
+  // revisão compactada desconhecida (sem permissão de leitura): o etcd valida
+  const floor = ov.compactKnown ? ov.compactRevision : 0;
+  const valid = target > floor && target <= ov.revision;
 
   const run = () =>
     useDialogs.getState().askConfirm({
       title: t("admin.compactTitle", { rev: target }),
-      message: t("admin.compactMessage", { rev: target, discarded: Math.max(target - Math.max(ov.compactRevision, 1), 0) }),
+      message: t("admin.compactMessage", { rev: target, discarded: Math.max(target - Math.max(floor, 1), 0) }),
       confirmLabel: t("admin.compact"),
       danger: true,
       typeToConfirm: ov.connName,
       onConfirm: async () => {
         try {
           const r = await AdminService.Compact(connId, target, physical, ov.connName);
-          done(t("admin.compactDone", { rev: r.revision }));
+          done(t("admin.compactDone", { rev: r.revision }), r.physicalPending ? t("admin.compactPending") : undefined);
         } catch (err) {
           failed(err);
         }
@@ -65,7 +68,7 @@ function CompactCard({ connId, ov, reload }: AdminCtx) {
       <p className="mb-4 text-xs text-muted">
         {t("admin.compactExplain", {
           current: ov.revision.toLocaleString(locale),
-          compacted: ov.compactRevision ? ov.compactRevision.toLocaleString(locale) : t("admin.neverCompacted"),
+          compacted: !ov.compactKnown ? t("admin.compactUnknown") : ov.compactRevision ? ov.compactRevision.toLocaleString(locale) : t("admin.neverCompacted"),
         })}
       </p>
       <div className="flex flex-wrap items-end gap-4">
@@ -86,7 +89,7 @@ function CompactCard({ connId, ov, reload }: AdminCtx) {
           </Button>
         )}
       </div>
-      {!valid && <p className="mt-2 text-xs text-warning">{t("admin.compactInvalid", { min: ov.compactRevision + 1, max: ov.revision })}</p>}
+      {!valid && <p className="mt-2 text-xs text-warning">{t("admin.compactInvalid", { min: floor + 1, max: ov.revision })}</p>}
       <p className="mt-3 text-2xs text-faint">{t("admin.compactNote")}</p>
     </Card>
   );
@@ -99,6 +102,18 @@ function DefragCard({ connId, ov, reload }: AdminCtx) {
   const [sel, setSel] = useState<string[]>(() => frags.filter((f) => f.recommend).map((f) => f.endpoint));
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<DefragResult[] | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
+  // Andamento membro a membro (o backend avisa cada início e fim).
+  useEffect(
+    () =>
+      Events.On("admin:defrag", (ev: { data: DefragProgress }) => {
+        const p = ev.data;
+        if (p.connId !== connId) return;
+        setRunning(p.running ? p.endpoint : null);
+        if (p.result) setResults((rs) => [...(rs ?? []).filter((x) => x.endpoint !== p.endpoint), p.result!]);
+      }),
+    [connId],
+  );
   const leaderEp = (ov.members ?? []).find((m) => m.isLeader)?.status?.endpoint;
   const toggle = (ep: string) => setSel((s) => (s.includes(ep) ? s.filter((x) => x !== ep) : [...s, ep]));
 
@@ -109,24 +124,27 @@ function DefragCard({ connId, ov, reload }: AdminCtx) {
       confirmLabel: t("admin.defrag"),
       danger: true,
       typeToConfirm: ov.connName,
-      onConfirm: async () => {
-        setBusy(true);
-        setResults(null);
-        try {
-          const r = (await AdminService.Defragment(connId, sel, ov.connName)) ?? [];
-          setResults(r);
-          const ok = r.filter((x) => x.ok);
-          const freed = ok.reduce((n, x) => n + Math.max(x.before - x.after, 0), 0);
-          if (ok.length === r.length) done(t("admin.defragDone", { n: ok.length, freed: formatBytes(freed, locale) }));
-          else failed({ cause: { code: r.find((x) => !x.ok && x.errorCode !== "skipped")?.errorCode ?? "internal" } });
-        } catch (err) {
-          failed(err);
-        } finally {
-          setBusy(false);
-        }
-        await reload();
-      },
+      // A confirmação fecha logo; o andamento aparece na tabela.
+      onConfirm: () => void runDefrag(),
     });
+  const runDefrag = async () => {
+    setBusy(true);
+    setResults(null);
+    try {
+      const r = (await AdminService.Defragment(connId, sel, ov.connName)) ?? [];
+      setResults(r);
+      const ok = r.filter((x) => x.ok);
+      const freed = ok.reduce((n, x) => n + Math.max(x.before - x.after, 0), 0);
+      if (ok.length === r.length) done(t("admin.defragDone", { n: ok.length, freed: formatBytes(freed, locale) }));
+      else failed({ cause: { code: r.find((x) => !x.ok && x.errorCode !== "skipped")?.errorCode ?? "internal" } });
+    } catch (err) {
+      failed(err);
+    } finally {
+      setBusy(false);
+      setRunning(null);
+    }
+    await reload();
+  };
 
   return (
     <Card className="p-5" data-defrag>
@@ -176,7 +194,9 @@ function DefragCard({ connId, ov, reload }: AdminCtx) {
                   {f.quotaBytes ? `${f.quotaPct.toLocaleString(locale)}% ${t("admin.ofQuota", { q: formatBytes(f.quotaBytes, locale) })}` : "—"}
                 </td>
                 <td className="py-1.5 text-xs">
-                  {r ? (
+                  {running === f.endpoint ? (
+                    <span className="inline-flex items-center gap-1 text-accent"><Loader2 className="h-3 w-3 animate-spin" />{t("admin.defragRunning")}</span>
+                  ) : r ? (
                     r.ok ? (
                       <span className="text-success">{t("admin.defragResult", { before: formatBytes(r.before, locale), after: formatBytes(r.after, locale), ms: r.durationMs })}</span>
                     ) : r.errorCode === "skipped" ? (

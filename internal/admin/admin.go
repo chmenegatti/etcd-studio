@@ -20,9 +20,16 @@ type Quorum struct {
 	Quorum        int `json:"quorum"`    // votantes necessários
 	Tolerance     int `json:"tolerance"` // quantos podem cair com todos de pé ((n-1)/2)
 	HealthyVoters int `json:"healthyVoters"`
+	// UnknownVoters: votantes cuja saúde o app não consegue ver daqui
+	// (URL anunciada fora do alcance da conexão). Não contam como caídos.
+	UnknownVoters int `json:"unknownVoters"`
+	// Exact: a saúde de todos os votantes é conhecida; só então as contas
+	// de "pode perder" e de impacto são certas.
+	Exact bool `json:"exact"`
 	// CanLose: quantos votantes ainda podem cair agora (saudáveis - quorum).
-	// Negativo: o cluster está sem quorum.
-	CanLose   int  `json:"canLose"`
+	// Com votantes desconhecidos é um piso. Negativo e exato: sem quorum.
+	CanLose int `json:"canLose"`
+	// HasQuorum: pelas contas, ou (no painel) por uma leitura linearizável.
 	HasQuorum bool `json:"hasQuorum"`
 }
 
@@ -31,6 +38,8 @@ type Member struct {
 	ID      string
 	Learner bool
 	Healthy bool // respondeu ao Status agora
+	// Unknown: não foi possível ver daqui (não é o mesmo que caído).
+	Unknown bool
 }
 
 // QuorumOf calcula o quorum dos membros.
@@ -42,14 +51,18 @@ func QuorumOf(ms []Member) Quorum {
 			continue
 		}
 		q.Voters++
-		if m.Healthy {
+		switch {
+		case m.Healthy:
 			q.HealthyVoters++
+		case m.Unknown:
+			q.UnknownVoters++
 		}
 	}
 	if q.Voters > 0 {
 		q.Quorum = q.Voters/2 + 1
 		q.Tolerance = (q.Voters - 1) / 2
 	}
+	q.Exact = q.UnknownVoters == 0
 	q.CanLose = q.HealthyVoters - q.Quorum
 	q.HasQuorum = q.Voters > 0 && q.CanLose >= 0
 	return q
@@ -59,7 +72,11 @@ func QuorumOf(ms []Member) Quorum {
 type Impact struct {
 	Before Quorum `json:"before"`
 	After  Quorum `json:"after"`
-	// LosesQuorum: depois da mudança os votantes saudáveis não bastam.
+	// Uncertain: há votantes que o app não vê; as contas abaixo não são
+	// certas e quem decide é o etcd (--strict-reconfig-check).
+	Uncertain bool `json:"uncertain"`
+	// LosesQuorum: depois da mudança os votantes saudáveis não bastam
+	// (só afirmado quando a saúde de todos é conhecida).
 	LosesQuorum bool `json:"losesQuorum"`
 	// ReducesTolerance: depois da mudança menos membros podem cair.
 	ReducesTolerance bool `json:"reducesTolerance"`
@@ -67,8 +84,8 @@ type Impact struct {
 	LastVoter bool `json:"lastVoter"`
 	IsLeader  bool `json:"isLeader"`
 	IsLearner bool `json:"isLearner"`
-	// Unhealthy: o membro removido já não responde (remover um membro
-	// morto é o uso normal e não piora nada).
+	// Unhealthy: o membro removido sabidamente não responde (remover um
+	// membro morto é o uso normal e não piora nada).
 	Unhealthy bool `json:"unhealthy"`
 }
 
@@ -86,11 +103,14 @@ func RemovalImpact(ms []Member, id string, leaderID string) (Impact, bool) {
 	if target == nil {
 		return Impact{}, false
 	}
-	im := Impact{Before: QuorumOf(ms), After: QuorumOf(rest), IsLeader: id == leaderID, IsLearner: target.Learner, Unhealthy: !target.Healthy}
+	im := Impact{Before: QuorumOf(ms), After: QuorumOf(rest), IsLeader: id == leaderID, IsLearner: target.Learner, Unhealthy: !target.Healthy && !target.Unknown}
 	if !target.Learner {
 		im.LastVoter = im.After.Voters == 0
-		im.LosesQuorum = !im.LastVoter && im.Before.HasQuorum && !im.After.HasQuorum
-		im.ReducesTolerance = im.After.CanLose < im.Before.CanLose
+		im.Uncertain = !im.Before.Exact
+		if !im.Uncertain {
+			im.LosesQuorum = !im.LastVoter && im.Before.HasQuorum && !im.After.HasQuorum
+			im.ReducesTolerance = im.After.CanLose < im.Before.CanLose
+		}
 	}
 	return im, true
 }
@@ -101,8 +121,11 @@ func AdditionImpact(ms []Member, learner bool) Impact {
 	after := append(append([]Member(nil), ms...), Member{ID: "new", Learner: learner})
 	im := Impact{Before: QuorumOf(ms), After: QuorumOf(after), IsLearner: learner}
 	if !learner {
-		im.LosesQuorum = im.Before.HasQuorum && !im.After.HasQuorum
-		im.ReducesTolerance = im.After.CanLose < im.Before.CanLose
+		im.Uncertain = !im.Before.Exact
+		if !im.Uncertain {
+			im.LosesQuorum = im.Before.HasQuorum && !im.After.HasQuorum
+			im.ReducesTolerance = im.After.CanLose < im.Before.CanLose
+		}
 	}
 	return im
 }

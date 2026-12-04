@@ -37,6 +37,7 @@ type EndpointStatus struct {
 	DBSizeInUse      int64    `json:"dbSizeInUse"`
 	DBSizeQuota      int64    `json:"dbSizeQuota"` // 0: servidor não informa (< 3.6)
 	IsLeader         bool     `json:"isLeader"`
+	LeaderID         string   `json:"leaderId"` // líder visto por este membro ("" = sem líder)
 	IsLearner        bool     `json:"isLearner"`
 	RaftTerm         uint64   `json:"raftTerm"`
 	RaftIndex        uint64   `json:"raftIndex"`
@@ -124,6 +125,9 @@ func (s *Session) MemberStatus(ctx context.Context, ep string) EndpointStatus {
 	es.Version, es.StorageVersion = st.Version, st.StorageVersion
 	es.DBSize, es.DBSizeInUse, es.DBSizeQuota = st.DbSize, st.DbSizeInUse, st.DbSizeQuota
 	es.IsLeader = st.Leader != 0 && st.Leader == st.Header.MemberId
+	if st.Leader != 0 {
+		es.LeaderID = hexID(st.Leader)
+	}
 	es.IsLearner = st.IsLearner
 	es.RaftTerm, es.RaftIndex, es.RaftAppliedIndex = st.RaftTerm, st.RaftIndex, st.RaftAppliedIndex
 	es.Revision = st.Header.Revision
@@ -246,8 +250,9 @@ func (s *Session) MemberPromote(ctx context.Context, id uint64) error {
 	return AdminErr(err)
 }
 
-// Compact compacta o histórico até rev. physical espera a remoção física.
-func (s *Session) Compact(ctx context.Context, rev int64, physical bool) error {
+// Compact compacta o histórico até rev. physical espera a remoção física,
+// com o teto timeout (quem chama dimensiona pelo tamanho do banco).
+func (s *Session) Compact(ctx context.Context, rev int64, physical bool, timeout time.Duration) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -255,7 +260,7 @@ func (s *Session) Compact(ctx context.Context, rev int64, physical bool) error {
 	if physical {
 		opts = append(opts, clientv3.WithCompactPhysical())
 	}
-	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute) // physical pode demorar em banco grande
+	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	_, err := s.client.Compact(cctx, rev, opts...)
 	return AdminErr(err)

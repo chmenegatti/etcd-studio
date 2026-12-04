@@ -3,24 +3,32 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const calls: unknown[][] = [];
 const member = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
-  id, name, peerUrls: [`http://${name}:2380`], clientUrls: [`http://${name}:2379`], isLearner: false, started: !!name, isLeader: false, healthy: true,
+  id, name, peerUrls: [`http://${name}:2380`], clientUrls: [`http://${name}:2379`], isLearner: false, started: !!name, isLeader: false, healthy: true, reach: "ok",
   status: { endpoint: `http://${name}:2379`, ok: true, memberId: id, dbSize: 200 << 20, dbSizeInUse: 50 << 20, isLeader: false },
   ...extra,
 });
 let readOnly = false;
+let extra: Record<string, unknown> = {};
+let overviewErr: unknown = null;
+const handlers: Record<string, (ev: { data: unknown }) => void> = {};
 let impact = { before: { voters: 3, quorum: 2, canLose: 1 }, after: { voters: 2, quorum: 2, canLose: 0 }, losesQuorum: false, reducesTolerance: true, lastVoter: false, isLeader: false, isLearner: false, unhealthy: false };
 const overview = () => ({
   connName: "Cluster prod", environment: "prod", readOnly, state: "degraded", clusterId: "c1", leaderId: "a1",
   endpoints: [{ endpoint: "http://e1:2379", ok: true, memberId: "a1", version: "3.6.1", storageVersion: "3.6.0", dbSize: 200 << 20, dbSizeInUse: 50 << 20, dbSizeQuota: 0, isLeader: true, isLearner: false, raftTerm: 4, raftIndex: 99, raftAppliedIndex: 99, revision: 500, errors: [], latencyMs: 3 }],
   health: [{ endpoint: "http://e1:2379", healthy: true, source: "http", reason: "", latencyMs: 2 }],
-  members: [member("a1", "e1", { isLeader: true }), member("b2", "e2"), member("c3", "", { started: false, healthy: false, isLearner: true, status: null })],
-  quorum: { voters: 2, learners: 1, quorum: 2, tolerance: 0, healthyVoters: 2, canLose: 0, hasQuorum: true },
+  members: [member("a1", "e1", { isLeader: true }), member("b2", "e2"), member("c3", "", { started: false, healthy: false, isLearner: true, status: null, reach: "not_started" })],
+  quorum: { voters: 2, learners: 1, quorum: 2, tolerance: 0, healthyVoters: 2, unknownVoters: 0, exact: true, canLose: 0, hasQuorum: true },
   alarms: [{ memberId: "b2", type: "NOSPACE" }],
   fragmentation: [{ endpoint: "http://e1:2379", dbSize: 200 << 20, inUse: 50 << 20, free: 150 << 20, freePct: 75, recommend: true, quotaPct: 0, nearQuota: false, quotaBytes: 0 }],
-  revision: 5000, compactRevision: 1000, at: Date.now(),
+  revision: 5000, compactRevision: 1000, compactKnown: true, at: Date.now(),
+  ...extra,
 });
 vi.mock("@bindings/service/adminservice", () => ({
-  Overview: async (...a: unknown[]) => (calls.push(["Overview", ...a]), overview()),
+  Overview: async (...a: unknown[]) => {
+    calls.push(["Overview", ...a]);
+    if (overviewErr) throw overviewErr;
+    return overview();
+  },
   MemberImpact: async (...a: unknown[]) => (calls.push(["MemberImpact", ...a]), a[1] === "" ? (a[2] ? { ...impact, isLearner: true, losesQuorum: false } : { ...impact, losesQuorum: true }) : impact),
   RemoveMember: async (...a: unknown[]) => (calls.push(["RemoveMember", ...a]), impact),
   PromoteMember: async (...a: unknown[]) => void calls.push(["PromoteMember", ...a]),
@@ -42,7 +50,7 @@ vi.mock("@bindings/service/windowservice", () => ({}));
 vi.mock("@bindings/service/transferservice", () => ({}));
 vi.mock("@bindings/service/batchservice", () => ({}));
 vi.mock("@wailsio/runtime", () => ({
-  Events: { On: () => () => {}, Emit: async () => true },
+  Events: { On: (name: string, h: (ev: { data: unknown }) => void) => ((handlers[name] = h), () => {}), Emit: async () => true },
   Dialogs: { SaveFile: async () => "" },
   Clipboard: { SetText: async () => {} },
   Window: { Focus: async () => {} },
@@ -54,7 +62,7 @@ beforeAll(async () => {
   settings.useSettings.setState({ systemLanguage: "pt-BR", settings: { theme: "system", language: "pt-BR", keybindings: {}, layout: {} } as never });
 });
 
-async function mount() {
+async function mount(state = "degradado") {
   const rtl = await import("@testing-library/react");
   const { ClusterAdmin } = await import("./ClusterAdmin");
   const { ConfirmDialog } = await import("@/features/connections/ConfirmDialog");
@@ -64,7 +72,7 @@ async function mount() {
       <ConfirmDialog />
     </>,
   );
-  await rtl.screen.findByText("degradado");
+  await rtl.screen.findByText(state);
   return rtl;
 }
 
@@ -168,5 +176,52 @@ describe("Administração do cluster", () => {
     rtl.cleanup();
     const { canDetach } = await import("@/features/windows/detach");
     expect(canDetach({ id: "cluster:c1", kind: "cluster", connId: "c1", back: [], forward: [] })).toBe(true);
+  });
+
+  it("membro não visível daqui: saúde desconhecida, não caído; impacto incerto; compactada desconhecida", async () => {
+    extra = {
+      members: [member("a1", "e1", { isLeader: true }), member("b2", "e2", { healthy: false, status: null, reach: "not_visible" })],
+      quorum: { voters: 2, learners: 0, quorum: 2, tolerance: 0, healthyVoters: 1, unknownVoters: 1, exact: false, canLose: -1, hasQuorum: true },
+      compactKnown: false, compactRevision: 0,
+    };
+    impact = { ...impact, uncertain: true, losesQuorum: false, reducesTolerance: false } as typeof impact;
+    const rtl = await mount();
+    expect(rtl.screen.getByText(/1 não visível/)).toBeTruthy();
+    expect(rtl.screen.getByText("desconhecida (sem permissão de leitura)")).toBeTruthy();
+    rtl.fireEvent.click(rtl.screen.getByRole("radio", { name: "Membros" }));
+    expect(await rtl.screen.findByText("não visível daqui")).toBeTruthy();
+    rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "Remover e2" }));
+    await rtl.screen.findByText(/quem confere o quorum é o etcd/);
+    rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "Cancelar" }));
+    rtl.fireEvent.click(rtl.screen.getByRole("radio", { name: "Manutenção" }));
+    // sem saber a compactada, qualquer revisão até a atual vale (o etcd valida)
+    rtl.fireEvent.change(await rtl.screen.findByLabelText("ou até a revisão"), { target: { value: "10" } });
+    expect((rtl.screen.getByRole("button", { name: "Compactar até 10" }) as HTMLButtonElement).disabled).toBe(false);
+    extra = {};
+    impact = { ...impact, uncertain: false } as typeof impact;
+    rtl.cleanup();
+  });
+
+  it("desfragmentação: confirmação fecha logo e o andamento aparece por membro", async () => {
+    const rtl = await mount();
+    rtl.fireEvent.click(rtl.screen.getByRole("radio", { name: "Manutenção" }));
+    await rtl.screen.findByText("Desfragmentação");
+    handlers["admin:defrag"]({ data: { connId: "c1", endpoint: "http://e1:2379", running: true } });
+    await rtl.screen.findByText("desfragmentando…");
+    handlers["admin:defrag"]({ data: { connId: "outra", endpoint: "http://e1:2379", running: false, result: { endpoint: "http://e1:2379", ok: true, before: 1, after: 1, durationMs: 1 } } });
+    expect(rtl.screen.getByText("desfragmentando…")).toBeTruthy();
+    handlers["admin:defrag"]({ data: { connId: "c1", endpoint: "http://e1:2379", running: false, result: { endpoint: "http://e1:2379", ok: true, before: 200 << 20, after: 50 << 20, durationMs: 9 } } });
+    await rtl.screen.findByText(/200 MB → 50 MB em 9 ms/);
+    rtl.cleanup();
+  });
+
+  it("aba com a conexão fechada: oferece conectar", async () => {
+    overviewErr = { cause: { code: "not_connected" } };
+    const rtl = await import("@testing-library/react");
+    const { ClusterAdmin } = await import("./ClusterAdmin");
+    rtl.render(<ClusterAdmin connId="c1" />);
+    expect(await rtl.screen.findByRole("button", { name: "Conectar" })).toBeTruthy();
+    overviewErr = null;
+    rtl.cleanup();
   });
 });

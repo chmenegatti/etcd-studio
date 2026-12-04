@@ -83,4 +83,33 @@ A visão geral da conexão (E1) já mostra um resumo vindo da sondagem periódic
   - 14 destaques e 136 famílias de métricas;
   - o audit trail registrou as 5 operações.
 - Ambiente de desenvolvimento: com o Cloudflare WARP ligado, a faixa 172.16/12 (onde o Docker cria a rede do compose) vai para o túnel e as portas publicadas resetam a conexão. O teste usou uma rede Docker extra, em 192.168.213.0/24 (fora do túnel), com os membros conectados a ela (`docker network create --subnet 192.168.213.0/24 es-admin` e `docker network connect`). Nada no compose mudou.
+- **Revisão técnica:**
+  - **Membro "não visível" não é membro caído.** Cada membro tem um de quatro estados:
+    - respondeu;
+    - não iniciado;
+    - sem resposta: consultado e não respondeu;
+    - não visível daqui: a URL anunciada não está entre os hosts da conexão.
+
+    O app só disca URLs em hosts que o usuário pôs na conexão: a URL anunciada costuma ser um nome interno, e discar levaria token e certificado a um host não configurado. Quem não é visível não conta como caído, e as contas de quorum e de impacto ficam marcadas como incertas. Nesse caso o app não recusa mudanças: diz que quem confere é o etcd (`--strict-reconfig-check`). Recusa só quando sabe o estado de todos os votantes. "Tem quorum" passa a vir de uma leitura linearizável (funciona ⇒ há quorum), não da contagem.
+  - O líder vem do campo `Leader` do `Status` de qualquer endpoint, então vale também para membros que o app não alcança.
+  - **O painel não trava com endpoint morto.**
+    - A leitura é em duas fases: primeiro status, membros e a leitura de quorum; depois saúde, revisão compactada e quota, junto com os alarmes.
+    - Endpoint que não respondeu ao `Status` não é tentado de novo por HTTP.
+    - Membros fora da conexão são consultados com o tempo limite de discagem, não com o da requisição.
+    - O cálculo de impacto lê só membros e status.
+  - **Compactação longa:** o tempo limite cresce com o maior banco (2 min + 100 ms por MiB). Se a espera da remoção física estourar e a revisão compactada já tiver chegado ao alvo, o resultado é sucesso com "remoção física em andamento", também no audit trail.
+  - **Revisão compactada desconhecida** (sem permissão de leitura) aparece como "?", não como "nunca compactado". Nesse caso a compactação deixa a validação para o etcd.
+  - **Desfragmentação:**
+    - não repete o mesmo membro (removidos os repetidos pelo ID);
+    - a confirmação fecha logo e a tabela mostra o andamento por membro (evento `admin:defrag`).
+  - **Quota em etcd anterior ao 3.6** (sem `DbSizeQuota`): lida de `etcd_server_quota_backend_bytes` no `/metrics`, só quando falta.
+  - A aba restaurada com a conexão fechada oferece "Conectar" e recarrega quando a conexão abre.
+  - **Testes:**
+    - membro não visível, sem resposta e não iniciado, dentro do tempo de discagem;
+    - endpoint morto na conexão (painel em menos de 3,5 s com tempo limite de 2 s);
+    - `/health` e `/metrics` por HTTPS com certificado de cliente obrigatório;
+    - resultado da compactação com tempo esgotado e quota vinda das métricas;
+    - desfragmentação com o mesmo membro duas vezes, e eventos de progresso;
+    - no frontend: quorum incerto, compactada desconhecida, andamento da desfragmentação, botão "Conectar".
+  - **App real:** uma conexão com só 1 endpoint do compose mostrou o cluster "saudável", com etcd2 (líder) e etcd3 "não visível daqui". Remover etcd3 mostrou o aviso de impacto incerto, em vez de recusar.
 - Fora do escopo: transferir liderança (`MoveLeader`), downgrade, snapshot e `HashKV`. Monitoramento contínuo, séries e alertas ficam na E13.
