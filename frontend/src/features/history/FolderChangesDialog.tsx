@@ -91,6 +91,7 @@ function ChangesBody({ connId, prefixId, onClose }: { connId: string; prefixId: 
             {t("mvcc.compacted", { rev: page.compacted })}
           </p>
         )}
+        {page?.limited && <p className="text-xs text-muted" data-limited>{t("mvcc.changesLimited")}</p>}
         {page && changes.length === 0 && !busy && <p className="text-sm text-muted">{t("mvcc.changesEmpty")}</p>}
         {changes.length > 0 && (
           <table className="w-full text-ui" data-changes>

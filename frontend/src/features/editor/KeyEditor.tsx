@@ -132,6 +132,8 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   const onDirtyChange = useCallback((d: boolean) => setRawDirty(d), []);
   useEffect(() => setDirtyStore(tabId, dirty), [tabId, dirty, setDirtyStore]);
   useEffect(() => () => setDirtyStore(tabId, false), [tabId, setDirtyStore]);
+  // aba fechada (ou levada para outra janela, que leva o painel no TabSpec)
+  useEffect(() => () => useTimeline.getState().setPanel(tabId, null), [tabId]);
 
   /** Texto do editor em uso: a visão formatada, se foi editada; senão o bruto. */
   const activeText = () =>
@@ -467,8 +469,9 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   };
 
   /** Linha do tempo: uma versão (contra a atual, pode restaurar) ou duas entre si. */
-  const openRevision = (a: Version | null, b: Version) =>
+  const openRevision = (a: Version | null, b: Version, sameAsCurrent: boolean) =>
     setRevision({
+      sameAsCurrent,
       connId,
       keyId,
       a: a ? a.modRevision : 0,

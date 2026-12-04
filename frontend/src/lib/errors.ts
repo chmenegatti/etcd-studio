@@ -20,6 +20,7 @@ export const errorCodes = [
   "confirmation_required",
   "compacted",
   "timeout",
+  "unsupported",
   "integrity",
   "conn_dns",
   "conn_refused",

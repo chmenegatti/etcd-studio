@@ -6,11 +6,12 @@ const v = (rev: number, create: number, extra: Record<string, unknown> = {}) => 
   modRevision: rev, createRevision: create, version: rev - create + 1, lease: 0, size: 12, hash: "abc123", format: "json", deleted: false, ...extra,
 });
 let revertResult: unknown = { ok: true, modRevision: 30 };
+let top: ReturnType<typeof v>[] = [v(20, 15), v(15, 15)];
 vi.mock("@bindings/service/mvccservice", () => ({
   Versions: async (...a: unknown[]) => {
     calls.push(["Versions", ...a]);
     if (a[3]) return { versions: [{ ...v(9, 0), deleted: true, createRevision: 0 }, v(8, 5), v(5, 5)], next: 4, needsScan: true, compacted: 0, revision: 20 };
-    return { versions: [v(20, 15), v(15, 15)], next: 14, needsScan: true, compacted: 0, revision: 20 };
+    return { versions: top, next: 14, needsScan: true, compacted: 0, revision: 20 };
   },
   CompareRevisions: async (...a: unknown[]) => {
     calls.push(["CompareRevisions", ...a]);
@@ -53,7 +54,7 @@ describe("Linha do tempo (MVCC)", () => {
     const rtl = await import("@testing-library/react");
     const { VersionsPanel } = await import("./VersionsPanel");
     const onCompare = vi.fn();
-    rtl.render(<VersionsPanel connId="c1" keyId="k1" version="1" missing={false} onCompare={onCompare} onClose={() => {}} />);
+    const view = rtl.render(<VersionsPanel connId="c1" keyId="k1" version="1" missing={false} onCompare={onCompare} onClose={() => {}} />);
     await rtl.screen.findByText("rev 20");
     expect(calls.at(-1)).toEqual(["Versions", "c1", "k1", 0, false]);
     expect(rtl.screen.getByText("atual")).toBeTruthy();
@@ -65,11 +66,24 @@ describe("Linha do tempo (MVCC)", () => {
     expect(rtl.screen.getByText("Antes da exclusão")).toBeTruthy();
     // uma versão: compara com a atual; duas marcadas: entre si (antiga à esquerda)
     rtl.fireEvent.click(rtl.screen.getByText("rev 8"));
-    expect(onCompare).toHaveBeenLastCalledWith(null, expect.objectContaining({ modRevision: 8 }));
+    expect(onCompare).toHaveBeenLastCalledWith(null, expect.objectContaining({ modRevision: 8 }), true); // mesmo hash da atual
     rtl.fireEvent.click(rtl.screen.getByLabelText("Selecionar revisão 20 para comparar"));
     rtl.fireEvent.click(rtl.screen.getByLabelText("Selecionar revisão 5 para comparar"));
     rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "Comparar" }));
-    expect(onCompare).toHaveBeenLastCalledWith(expect.objectContaining({ modRevision: 5 }), expect.objectContaining({ modRevision: 20 }));
+    expect(onCompare).toHaveBeenLastCalledWith(expect.objectContaining({ modRevision: 5 }), expect.objectContaining({ modRevision: 20 }), false);
+
+    // mudança na chave: junta a versão nova no topo e mantém o que a varredura achou
+    top = [v(21, 15, { hash: "novo" }), v(20, 15), v(15, 15)];
+    view.rerender(<VersionsPanel connId="c1" keyId="k1" version="2" missing={false} onCompare={onCompare} onClose={() => {}} />);
+    await rtl.screen.findByText("rev 21");
+    expect(rtl.screen.getByText("rev 5")).toBeTruthy();
+    expect(calls.at(-1)).toEqual(["Versions", "c1", "k1", 0, false]);
+    // sem sobreposição com o topo (outra incarnação): recomeça
+    top = [v(40, 40)];
+    view.rerender(<VersionsPanel connId="c1" keyId="k1" version="3" missing={false} onCompare={onCompare} onClose={() => {}} />);
+    await rtl.screen.findByText("rev 40");
+    expect(rtl.screen.queryByText("rev 5")).toBeNull();
+    top = [v(20, 15), v(15, 15)];
     rtl.cleanup();
   });
 
@@ -106,6 +120,28 @@ describe("Linha do tempo (MVCC)", () => {
     rtl.fireEvent.click(await rtl.screen.findByRole("button", { name: /Restaurar revisão 8/ }));
     await rtl.waitFor(() => expect(onRestored).toHaveBeenCalled());
     rtl.cleanup();
+  });
+
+  it("versão com os mesmos bytes da atual não oferece restaurar", async () => {
+    const rtl = await import("@testing-library/react");
+    const { RevisionDialog } = await import("./RevisionDialog");
+    const req = { connId: "c1", keyId: "k1", a: 0, b: 8, canRestore: true, sameAsCurrent: true, env: "dev", connName: "Dev" };
+    rtl.render(<RevisionDialog req={req} onClose={() => {}} onRestored={() => {}} />);
+    await rtl.screen.findByText("Valores iguais");
+    expect(rtl.screen.queryByRole("button", { name: /Restaurar revisão/ })).toBeNull();
+    rtl.cleanup();
+  });
+
+  it("painel aberto vai junto ao destacar a aba e sai ao fechar", async () => {
+    const { specOf, restoreSpecState } = await import("@/features/windows/detach");
+    const { useTimeline } = await import("@/stores/timeline");
+    const tab = { id: "key:c1:k9", kind: "key", connId: "c1", ref: "k9", back: [], forward: [] } as never;
+    useTimeline.getState().setPanel("key:c1:k9", "mvcc");
+    const spec = specOf(tab);
+    useTimeline.getState().setPanel("key:c1:k9", null);
+    expect("key:c1:k9" in useTimeline.getState().panels).toBe(false);
+    restoreSpecState(spec);
+    expect(useTimeline.getState().panels["key:c1:k9"]).toBe("mvcc");
   });
 
   it("alterações da pasta: aviso de compactação e abre a chave com a linha do tempo", async () => {

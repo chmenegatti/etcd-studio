@@ -43,6 +43,10 @@ const (
 	// CodeTimeout: uma varredura longa (histórico MVCC) passou do teto.
 	CodeTimeout Code = "timeout"
 
+	// CodeUnsupported: o servidor não suporta a operação com segurança
+	// (ex.: varrer o histórico num etcd antigo).
+	CodeUnsupported Code = "unsupported"
+
 	// CodeIntegrity: arquivo de backup/exportação não confere com os
 	// próprios checksums (adulterado, truncado ou corrompido).
 	CodeIntegrity Code = "integrity"

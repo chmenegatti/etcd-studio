@@ -8,10 +8,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
-	"strconv"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -34,10 +33,35 @@ type MVCCService struct {
 	sessions SessionSource
 	edit     *EditService // histórico local e audit trail das restaurações
 	log      *slog.Logger
+	hints    compactHints
 }
 
 func NewMVCCService(s SessionSource, e *EditService, log *slog.Logger) *MVCCService {
-	return &MVCCService{sessions: s, edit: e, log: log}
+	return &MVCCService{sessions: s, edit: e, log: log, hints: compactHints{m: map[*etcd.Session]int64{}}}
+}
+
+// compactHints: última revisão compactada vista por sessão (cada sessão é
+// um cluster; reconectar ou editar a conexão cria outra).
+type compactHints struct {
+	mu sync.Mutex
+	m  map[*etcd.Session]int64
+}
+
+func (h *compactHints) get(s *etcd.Session) int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.m[s]
+}
+
+func (h *compactHints) set(s *etcd.Session, rev int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.m) > 64 { // sessões encerradas não ficam para sempre
+		clear(h.m)
+	}
+	if rev > h.m[s] {
+		h.m[s] = rev
+	}
 }
 
 const (
@@ -51,11 +75,32 @@ const (
 )
 
 // sessionStore adapta a sessão ao mvcc.Store (Get pelo KV da sessão,
-// Watch e progresso pelo cliente; tudo leitura).
-type sessionStore struct{ *etcd.Session }
+// Watch e progresso pelo cliente; tudo leitura) e guarda o palpite da
+// revisão compactada.
+type sessionStore struct {
+	*etcd.Session
+	hints *compactHints
+}
 
 func (s sessionStore) Get(ctx context.Context, key string, opts ...clientv3.OpOption) (*clientv3.GetResponse, error) {
 	return s.KV.Get(ctx, key, opts...)
+}
+
+func (s sessionStore) CompactHint() int64                    { return s.hints.get(s.Session) }
+func (s sessionStore) SetCompactHint(rev int64)              { s.hints.set(s.Session, rev) }
+func (s *MVCCService) store(sess *etcd.Session) sessionStore { return sessionStore{sess, &s.hints} }
+
+// canScan: varreduras de Watch só em servidores cujo aviso de progresso é
+// confiável (mvcc.ProgressReliable); senão terminariam cedo, em silêncio.
+func canScan(sess *etcd.Session) error {
+	v := ""
+	if st := sess.Status(); st.Info != nil {
+		v = st.Info.Version
+	}
+	if mvcc.ProgressReliable(v) {
+		return nil
+	}
+	return domain.NewError(domain.CodeUnsupported, "este etcd é antigo demais para varrer o histórico com segurança (precisa de 3.4.25, 3.5.8 ou mais novo)").WithDetail("version", v)
 }
 
 func (s *MVCCService) target(connID, keyID string) (*etcd.Session, string, error) {
@@ -76,11 +121,11 @@ func (s *MVCCService) readErr(ctx context.Context, sess *etcd.Session, key strin
 	if !errors.Is(err, rpctypes.ErrCompacted) {
 		return wrapRead(err)
 	}
-	c, cerr := mvcc.CompactRevision(ctx, sessionStore{sess}, key, 0)
+	c, cerr := mvcc.CompactRevision(ctx, s.store(sess), key, 0)
 	if cerr != nil || c == 0 {
 		return wrapRead(err)
 	}
-	return domain.Wrap(domain.CodeCompacted, fmt.Sprintf("histórico anterior à revisão %d foi compactado", c), err).WithDetail("revision", strconv.FormatInt(c, 10))
+	return mvcc.CompactedError(c, err)
 }
 
 // Versions devolve uma página da linha do tempo, da mais nova para a mais
@@ -91,11 +136,14 @@ func (s *MVCCService) Versions(ctx context.Context, connID, keyID string, before
 	if err != nil {
 		return mvcc.Page{}, err
 	}
-	o := mvcc.WalkOptions{Before: before}
+	o := mvcc.WalkOptions{Before: before, MaxBytes: mvcc.PageBytes}
 	if scan {
+		if err := canScan(sess); err != nil {
+			return mvcc.Page{}, err
+		}
 		o.Scans = 1
 	}
-	p, err := mvcc.Versions(ctx, sessionStore{sess}, key, o)
+	p, err := mvcc.Versions(ctx, s.store(sess), key, o)
 	if err != nil {
 		return p, s.readErr(ctx, sess, key, err)
 	}
@@ -205,6 +253,10 @@ func (s *MVCCService) ExportVersions(ctx context.Context, connID, keyID, path st
 		return 0, domain.NewError(domain.CodeInvalidArgument, "caminho do arquivo vazio")
 	}
 	disp, _ := explorer.Display(key)
+	scans := exportScans
+	if canScan(sess) != nil {
+		scans = 0 // servidor antigo: só a incarnação atual
+	}
 	n := 0
 	err = fsutil.WriteAtomic(path, 0o600, func(w io.Writer) error {
 		bw := bufio.NewWriter(w) // erros ficam no bufio e voltam no Flush
@@ -221,7 +273,7 @@ func (s *MVCCService) ExportVersions(ctx context.Context, connID, keyID, path st
 		var p mvcc.Page
 		var size int
 		var werr error
-		err := mvcc.Walk(ctx, sessionStore{sess}, key, mvcc.WalkOptions{Limit: maxExportVersions, Scans: exportScans}, &p, func(v mvcc.Version, value []byte) bool {
+		err := mvcc.Walk(ctx, s.store(sess), key, mvcc.WalkOptions{Limit: maxExportVersions, Scans: scans}, &p, func(v mvcc.Version, value []byte) bool {
 			ev := exportVersion{Version: v}
 			if !v.Deleted {
 				ev.SHA256 = sha256Hex(value)
@@ -250,7 +302,7 @@ func (s *MVCCService) ExportVersions(ctx context.Context, connID, keyID, path st
 		if err != nil {
 			return err
 		}
-		tail, _ := json.Marshal(map[string]any{"revision": p.Revision, "compacted": p.Compacted, "truncated": p.Next > 0})
+		tail, _ := json.Marshal(map[string]any{"revision": p.Revision, "compacted": p.Compacted, "truncated": p.Next > 0, "olderScanned": scans > 0})
 		put("\n],", string(tail[1:]), "\n")
 		return bw.Flush()
 	})
@@ -267,7 +319,10 @@ func (s *MVCCService) Changes(ctx context.Context, connID, prefixID string, from
 	if err != nil {
 		return mvcc.ChangePage{}, err
 	}
-	p, err := mvcc.Changes(ctx, sessionStore{sess}, prefix, from, maxChanges, func(k string) (string, string, bool) {
+	if err := canScan(sess); err != nil {
+		return mvcc.ChangePage{}, err
+	}
+	p, err := mvcc.Changes(ctx, s.store(sess), prefix, from, maxChanges, func(k string) (string, string, bool) {
 		disp, bin := explorer.Display(k)
 		return disp, explorer.ID(k), bin
 	})

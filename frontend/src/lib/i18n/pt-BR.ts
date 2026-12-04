@@ -949,6 +949,8 @@ export const ptBR = {
   "error.timeout": "A leitura do histórico demorou demais; tente um intervalo menor",
   "history.action.revert": "Restaurou versão anterior",
   "ops.kind.revert": "Restaurou versão",
+  "mvcc.changesLimited": "Mostrando no máximo as últimas 100 mil revisões: voltar mais pesa no servidor do etcd.",
+  "error.unsupported": "Este etcd é antigo demais para isso (precisa de 3.4.25, 3.5.8 ou mais novo)",
 } as const;
 
 export type MessageKey = keyof typeof ptBR;

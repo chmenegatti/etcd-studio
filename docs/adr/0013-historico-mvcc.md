@@ -24,16 +24,19 @@ O etcd não tem "listar versões de uma chave". O que existe:
 ## Decisão
 
 - **Pacote `internal/mvcc`**, só leitura, sobre uma interface `Store`: `Get` pelo KV da sessão, `Watch` e `RequestProgress` pelo cliente. Não fala com o Wails.
-- **Linha do tempo por `Get` com `WithRev`** (§3.3). A anterior de uma versão está em `mod_revision - 1`. A caminhada desce de versão em versão até `create_revision`. As versões vão sem valor: revisão, criação, `version`, lease, tamanho, formato e SHA-256 curto. O valor só é lido quando a versão é aberta. Páginas de 50.
+- **Linha do tempo por `Get` com `WithRev`** (§3.3). A anterior de uma versão está em `mod_revision - 1`. A caminhada desce de versão em versão até `create_revision`. As versões vão sem valor: revisão, criação, `version`, lease, tamanho, formato e SHA-256 curto. O valor só é lido quando a versão é aberta. Páginas de 50 versões ou 8 MiB de valores lidos, o que vier primeiro (os valores são lidos do etcd só para tamanho e hash, e 50 × 1,5 MiB pelo túnel SSH seria demais).
 - **Incarnações anteriores** (chave excluída e recriada):
   - antes de `create_revision` a chave não existia, então `Get` não acha a anterior;
-  - achar a exclusão exige varrer eventos com `Watch` desde a revisão compactada até a criação. Pode ser caro em clusters com muita revisão retida;
+  - achar a exclusão exige varrer eventos com `Watch`. Um watcher que começa atrás faz o membro ler todas as revisões retidas do início até a atual, de todas as chaves, e só depois filtrar. Em cluster sem compactação automática isso pode ser milhões de revisões;
+  - por isso a procura **recua em janelas que dobram** (1 mil, 2 mil, 4 mil… revisões antes da criação, até a compactada). A exclusão recente, caso comum, sai barata, e o custo total fica no máximo 2× o da distância real;
   - por isso a varredura só acontece quando o usuário pede ("Procurar versões anteriores"). A página volta com `needsScan` e a revisão onde parou;
   - exceção: se a chave está excluída agora, a primeira página já varre (sem isso não haveria nada para mostrar);
   - o fim da varredura é detectado por `RequestProgress` (o servidor só responde quando o watcher alcançou a revisão atual), pedido a cada 200 ms. Teto de 20 s, com o erro `timeout`;
+  - etcd anteriores à correção da issue #15220 (3.4.25 e 3.5.8) podem mandar esse aviso antes dos eventos pendentes, e a varredura acabaria cedo, em silêncio. Nesses servidores, pela versão vista na conexão, a varredura é recusada com `unsupported` (exportar leva só a incarnação atual e diz `olderScanned: false`). Versão desconhecida: confia;
   - a exclusão aparece como uma linha própria ("Excluída nesta revisão") e a incarnação anterior vem abaixo, separada.
 - **Compactação nunca vira erro genérico**:
-  - o etcd não informa num `Get` até onde compactou. `CompactRevision` faz uma busca binária com `WithRev` + `CountOnly` (cerca de 30 leituras baratas) e acha a menor revisão legível;
+  - o etcd não informa num `Get` até onde compactou. `CompactRevision` faz uma busca binária com `WithRev` + `CountOnly` (cerca de 30 leituras) e acha a menor revisão legível;
+  - a última revisão compactada vista fica guardada por sessão. Como a compactação só avança, conferir o palpite custa uma leitura: legível no palpite = é ele; senão a busca começa dali;
   - na linha do tempo, chegar numa revisão compactada encerra a caminhada com `compacted = X`, e a UI mostra "Histórico anterior à revisão X foi compactado";
   - a versão vigente na revisão compactada continua legível, e aparece;
   - num valor pedido diretamente (`ValueAt`, comparação, restauração), o erro `compacted` traz a mesma frase e a revisão no detalhe.
@@ -56,12 +59,17 @@ O etcd não tem "listar versões de uma chave". O que existe:
   - Teto de 1000 versões ou 64 MiB de valores.
 - **Alterações de uma pasta** (`Changes`, item 6.2): `Watch(prefixo, WithRev(from))` até a revisão atual.
   - Sem `from`, olha as últimas 1000 revisões. `from` compactado é ajustado para depois da compactação, com aviso.
+  - Não volta mais de 100 mil revisões (o custo no servidor é proporcional às revisões desde `from`, de todas as chaves); passando disso, `from` é ajustado e a tela avisa.
+  - Funciona na raiz (prefixo vazio): as leituras de contagem usam `"\x00"`, porque o etcd recusa chave vazia.
   - Até 500 eventos por página, sem cortar uma revisão no meio (uma `Txn` fica inteira). "Carregar mais" continua de onde parou.
   - Cada linha mostra criada / alterada (vN) / excluída. Clicar abre a chave já com a linha do tempo.
 - **Interface**:
   - painel "Linha do tempo (etcd)" na aba da chave, ao lado do histórico local. Um painel por vez, e o estado vive em `stores/timeline` por aba, para os menus poderem abrir a chave já com o painel;
   - botão na barra da aba, item no menu "…", comandos na palette;
   - "Linha do tempo (etcd)" no menu de chave da árvore e da vista de diretório;
+  - quando a chave muda (escrita do app ou de fora), o painel busca só o topo e junta as versões novas, mantendo as páginas e o que a varredura achou. Sem sobreposição com o topo atual (muitas versões novas, outra incarnação), recomeça;
+  - o painel aberto vai junto quando a aba é destacada (`TabSpec.state`) e sai do store quando a aba fecha;
+  - versão com o mesmo hash e tamanho da atual não oferece "Restaurar", mesmo binária;
   - "Alterações recentes (etcd)" no menu de pasta.
 
 ## Consequências
@@ -77,5 +85,6 @@ O etcd não tem "listar versões de uma chave". O que existe:
   - restaurar gravou a rev 12 com o mesmo hash da rev 6;
   - a chave com compactação na rev 3 mostrou "Histórico anterior à revisão 3 foi compactado";
   - as alterações da pasta listaram os 7 eventos.
-- A varredura de incarnações e de pastas custa no servidor (ele lê as revisões retidas do intervalo). Por isso tem teto de tempo e só roda quando pedida.
+- A varredura de incarnações e de pastas custa no servidor (ele lê as revisões retidas do intervalo). Por isso recua em janelas, tem teto de tempo e de janela, e só roda quando pedida.
+- Revisão técnica: testes de janelas dobrando (exclusão bem antes da recriação), palpite da compactação (certo = 2 leituras; atrasado ainda acerta), teto de bytes da página, raiz e janela máxima de `Changes`, `ProgressReliable` por versão; no frontend, versões novas juntadas no topo sem perder a varredura, recomeço sem sobreposição, restaurar escondido quando igual, painel no `TabSpec`. No app real, com o painel aberto e a varredura feita, uma escrita de fora entrou como rev 12 no topo e as revs 8 a 5 continuaram na lista.
 - Revisões compactadas não voltam. O app só diz até onde há histórico.

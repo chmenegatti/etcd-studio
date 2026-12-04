@@ -949,4 +949,6 @@ export const en: Record<MessageKey, string> = {
   "error.timeout": "Reading the history took too long; try a smaller range",
   "history.action.revert": "Restored an earlier version",
   "ops.kind.revert": "Restored version",
+  "mvcc.changesLimited": "Showing at most the last 100,000 revisions: going further back is heavy on the etcd server.",
+  "error.unsupported": "This etcd is too old for this (needs 3.4.25, 3.5.8 or newer)",
 };

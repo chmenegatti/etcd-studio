@@ -23,6 +23,8 @@ export interface RevisionRequest {
   b: number;
   /** Restaurar b (só quando a = atual e a conexão aceita escrita). */
   canRestore: boolean;
+  /** b tem os mesmos bytes da atual (pela linha do tempo): nada a restaurar. */
+  sameAsCurrent?: boolean;
   env: string;
   connName: string;
 }
@@ -64,7 +66,7 @@ export function RevisionDialog({ req, onClose, onRestored }: { req: RevisionRequ
     !v?.present ? "" : v.binary ? t("mvcc.binaryValue", { size: formatBytes(v.size, locale) }) : v.text;
   const prod = req.env === "prod";
   const same = !!va && !!vb && va.present && vb.present && !va.binary && !vb.binary && va.text === vb.text && !va.truncated;
-  const restorable = req.canRestore && req.a === 0 && !!vb?.present && !same;
+  const restorable = req.canRestore && req.a === 0 && !!vb?.present && !same && !req.sameAsCurrent;
   const st = cmp?.structural?.[1];
 
   const restore = async () => {
@@ -130,7 +132,7 @@ export function RevisionDialog({ req, onClose, onRestored }: { req: RevisionRequ
               { value: "structural", label: t("mvcc.viewStructural") },
             ]}
           />
-          {same && <span className="text-xs text-muted">{t("mvcc.same")}</span>}
+          {(same || req.sameAsCurrent) && <span className="text-xs text-muted">{t("mvcc.same")}</span>}
           {(va?.truncated || vb?.truncated) && <span className="text-xs text-warning">{t("mvcc.truncated")}</span>}
         </div>
         {!cmp ? (

@@ -17,8 +17,11 @@ interface Props {
   version: string;
   /** A chave não existe agora: a primeira página já procura a exclusão. */
   missing: boolean;
-  /** Abrir uma versão (comparar com a atual) ou duas (comparar entre si). */
-  onCompare: (a: Version | null, b: Version) => void;
+  /**
+   * Abrir uma versão (comparar com a atual) ou duas (comparar entre si).
+   * sameAsCurrent: a versão tem os mesmos bytes da atual (hash e tamanho).
+   */
+  onCompare: (a: Version | null, b: Version, sameAsCurrent: boolean) => void;
   onClose: () => void;
 }
 
@@ -60,10 +63,38 @@ export function VersionsPanel({ connId, keyId, version, missing, onCompare, onCl
     }
   };
 
+  /**
+   * A chave mudou (escrita do app ou de fora): busca só o topo e junta as
+   * versões novas, mantendo páginas e varreduras já feitas. Sem
+   * sobreposição com o topo atual (muitas versões novas, outra incarnação),
+   * recomeça.
+   */
+  const refresh = async () => {
+    const my = ++seq.current;
+    try {
+      const p = await MVCCService.Versions(connId, keyId, 0, false);
+      if (my !== seq.current) return;
+      const fresh = p.versions ?? [];
+      setSt((cur) => {
+        const top = cur.versions[0]?.modRevision;
+        const i = top === undefined ? -1 : fresh.findIndex((v) => v.modRevision === top);
+        if (i < 0) return { versions: fresh, next: p.next, needsScan: p.needsScan, compacted: p.compacted };
+        return { ...cur, versions: [...fresh.slice(0, i), ...cur.versions] };
+      });
+    } catch (err) {
+      if (my === seq.current) useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err));
+    }
+  };
+
+  const resetKey = `${connId}\n${keyId}\n${missing}`;
+  const lastReset = useRef("");
   useEffect(() => {
-    void load(true, missing);
+    if (lastReset.current !== resetKey) {
+      lastReset.current = resetKey;
+      void load(true, missing);
+    } else void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connId, keyId, version, missing]);
+  }, [resetKey, version]);
 
   const toggle = (rev: number) =>
     setChecked((c) => (c.includes(rev) ? c.filter((r) => r !== rev) : [...c, rev].slice(-2)));
@@ -71,7 +102,11 @@ export function VersionsPanel({ connId, keyId, version, missing, onCompare, onCl
   const byRev = (r: number) => st.versions.find((v) => v.modRevision === r)!;
   const compareChecked = () => {
     const [x, y] = checked.map(byRev).sort((a, b) => a.modRevision - b.modRevision);
-    onCompare(x, y);
+    onCompare(x, y, false);
+  };
+  const sameAsLive = (v: Version) => {
+    const cur = live ? byRev(live) : undefined;
+    return !!cur && cur.hash === v.hash && cur.size === v.size;
   };
 
   return (
@@ -121,7 +156,7 @@ export function VersionsPanel({ connId, keyId, version, missing, onCompare, onCl
                 <button
                   className="flex min-w-0 flex-1 flex-col gap-0.5 text-left disabled:cursor-default"
                   disabled={v.deleted}
-                  onClick={() => onCompare(null, v)}
+                  onClick={() => onCompare(null, v, sameAsLive(v))}
                   title={v.deleted ? undefined : t("mvcc.openVersion")}
                 >
                   <span className="flex items-center gap-2">

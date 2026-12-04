@@ -11,6 +11,7 @@ import { t } from "@/stores/settings";
 import { tabId, useTabs, type Tab, type TabKind } from "@/stores/tabs";
 import { diffSnapshot, useEnvDiff } from "@/stores/envdiff";
 import { searchSnapshot, useSearch } from "@/stores/search";
+import { useTimeline } from "@/stores/timeline";
 
 /**
  * Descrição da aba que vai para outra janela (e volta). `state` leva o que a
@@ -40,6 +41,7 @@ export function specOf(tab: Tab): TabSpec {
   const spec: TabSpec = { kind: tab.kind, connId: tab.connId, ref: tab.ref, back: tab.back, forward: tab.forward };
   if (tab.kind === "diff") spec.state = diffSnapshot();
   if (tab.kind === "search") spec.state = searchSnapshot();
+  if (tab.kind === "key") spec.state = useTimeline.getState().panels[tab.id];
   return spec;
 }
 
@@ -48,6 +50,7 @@ export function restoreSpecState(spec: TabSpec) {
   if (!spec.state) return;
   if (spec.kind === "diff") void useEnvDiff.getState().restore(spec.state);
   if (spec.kind === "search") useSearch.getState().restore(spec.state);
+  if (spec.kind === "key" && (spec.state === "local" || spec.state === "mvcc")) useTimeline.getState().setPanel(tabId(spec.kind, spec.connId, spec.ref), spec.state);
 }
 
 export function tabOf(spec: TabSpec): Tab {

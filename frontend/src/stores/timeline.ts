@@ -22,7 +22,13 @@ interface TimelineState {
 
 export const useTimeline = create<TimelineState>((set) => ({
   panels: {},
-  setPanel: (tabId, panel) => set((s) => ({ panels: { ...s.panels, [tabId]: panel ?? undefined } })),
+  setPanel: (tabId, panel) =>
+    set((s) => {
+      const panels = { ...s.panels };
+      if (panel) panels[tabId] = panel;
+      else delete panels[tabId];
+      return { panels };
+    }),
   togglePanel: (tabId, panel) => set((s) => ({ panels: { ...s.panels, [tabId]: s.panels[tabId] === panel ? undefined : panel } })),
   changes: null,
   openChanges: (connId, prefixId) => set({ changes: { connId, prefixId } }),

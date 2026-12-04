@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -41,7 +42,47 @@ const (
 	// progressEvery: de quanto em quanto tempo pedir progresso ao Watch para
 	// saber que a varredura chegou ao fim (só vem com o watcher em dia).
 	progressEvery = 200 * time.Millisecond
+	// firstWindow: primeira janela (em revisões) da procura pela exclusão
+	// anterior; dobra a cada volta. Um watcher que começa atrás faz o membro
+	// ler todas as revisões retidas do início até a atual, de todas as
+	// chaves: começar perto mantém barato o caso comum (exclusão recente).
+	// PageBytes: teto de bytes de valores lidos por página da linha do tempo
+	// (os valores são lidos só para tamanho e hash).
+	PageBytes = 8 << 20
 )
+
+// firstWindow (variável só para os testes encurtarem).
+var firstWindow int64 = 1000
+
+// ProgressReliable diz se o servidor só envia aviso de progresso a watchers
+// em dia. Versões anteriores à correção da issue etcd #15220 (3.4.25,
+// 3.5.8) podem enviá-lo antes dos eventos pendentes, e a varredura
+// terminaria cedo, em silêncio. Versão desconhecida: confia.
+func ProgressReliable(version string) bool {
+	var major, minor, patch int
+	if n, _ := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); n < 3 {
+		return true
+	}
+	switch {
+	case major != 3:
+		return major > 3
+	case minor < 4:
+		return false
+	case minor == 4:
+		return patch >= 25
+	case minor == 5:
+		return patch >= 8
+	}
+	return true
+}
+
+// CompactHinter guarda a última revisão compactada conhecida de um cluster
+// (a compactação só avança): validar o palpite custa uma leitura em vez de
+// uma busca binária inteira.
+type CompactHinter interface {
+	CompactHint() int64
+	SetCompactHint(int64)
+}
 
 // Version é uma versão de uma chave, sem o valor (que vem sob demanda).
 type Version struct {
@@ -75,6 +116,8 @@ type WalkOptions struct {
 	Before int64 // começa nesta revisão (0 = atual)
 	Limit  int   // máximo de versões (0 = PageSize)
 	Scans  int   // varreduras de incarnação anterior permitidas
+	// MaxBytes: para a página quando os valores lidos passam disso (0 = sem teto).
+	MaxBytes int
 }
 
 // Versions devolve uma página da linha do tempo de key, sem valores.
@@ -95,13 +138,13 @@ func Walk(ctx context.Context, s Store, key string, o WalkOptions, p *Page, fn f
 	if limit <= 0 {
 		limit = PageSize
 	}
-	rev, scans, n := o.Before, o.Scans, 0
+	rev, scans, n, size := o.Before, o.Scans, 0, 0
 	p.Next, p.NeedsScan = 0, false
 	for {
 		if rev < 0 {
 			return nil
 		}
-		if n >= limit {
+		if n >= limit || o.MaxBytes > 0 && size >= o.MaxBytes {
 			p.Next = rev
 			return nil
 		}
@@ -152,6 +195,7 @@ func Walk(ctx context.Context, s Store, key string, o WalkOptions, p *Page, fn f
 		}
 		kv := resp.Kvs[0]
 		n++
+		size += len(kv.Value)
 		if !fn(versionOf(kv.ModRevision, kv.CreateRevision, kv.Version, kv.Lease, kv.Value), kv.Value) {
 			p.Next = kv.ModRevision - 1
 			p.NeedsScan = kv.ModRevision == kv.CreateRevision
@@ -187,6 +231,7 @@ func compacted(ctx context.Context, s Store, key string, p *Page) error {
 // etcd não a informa num Get; uma busca binária com WithRev + CountOnly
 // acha a menor revisão ainda legível (~30 leituras baratas).
 func CompactRevision(ctx context.Context, s Store, key string, current int64) (int64, error) {
+	key = probeKey(key)
 	if current <= 0 {
 		resp, err := s.Get(ctx, key, clientv3.WithCountOnly())
 		if err != nil {
@@ -201,10 +246,20 @@ func CompactRevision(ctx context.Context, s Store, key string, current int64) (i
 		}
 		return err == nil, err
 	}
-	if ok, err := readable(1); ok || err != nil {
-		return 0, err
+	hinter, _ := s.(CompactHinter)
+	lo := int64(1)
+	if hinter != nil && hinter.CompactHint() > 1 && hinter.CompactHint() <= current {
+		lo = hinter.CompactHint()
 	}
-	lo, hi := int64(1), current // lo ilegível, hi legível
+	// readable(r) vale para r >= compactada; o palpite nunca passa dela
+	// (só avança), então legível no palpite = é ele.
+	if ok, err := readable(lo); ok || err != nil {
+		if err != nil || lo == 1 {
+			return 0, err
+		}
+		return lo, nil
+	}
+	hi := current // lo ilegível, hi legível
 	for hi-lo > 1 {
 		mid := lo + (hi-lo)/2
 		ok, err := readable(mid)
@@ -217,7 +272,18 @@ func CompactRevision(ctx context.Context, s Store, key string, current int64) (i
 			lo = mid
 		}
 	}
+	if hinter != nil {
+		hinter.SetCompactHint(hi)
+	}
 	return hi, nil
+}
+
+// probeKey: o etcd recusa chave vazia num Get; a raiz vira o menor byte.
+func probeKey(key string) string {
+	if key == "" {
+		return "\x00"
+	}
+	return key
 }
 
 // lastEvent acha o último evento de key em revisão <= before, varrendo com
@@ -228,15 +294,22 @@ func lastEvent(ctx context.Context, s Store, key string, before int64) (*clientv
 	if err != nil {
 		return nil, 0, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, ScanTimeout)
+	defer cancel()
 	var last *clientv3.Event
-	err = scan(ctx, s, key, compact+1, before, nil, func(ev *clientv3.Event) bool {
-		last = ev
-		return true
-	})
-	if last != nil {
-		return last, compact, err
+	until := before
+	for w := firstWindow; until > compact; w *= 2 {
+		start := max(until-w+1, compact+1)
+		err := scan(ctx, s, key, start, until, nil, func(ev *clientv3.Event) bool {
+			last = ev
+			return true
+		})
+		if err != nil || last != nil {
+			return last, compact, err
+		}
+		until = start - 1
 	}
-	return nil, compact, err
+	return nil, compact, nil
 }
 
 // scan entrega os eventos de key (ou prefixo, por opts) de start até until,
@@ -267,7 +340,10 @@ func scan(ctx context.Context, s Store, key string, start, until int64, opts []c
 	}()
 	for resp := range wch {
 		if resp.CompactRevision > 0 {
-			return domain.NewError(domain.CodeCompacted, "histórico compactado durante a leitura").WithDetail("revision", strconv.FormatInt(resp.CompactRevision, 10))
+			if h, ok := s.(CompactHinter); ok {
+				h.SetCompactHint(resp.CompactRevision)
+			}
+			return CompactedError(resp.CompactRevision, nil)
 		}
 		if err := resp.Err(); err != nil {
 			return err
@@ -293,6 +369,19 @@ func scan(ctx context.Context, s Store, key string, start, until int64, opts []c
 	return domain.NewError(domain.CodeConnUnavailable, "o watch do histórico foi encerrado antes do fim")
 }
 
+// CompactedError é o erro de leitura numa revisão compactada, com a frase
+// do PLAN §3.3 e a revisão no detalhe.
+func CompactedError(rev int64, cause error) error {
+	msg := fmt.Sprintf("histórico anterior à revisão %d foi compactado", rev)
+	var e *domain.Error
+	if cause != nil {
+		e = domain.Wrap(domain.CodeCompacted, msg, cause)
+	} else {
+		e = domain.NewError(domain.CodeCompacted, msg)
+	}
+	return e.WithDetail("revision", strconv.FormatInt(rev, 10))
+}
+
 // Change é um evento numa pasta: uma chave gravada ou excluída.
 type Change struct {
 	Key         string `json:"key"`   // exibível
@@ -314,23 +403,34 @@ type ChangePage struct {
 	Next int64 `json:"next"`
 	// Compacted > 0: From foi ajustada porque o anterior foi compactado.
 	Compacted int64 `json:"compacted"`
+	// Limited: From foi ajustada para dentro de MaxChangeWindow.
+	Limited bool `json:"limited"`
 }
 
-// DefaultChangeWindow: sem revisão inicial, olha as últimas N revisões.
-const DefaultChangeWindow = 1000
+const (
+	// DefaultChangeWindow: sem revisão inicial, olha as últimas N revisões.
+	DefaultChangeWindow = 1000
+)
+
+// MaxChangeWindow: até onde se volta. O custo no servidor é proporcional
+// às revisões desde From até a atual (de todas as chaves), não à pasta.
+var MaxChangeWindow int64 = 100_000
 
 // Changes lista as alterações sob prefix de from até a revisão atual,
 // no máximo limit (não corta uma revisão no meio: uma Txn fica inteira).
 // name converte a chave crua em (exibível, id, binária).
 func Changes(ctx context.Context, s Store, prefix string, from int64, limit int, name func(string) (string, string, bool)) (ChangePage, error) {
 	p := ChangePage{Changes: []Change{}}
-	resp, err := s.Get(ctx, prefix, clientv3.WithCountOnly())
+	resp, err := s.Get(ctx, probeKey(prefix), clientv3.WithCountOnly())
 	if err != nil {
 		return p, err
 	}
 	p.Until = resp.Header.Revision
 	if from <= 0 {
 		from = p.Until - DefaultChangeWindow + 1
+	}
+	if lim := p.Until - MaxChangeWindow + 1; from < lim {
+		from, p.Limited = lim, true
 	}
 	if from < 1 {
 		from = 1

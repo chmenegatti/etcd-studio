@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	clientv3 "go.etcd.io/etcd/client/v3"
+
 	"etcdstudio/internal/testutil/etcdtest"
 )
 
@@ -137,5 +139,94 @@ func TestChanges(t *testing.T) {
 	p3, err := Changes(ctx, c, "/app/", first, 100, name)
 	if err != nil || p3.Compacted != first+2 || p3.From != first+3 || len(p3.Changes) != 3 {
 		t.Fatalf("compactado %+v %v", p3, err)
+	}
+}
+
+func TestProgressReliable(t *testing.T) {
+	for v, want := range map[string]bool{"3.3.27": false, "3.4.24": false, "3.4.25": true, "3.5.7": false, "3.5.8": true, "3.6.0": true, "3.7.4": true, "4.0.0": true, "": true, "x": true} {
+		if got := ProgressReliable(v); got != want {
+			t.Errorf("%q: %v", v, got)
+		}
+	}
+}
+
+// countingStore conta leituras e guarda o palpite da compactação.
+type countingStore struct {
+	*clientv3.Client
+	gets int
+	hint int64
+}
+
+func (c *countingStore) Get(ctx context.Context, key string, opts ...clientv3.OpOption) (*clientv3.GetResponse, error) {
+	c.gets++
+	return c.Client.Get(ctx, key, opts...)
+}
+func (c *countingStore) CompactHint() int64     { return c.hint }
+func (c *countingStore) SetCompactHint(r int64) { c.hint = r }
+
+func TestScanWindowsHintBytesAndRoot(t *testing.T) {
+	srv := etcdtest.Start(t)
+	c := srv.Client(t)
+	ctx := context.Background()
+	old := firstWindow
+	firstWindow = 4
+	t.Cleanup(func() { firstWindow = old })
+
+	if _, err := c.Put(ctx, "/k", "a"); err != nil {
+		t.Fatal(err)
+	}
+	del, _ := c.Delete(ctx, "/k")
+	for i := 0; i < 40; i++ { // exclusão bem antes da recriação: janelas dobrando
+		if _, err := c.Put(ctx, "/outra", fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	big := make([]byte, 1000)
+	for i := 0; i < 5; i++ {
+		big[0] = byte('a' + i)
+		if _, err := c.Put(ctx, "/k", string(big)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// teto de bytes: 3 valores de 1000 B passam de 2500
+	p, err := Versions(ctx, c, "/k", WalkOptions{MaxBytes: 2500})
+	if err != nil || len(p.Versions) != 3 || p.Next == 0 || p.NeedsScan {
+		t.Fatalf("teto de bytes %+v %v", p, err)
+	}
+	all, _ := Versions(ctx, c, "/k", WalkOptions{})
+	pd, err := Versions(ctx, c, "/k", WalkOptions{Before: all.Next, Scans: 1})
+	if err != nil || len(pd.Versions) != 2 || pd.Versions[0].ModRevision != del.Header.Revision {
+		t.Fatalf("exclusão distante %+v %v", pd, err)
+	}
+
+	// palpite: certo custa 1 leitura; atrasado ainda acha a revisão certa
+	if _, err := c.Compact(ctx, del.Header.Revision+10); err != nil {
+		t.Fatal(err)
+	}
+	cs := &countingStore{Client: c}
+	if cr, err := CompactRevision(ctx, cs, "/k", 0); err != nil || cr != del.Header.Revision+10 || cs.hint != cr {
+		t.Fatalf("sem palpite %d %v", cr, err)
+	}
+	cs.gets = 0
+	if cr, _ := CompactRevision(ctx, cs, "/k", 0); cr != cs.hint || cs.gets != 2 { // revisão atual + validar palpite
+		t.Fatalf("com palpite: %d leituras", cs.gets)
+	}
+	if _, err := c.Compact(ctx, del.Header.Revision+20); err != nil {
+		t.Fatal(err)
+	}
+	if cr, _ := CompactRevision(ctx, cs, "/k", 0); cr != del.Header.Revision+20 {
+		t.Fatalf("palpite atrasado: %d", cr)
+	}
+
+	// raiz (prefixo vazio) e janela máxima
+	oldMax := MaxChangeWindow
+	MaxChangeWindow = 3
+	t.Cleanup(func() { MaxChangeWindow = oldMax })
+	ch, err := Changes(ctx, c, "", 1, 100, name)
+	if err != nil || !ch.Limited || len(ch.Changes) != 3 || ch.Changes[2].Key != "/k" {
+		t.Fatalf("raiz %+v %v", ch, err)
+	}
+	if cr, err := CompactRevision(ctx, c, "", 0); err != nil || cr != del.Header.Revision+20 {
+		t.Fatalf("compactação pela raiz %d %v", cr, err)
 	}
 }
