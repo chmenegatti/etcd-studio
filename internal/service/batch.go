@@ -186,18 +186,31 @@ func (s *BatchService) PlanRename(ctx context.Context, connID string, item batch
 }
 
 // Apply executa a prévia (uso único). Cancelar a chamada no frontend
-// interrompe entre grupos: o que faltou sai como pulado.
-func (s *BatchService) Apply(ctx context.Context, planID string) (BatchReport, error) {
+// interrompe entre grupos: o que faltou sai como pulado. confirm é o nome da
+// conexão digitado pelo usuário: exigido em sincronizações e em qualquer
+// lote em PROD (conferido aqui, não só na tela). Texto errado não gasta a
+// prévia.
+func (s *BatchService) Apply(ctx context.Context, planID, confirm string) (BatchReport, error) {
+	expired := domain.NewError(domain.CodePlanExpired, "a prévia expirou ou já foi aplicada; gere outra")
 	s.mu.Lock()
 	sp, ok := s.plans[planID]
-	delete(s.plans, planID)
 	s.mu.Unlock()
 	if !ok || s.now().After(sp.expires) {
-		return BatchReport{}, domain.NewError(domain.CodePlanExpired, "a prévia expirou ou já foi aplicada; gere outra")
+		return BatchReport{}, expired
 	}
 	sess, err := s.writable(sp.connID)
 	if err != nil {
 		return BatchReport{}, err
+	}
+	if needsConfirm(sp.plan.Kind, sess.Conn.Environment) && confirm != sess.Conn.Name {
+		return BatchReport{}, domain.NewError(domain.CodeConfirmation, "digite o nome da conexão de destino para confirmar").WithDetail("connection", sess.Conn.Name)
+	}
+	s.mu.Lock()
+	_, still := s.plans[planID]
+	delete(s.plans, planID) // uso único: duas aplicações simultâneas não passam
+	s.mu.Unlock()
+	if !still {
+		return BatchReport{}, expired
 	}
 	started := s.now()
 	if s.history != nil && s.history.Enabled() && keepsValues(sp.plan.Kind) {
@@ -294,6 +307,11 @@ func (s *BatchService) store(connID string, p *batch.Plan) Preview {
 		pv.Changes = []batch.Change{}
 	}
 	return pv
+}
+
+// needsConfirm: operações que só se aplicam com o nome do destino digitado.
+func needsConfirm(kind string, env domain.Environment) bool {
+	return kind == audit.KindSync || env == domain.EnvProd
 }
 
 // keepsValues: operações que apagam ou sobrescrevem valores guardam o

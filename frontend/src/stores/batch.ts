@@ -36,7 +36,8 @@ interface BatchState {
   error: string;
   open: (req: BatchRequest) => Promise<void>;
   setOptions: (o: Options) => Promise<void>;
-  apply: () => Promise<void>;
+  /** Aplica a prévia; `confirm` é o nome do destino digitado (o backend confere quando exige). */
+  apply: (confirm?: string) => Promise<void>;
   cancel: () => void;
   close: () => void;
 }
@@ -89,11 +90,11 @@ export const useBatch = create<BatchState>((set, get) => {
       set({ options, preview: null });
       await build();
     },
-    apply: async () => {
+    apply: async (confirm = "") => {
       const { preview, req } = get();
       if (!preview || !req) return;
       set({ phase: "applying", progress: { done: 0, total: preview.counts.total - preview.counts.skip } });
-      running = BatchService.Apply(preview.planId);
+      running = BatchService.Apply(preview.planId, confirm);
       try {
         const report = await running;
         set({ report, phase: "report" });

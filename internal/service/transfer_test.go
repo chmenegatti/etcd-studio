@@ -84,7 +84,7 @@ func TestExportReimportSameContent(t *testing.T) {
 		if err != nil || pv.Counts.Create != len(exportFixture) {
 			t.Fatalf("%s: prévia %+v %v", format, pv.Counts, err)
 		}
-		rep, err := bsvc.Apply(ctx, pv.PlanID)
+		rep, err := bsvc.Apply(ctx, pv.PlanID, "")
 		if err != nil || rep.Done != len(exportFixture) {
 			t.Fatalf("%s: aplicar %+v %v", format, rep, err)
 		}
@@ -120,7 +120,7 @@ func TestExportReimportSameContent(t *testing.T) {
 	if err != nil || pv.Kind != audit.KindRestore || pv.Counts.Create != len(exportFixture) {
 		t.Fatalf("restaurar em outro prefixo: %+v %v", pv, err)
 	}
-	if _, err := bsvc.Apply(ctx, pv.PlanID); err != nil {
+	if _, err := bsvc.Apply(ctx, pv.PlanID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := snapshot(t, c, "/copia/"); got["/copia/bin"] != "\x00\x01\xfe\xff" || len(got) != len(exportFixture) {
@@ -157,7 +157,7 @@ func TestImportConfigFileStrategies(t *testing.T) {
 	if pv.Counts.Create != 1 || pv.Counts.Update != 1 || pv.Counts.Skip != 1 {
 		t.Fatalf("sobrescrever: %+v", pv.Counts)
 	}
-	if rep, err := bsvc.Apply(ctx, pv.PlanID); err != nil || rep.Done != 2 {
+	if rep, err := bsvc.Apply(ctx, pv.PlanID, ""); err != nil || rep.Done != 2 {
 		t.Fatalf("%+v %v", rep, err)
 	}
 	// o valor sobrescrito foi para o histórico local (antes e depois)

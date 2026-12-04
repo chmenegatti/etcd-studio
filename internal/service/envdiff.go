@@ -97,6 +97,35 @@ type DiffRow struct {
 type RowPage struct {
 	Rows  []DiffRow `json:"rows"`
 	Total int       `json:"total"` // linhas que passam no filtro
+	// Targets: por lado (o 0 fica zerado), o que sincronizar as linhas do
+	// filtro faria nesse destino — com 3+ ambientes, uma linha "diferente"
+	// pode já estar igual num dos destinos.
+	Targets []SyncCount `json:"targets"`
+}
+
+// SyncCount: escritas (criar/alterar) e chaves que só existem no destino
+// (excluídas só com a opção "excluir as que sobram").
+type SyncCount struct {
+	Writes int `json:"writes"`
+	Extra  int `json:"extra"`
+}
+
+// countSync soma, para cada destino, o que a sincronização da linha faria
+// (mesma regra de PlanSync sem marcação: idênticas não entram).
+func countSync(r envdiff.Row, out []SyncCount) {
+	if r.Status() == envdiff.StatusIdentical {
+		return
+	}
+	src := r.Present(0)
+	for i := 1; i < len(out); i++ {
+		dst := r.Present(i)
+		switch {
+		case src && (!dst || !r.SameBytes(0, i)):
+			out[i].Writes++
+		case !src && dst:
+			out[i].Extra++
+		}
+	}
 }
 
 // SideValue é o valor de um lado, lido quando o usuário abre uma linha.
@@ -448,11 +477,12 @@ func (s *EnvDiffService) Rows(ctx context.Context, diffID string, q RowQuery) (R
 	}
 	q.Offset = max(q.Offset, 0)
 	text := strings.ToLower(strings.TrimSpace(q.Text))
-	page := RowPage{Rows: []DiffRow{}}
+	page := RowPage{Rows: []DiffRow{}, Targets: make([]SyncCount, len(d.sides))}
 	for _, r := range res.Rows {
 		if !matchRow(r, q, text) {
 			continue
 		}
+		countSync(r, page.Targets)
 		if page.Total >= q.Offset && len(page.Rows) < q.Limit {
 			page.Rows = append(page.Rows, d.rowOut(r))
 		}

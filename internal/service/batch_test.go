@@ -54,7 +54,7 @@ func TestBatchDeleteKeepsValuesInHistory(t *testing.T) {
 	_, _ = c.Put(ctx, "/h/a", `{"senha":"x"}`)
 	_, _ = c.Put(ctx, "/h/b", "2")
 	pv, _ := svc.PlanDelete(ctx, "c1", []batch.Source{{ID: explorer.ID("/h/"), IsDir: true}})
-	if rep, err := svc.Apply(ctx, pv.PlanID); err != nil || rep.Done != 2 {
+	if rep, err := svc.Apply(ctx, pv.PlanID, ""); err != nil || rep.Done != 2 {
 		t.Fatalf("%+v %v", rep, err)
 	}
 	l, _ := h.List(ctx, "c1", explorer.ID("/h/a"), 0)
@@ -81,7 +81,7 @@ func TestBatchServiceReportAndAudit(t *testing.T) {
 	// Alguém altera uma chave no meio, depois da prévia.
 	_, _ = c.Put(ctx, "/lote/k042", "mudou")
 
-	rep, err := svc.Apply(ctx, pv.PlanID)
+	rep, err := svc.Apply(ctx, pv.PlanID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestBatchServiceReportAndAudit(t *testing.T) {
 		t.Fatalf("itens com problema no audit: %+v", probs)
 	}
 	// Uso único.
-	if _, err := svc.Apply(ctx, pv.PlanID); domain.CodeOf(err) != domain.CodePlanExpired {
+	if _, err := svc.Apply(ctx, pv.PlanID, ""); domain.CodeOf(err) != domain.CodePlanExpired {
 		t.Fatalf("reaplicar: %v", err)
 	}
 }
@@ -113,7 +113,7 @@ func TestBatchServiceMoveRenameAndExpiry(t *testing.T) {
 	if err != nil || pv.Counts.Create != 1 || pv.Changes[0].Key != "/b/sub/y" || pv.Summary != "/a/sub/ → /b/" {
 		t.Fatalf("mover: %+v %v", pv, err)
 	}
-	if rep, err := svc.Apply(ctx, pv.PlanID); err != nil || rep.Done != 1 {
+	if rep, err := svc.Apply(ctx, pv.PlanID, ""); err != nil || rep.Done != 1 {
 		t.Fatalf("%+v %v", rep, err)
 	}
 	pv, err = svc.PlanRename(ctx, "c1", batch.Source{ID: explorer.ID("/a/x")}, "/a/renomeada", batch.Options{})
@@ -121,7 +121,7 @@ func TestBatchServiceMoveRenameAndExpiry(t *testing.T) {
 		t.Fatalf("renomear: %+v %v", pv, err)
 	}
 	svc.now = func() time.Time { return time.Now().Add(planTTL + time.Minute) }
-	if _, err := svc.Apply(ctx, pv.PlanID); domain.CodeOf(err) != domain.CodePlanExpired {
+	if _, err := svc.Apply(ctx, pv.PlanID, ""); domain.CodeOf(err) != domain.CodePlanExpired {
 		t.Fatalf("expirada: %v", err)
 	}
 	if r, _ := c.Get(ctx, "/a/x"); len(r.Kvs) != 1 {
@@ -177,7 +177,7 @@ func TestBatchDeleteHistoryBudget(t *testing.T) {
 		}
 	}
 	pv, _ := svc.PlanDelete(ctx, "c1", []batch.Source{{ID: explorer.ID("/big/"), IsDir: true}})
-	rep, err := svc.Apply(ctx, pv.PlanID)
+	rep, err := svc.Apply(ctx, pv.PlanID, "")
 	if err != nil || rep.Done != 5 || rep.ValuesNotKept != 2 {
 		t.Fatalf("relatório: done=%d naoGuardados=%d err=%v", rep.Done, rep.ValuesNotKept, err)
 	}

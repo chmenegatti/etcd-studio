@@ -196,7 +196,7 @@ const STATUS_FILTERS: StatusFilter[] = ["changes", "different", "onlySource", "o
 function Results() {
   const t = useT();
   const { state, progress, filter, setFilter, rows, total, loadRows, loadingRows, info, selected, select, exportAs, diffId } = useEnvDiff(useShallow((s) => ({ state: s.state, progress: s.progress, filter: s.filter, setFilter: s.setFilter, rows: s.rows, total: s.total, loadRows: s.loadRows, loadingRows: s.loadingRows, info: s.info, selected: s.selected, select: s.select, exportAs: s.exportAs, diffId: s.diffId })));
-  const { checked, toggleCheck, setChecked, sync } = useEnvDiff(useShallow((s) => ({ checked: s.checked, toggleCheck: s.toggleCheck, setChecked: s.setChecked, sync: s.sync })));
+  const { checked, toggleCheck, setChecked, sync, syncCounts } = useEnvDiff(useShallow((s) => ({ checked: s.checked, toggleCheck: s.toggleCheck, setChecked: s.setChecked, sync: s.sync, syncCounts: s.targets })));
   const targets = useSyncTargets();
   const [onlyChanges, setOnlyChanges] = useState(true);
   const parent = useRef<HTMLDivElement>(null);
@@ -274,8 +274,10 @@ function Results() {
                 onSelect: () => sync(tg.index, { relIds: checkedIds }),
               },
               {
-                label: t("diff.syncFiltered", { n: fmtN(total), name: tg.name }),
-                disabled: total === 0 || tg.readOnly || filter.status === "identical",
+                label:
+                  t("diff.syncFiltered", { n: fmtN(syncCounts[tg.index]?.writes ?? 0), name: tg.name }) +
+                  (syncCounts[tg.index]?.extra ? ` (${t("diff.syncExtra", { n: fmtN(syncCounts[tg.index].extra) })})` : ""),
+                disabled: tg.readOnly || !(syncCounts[tg.index]?.writes || syncCounts[tg.index]?.extra),
                 onSelect: () => sync(tg.index, {}),
               },
             ])}

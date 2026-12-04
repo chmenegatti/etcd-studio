@@ -68,7 +68,7 @@ function Body() {
       ) : (
         <>
           <Button variant="ghost" onClick={close}>{t("common.cancel")}</Button>
-          <Button variant={preview && preview.counts.delete > 0 ? "danger" : "selected"} onClick={() => void apply()} disabled={!canApply}>
+          <Button variant={preview && preview.counts.delete > 0 ? "danger" : "selected"} onClick={() => void apply(typed)} disabled={!canApply}>
             {t("batch.apply", { n: (preview?.counts.total ?? 0) - (preview?.counts.skip ?? 0) })}
           </Button>
         </>

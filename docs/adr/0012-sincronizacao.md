@@ -42,13 +42,15 @@ Critério: uma alteração no destino entre o diff e a sincronização é detect
   - destino somente leitura recusa já na prévia (`read_only`), e o menu mostra o destino desabilitado com o motivo;
   - destino arquivo não existe (backup não recebe escrita);
   - na mesma conexão, origem e destino na mesma pasta, ou uma pasta dentro da outra, são recusados (a escrita cairia dentro da origem);
-  - aplicar exige **digitar o nome da conexão de destino**, em qualquer ambiente, não só em PROD (`BatchRequest.confirmName`);
+  - aplicar exige **digitar o nome da conexão de destino**, em qualquer ambiente, não só em PROD (`BatchRequest.confirmName`). O texto digitado vai para `BatchService.Apply(planId, confirm)`, e o **backend confere**: sincronização, ou qualquer lote numa conexão PROD, com nome errado é recusada com `confirmation_required`. O texto errado não gasta a prévia;
   - a origem pode ser somente leitura, porque transações só de leitura passam.
 - **Interface**:
   - caixa de marcação por linha, mais "marcar todas as carregadas";
   - menu "Sincronizar" com "Marcadas (N) → destino" e "Diferenças do filtro (N) → destino";
   - botão "Sincronizar → destino" no detalhe da linha;
   - comandos na palette.
+  - A contagem do menu "Diferenças do filtro (N)" vem do backend, por destino, junto com a página de linhas (`RowPage.targets`: escritas e chaves só no destino). Com 3 ou mais ambientes, uma linha "diferente" pode já estar igual num dos destinos, e não entra na conta dele.
+  - As linhas marcadas vão junto quando a aba é destacada ou volta (`TabSpec.state`), se couberem no estado levado (6 mil caracteres, dentro dos 8 KiB que o Go aceita). Se não couberem, a outra janela avisa quantas ficaram de fora.
   - A prévia mostra origem → destino em cada linha, a opção de excluir as chaves que sobram e uma nota sobre o conflito por revisão.
   - Depois de aplicar com alguma chave concluída, a comparação roda de novo, para a lista refletir o destino. Isso só acontece se o formulário ainda descreve a comparação mostrada; se ele foi editado depois, só aparece um aviso para comparar de novo, para não comparar outra coisa sem pedir.
   - O texto de conflito diz que a chave mudou desde que foi lida "no editor, na comparação ou na prévia" e que não foi sobrescrita.

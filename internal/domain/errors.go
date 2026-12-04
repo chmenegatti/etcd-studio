@@ -32,6 +32,9 @@ const (
 	CodeTooManyKeys Code = "too_many_keys" // a operação passaria do teto de chaves
 	CodePlanExpired Code = "plan_expired"  // prévia expirou ou já foi aplicada
 	CodeInvalidMove Code = "invalid_move"  // mover pasta para dentro dela mesma etc.
+	// CodeConfirmation: a operação exige digitar o nome da conexão de destino
+	// (sincronizar; qualquer lote em PROD) e o texto não confere.
+	CodeConfirmation Code = "confirmation_required"
 
 	// CodeCompacted: a revisão de uma leitura paginada foi compactada no
 	// meio (prévia, busca, listagem): refazer a operação resolve.

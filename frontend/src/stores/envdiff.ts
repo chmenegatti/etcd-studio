@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { Dialogs, Events } from "@wailsio/runtime";
 import * as EnvDiffService from "@bindings/service/envdiffservice";
 import type { Progress, Rule } from "@bindings/envdiff/models";
-import type { DiffRow, DiffSideInfo, DiffUpdate, ValueCompare } from "@bindings/service/models";
+import type { DiffRow, DiffSideInfo, DiffUpdate, SyncCount, ValueCompare } from "@bindings/service/models";
 import { errorDetail, errorKey } from "@/lib/errors";
 import { textToId } from "@/lib/keys";
 import { useActivity } from "./activity";
@@ -53,6 +53,8 @@ interface EnvDiffState {
   rules: Rule[];
   /** Linhas marcadas para sincronizar (relId). */
   checked: Record<string, true>;
+  /** Por lado: o que sincronizar as linhas do filtro faria nesse destino (do backend). */
+  targets: SyncCount[];
   setMode: (m: DiffMode) => void;
   setSide: (i: number, patch: Partial<SideForm>) => void;
   addSide: () => void;
@@ -90,7 +92,14 @@ interface DiffSnapshot {
   diffId: string | null;
   filter: { status: StatusFilter; text: string };
   view: DiffView;
+  /** Linhas marcadas (relId); fora quando não cabem (ver checkedDropped). */
+  checked?: string[];
+  /** Marcações que não couberam no estado levado para a outra janela. */
+  checkedDropped?: number;
 }
+
+/** Teto do estado levado (a descrição da aba vai inteira para outra janela; o Go aceita até 8 KiB). */
+const MAX_SNAPSHOT = 6000;
 
 const notifyErr = (err: unknown) => useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err));
 
@@ -151,6 +160,7 @@ export const useEnvDiff = create<EnvDiffState>((set, get) => {
     target: 1,
     rules: [],
     checked: {},
+    targets: [],
     setMode: (mode) => set({ mode, compare: null, selected: null }),
     setSide: (i, patch) => set((s) => ({ sides: s.sides.map((x, j) => (j === i ? { ...x, ...patch } : x)) })),
     addSide: () =>
@@ -229,7 +239,7 @@ export const useEnvDiff = create<EnvDiffState>((set, get) => {
         const page = await EnvDiffService.Rows(diffId, { status: filter.status, text: filter.text, offset: reset ? 0 : rows.length, limit: PAGE });
         // outra comparação, outro filtro ou outra página foi pedida depois
         if (seq !== rowsSeq || get().diffId !== diffId) return;
-        set((s) => ({ rows: reset ? (page.rows ?? []) : [...s.rows, ...(page.rows ?? [])], total: page.total }));
+        set((s) => ({ rows: reset ? (page.rows ?? []) : [...s.rows, ...(page.rows ?? [])], total: page.total, targets: page.targets ?? [] }));
       } catch (err) {
         if (seq === rowsSeq) notifyErr(err);
       } finally {
@@ -336,7 +346,10 @@ export const useEnvDiff = create<EnvDiffState>((set, get) => {
       if (!snap.diffId) return;
       try {
         const st = await EnvDiffService.Status(snap.diffId);
-        set({ diffId: st.diffId, info: st.sides ?? [] });
+        const checked: Record<string, true> = {};
+        for (const id of Array.isArray(snap.checked) ? snap.checked : []) if (typeof id === "string") checked[id] = true;
+        set({ diffId: st.diffId, info: st.sides ?? [], checked });
+        if (snap.checkedDropped) useActivity.getState().notify("info", t("diff.checkedDropped", { n: snap.checkedDropped }));
         apply(st.update); // concluída: carrega as linhas; rodando: o resto chega pelo evento
       } catch {
         /* comparação já descartada (ou de outra execução): fica o formulário */
@@ -389,6 +402,12 @@ export function formMatches(sides: SideForm[], info: DiffSideInfo[]): boolean {
 export function diffSnapshot(): string {
   const { mode, sides, diffId, filter, view } = useEnvDiff.getState();
   const snap: DiffSnapshot = { mode, sides, diffId: mode === "prefix" ? diffId : null, filter, view };
+  const checked = Object.keys(useEnvDiff.getState().checked);
+  if (checked.length && snap.diffId) {
+    const withChecked = JSON.stringify({ ...snap, checked });
+    if (withChecked.length <= MAX_SNAPSHOT) return withChecked;
+    snap.checkedDropped = checked.length; // não cabe: avisa na outra janela
+  }
   return JSON.stringify(snap);
 }
 

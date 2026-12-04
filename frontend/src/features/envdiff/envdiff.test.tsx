@@ -23,7 +23,7 @@ vi.mock("@bindings/service/envdiffservice", () => ({
   },
   Rows: async (id: string, q: unknown) => {
     calls.push(["Rows", id, q]);
-    return { rows: [row("db", "different"), row("só-dev", "onlySource")], total: 2 };
+    return { rows: [row("db", "different"), row("só-dev", "onlySource")], total: 2, targets: [{ writes: 0, extra: 0 }, { writes: 2, extra: 0 }] };
   },
   Values: async (id: string, rel: string) => {
     calls.push(["Values", id, rel]);
@@ -65,7 +65,7 @@ vi.mock("@bindings/service/keysservice", () => ({}));
 vi.mock("@bindings/service/windowservice", () => ({}));
 vi.mock("@bindings/service/transferservice", () => ({}));
 vi.mock("@bindings/service/batchservice", () => ({
-  Apply: async (id: string) => (calls.push(["Apply", id]), { operationId: 3, done: 1, failed: 0, skipped: 0, total: 1, canceled: false, durationMs: 5, results: [], truncated: false, valuesNotKept: 0 }),
+  Apply: async (id: string, confirm: string) => (calls.push(["Apply", id, confirm]), { operationId: 3, done: 1, failed: 0, skipped: 0, total: 1, canceled: false, durationMs: 5, results: [], truncated: false, valuesNotKept: 0 }),
   Discard: async () => {},
 }));
 vi.mock("@wailsio/runtime", () => ({
@@ -177,8 +177,13 @@ describe("Environment Diff", () => {
       { source: "conn" as const, connId: "hml", file: "", path: "/app/hml" },
     ];
     d.useEnvDiff.getState().preset("prefix", sides);
-    d.useEnvDiff.setState({ diffId: "7", state: "done", view: "structural", filter: { status: "different", text: "" } });
+    d.useEnvDiff.setState({ diffId: "7", state: "done", view: "structural", filter: { status: "different", text: "" }, checked: { ZGI: true } });
     const snap = d.diffSnapshot();
+    // marcações demais não cabem: ficam de fora, com a contagem para avisar
+    d.useEnvDiff.setState({ checked: Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`k${i}`, true])) });
+    expect(JSON.parse(d.diffSnapshot())).toMatchObject({ checkedDropped: 2000 });
+    expect(JSON.parse(d.diffSnapshot()).checked).toBeUndefined();
+    d.useEnvDiff.setState({ checked: { ZGI: true } });
     const { specOf, tabOf } = await import("@/features/windows/detach");
     const spec = specOf({ id: "diff", kind: "diff", back: [], forward: [] } as never);
     expect(spec.state).toBe(snap);
@@ -189,6 +194,7 @@ describe("Environment Diff", () => {
     await vi.waitFor(() => expect(d.useEnvDiff.getState().rows.length).toBe(2));
     const st = d.useEnvDiff.getState();
     expect([st.diffId, st.state, st.view, st.filter.status, st.sides[1].connId, st.info[1].name]).toEqual(["7", "done", "structural", "different", "hml", "Hml"]);
+    expect(Object.keys(st.checked)).toEqual(["ZGI"]); // marcações vieram junto
 
     // comparação já descartada no backend: fica só o formulário
     await d.useEnvDiff.getState().restore(JSON.stringify({ ...JSON.parse(snap), diffId: "99" }));
@@ -234,6 +240,8 @@ describe("Environment Diff", () => {
     await rtl.screen.findByText("db");
     rtl.fireEvent.click(rtl.screen.getByRole("checkbox", { name: "Marcar db" }));
     rtl.fireEvent.keyDown(rtl.screen.getByRole("button", { name: "Sincronizar" }), { key: "Enter" });
+    // contagem do filtro vem do backend, por destino
+    expect((await rtl.screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual(["Marcadas (1) → Hml", "Diferenças do filtro (2) → Hml"]);
     rtl.fireEvent.click(await rtl.screen.findByRole("menuitem", { name: "Marcadas (1) → Hml" }));
     await rtl.screen.findByText("/app/dev/db");
     const req = calls.filter((c) => c[0] === "PlanSync").pop()![1] as { diffId: string; target: number; relIds: string[] };
@@ -245,7 +253,7 @@ describe("Environment Diff", () => {
     expect((apply as HTMLButtonElement).disabled).toBe(false);
     const starts = calls.filter((c) => c[0] === "Start").length;
     rtl.fireEvent.click(apply);
-    await rtl.waitFor(() => expect(calls.some((c) => c[0] === "Apply" && c[1] === "p1")).toBe(true));
+    await rtl.waitFor(() => expect(calls.some((c) => c[0] === "Apply" && c[1] === "p1" && c[2] === "Hml")).toBe(true)); // o nome vai ao backend
     await rtl.waitFor(() => expect(calls.filter((c) => c[0] === "Start").length).toBe(starts + 1)); // compara de novo
     rtl.cleanup();
   });

@@ -70,6 +70,10 @@ func TestEnvDiffSyncDetectsConflicts(t *testing.T) {
 	}
 	devSide := DiffSide{ConnID: "dev", PrefixID: explorer.ID("/app/dev/")}
 	id := compare(devSide, "hml")
+	// contagem por destino na página de linhas: a, b, s, z escritas; x só no destino
+	if pg, _ := svc.Rows(ctx, id, RowQuery{Status: "changes"}); len(pg.Targets) != 2 || pg.Targets[1] != (SyncCount{Writes: 4, Extra: 1}) {
+		t.Fatalf("contagem por destino %+v", pg.Targets)
+	}
 	dev, _ := m.Session("dev")
 	hml, _ := m.Session("hml")
 
@@ -103,7 +107,13 @@ func TestEnvDiffSyncDetectsConflicts(t *testing.T) {
 
 	// depois da prévia: destino a muda → conflito na aplicação, b continua
 	_, _ = hml.KV.Put(ctx, "/app/hml/a", "mudou depois da prévia")
-	rep, err := bs.Apply(ctx, pv.PlanID)
+	// sem o nome do destino (ou errado): recusado no backend, e a prévia continua valendo
+	for _, typed := range []string{"", "cluster hml"} {
+		if _, err := bs.Apply(ctx, pv.PlanID, typed); domain.CodeOf(err) != domain.CodeConfirmation {
+			t.Fatalf("confirmação %q: %v", typed, err)
+		}
+	}
+	rep, err := bs.Apply(ctx, pv.PlanID, "Cluster hml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +161,7 @@ func TestEnvDiffSyncDetectsConflicts(t *testing.T) {
 	if pv.Counts.Delete != 1 || !pv.Options.DeleteExtra {
 		t.Fatalf("excluir as que sobram: %+v", pv)
 	}
-	if rep, _ := bs.Apply(ctx, pv.PlanID); rep.Failed != 0 {
+	if rep, _ := bs.Apply(ctx, pv.PlanID, "Cluster hml"); rep.Failed != 0 {
 		t.Fatalf("aplicar %+v", rep)
 	}
 	if g, _ := hml.KV.Get(ctx, "/app/hml/x"); len(g.Kvs) != 0 {
@@ -216,7 +226,7 @@ func TestEnvDiffSyncDetectsConflicts(t *testing.T) {
 	if err != nil || pv.Counts.Update != 1 {
 		t.Fatalf("backup: %+v %v", pv, err)
 	}
-	if rep, _ := bs.Apply(ctx, pv.PlanID); rep.Done != 1 {
+	if rep, _ := bs.Apply(ctx, pv.PlanID, "Cluster hml"); rep.Done != 1 {
 		t.Fatalf("backup aplicar %+v", rep)
 	}
 	if g, _ := hml.KV.Get(ctx, "/app/hml/port"); string(g.Kvs[0].Value) != "9999" {
