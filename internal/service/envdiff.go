@@ -888,8 +888,9 @@ func (s *EnvDiffService) PlanSync(ctx context.Context, req SyncRequest) (Preview
 	if tgt.File != "" {
 		return Preview{}, domain.NewError(domain.CodeInvalidArgument, "o destino precisa ser uma conexão (backup não recebe escrita)")
 	}
-	if tgt.ConnID == d.sides[0].ConnID && d.roots[ti] == d.roots[0] && tgt.ConnID != "" {
-		return Preview{}, domain.NewError(domain.CodeInvalidArgument, "origem e destino são a mesma pasta")
+	if tgt.ConnID == d.sides[0].ConnID && (strings.HasPrefix(d.roots[ti], d.roots[0]) || strings.HasPrefix(d.roots[0], d.roots[ti])) {
+		// mesma pasta, ou uma dentro da outra: a escrita cairia dentro da origem
+		return Preview{}, domain.NewError(domain.CodeInvalidArgument, "origem e destino são a mesma pasta (ou uma está dentro da outra) na mesma conexão")
 	}
 	dstSess, err := s.batch.writable(tgt.ConnID) // somente leitura bloqueia aqui
 	if err != nil {
@@ -911,11 +912,16 @@ func (s *EnvDiffService) PlanSync(ctx context.Context, req SyncRequest) (Preview
 		if len(req.RelIDs) > batch.MaxKeys {
 			return Preview{}, domain.NewError(domain.CodeTooManyKeys, "chaves demais para sincronizar de uma vez").WithDetail("max", strconv.Itoa(batch.MaxKeys))
 		}
+		seen := make(map[string]bool, len(req.RelIDs))
 		for _, id := range req.RelIDs {
 			rel, err := explorer.FromID(id)
 			if err != nil {
 				return Preview{}, err
 			}
+			if seen[rel] {
+				continue // marcada duas vezes: uma escrita só
+			}
+			seen[rel] = true
 			i := sort.Search(len(res.Rows), func(i int) bool { return res.Rows[i].Rel >= rel })
 			if i < len(res.Rows) && res.Rows[i].Rel == rel {
 				rows = append(rows, &res.Rows[i])
@@ -932,6 +938,17 @@ func (s *EnvDiffService) PlanSync(ctx context.Context, req SyncRequest) (Preview
 				rows = append(rows, &res.Rows[i])
 			}
 		}
+	}
+
+	// Pela comparação já se sabe o tamanho dos valores: recusa antes de ler.
+	total := 0
+	for _, r := range rows {
+		if r.Present(0) {
+			total += r.Size(0)
+		}
+	}
+	if total > batch.MaxSyncBytes {
+		return Preview{}, domain.NewError(domain.CodeValueTooLarge, "valores demais para sincronizar de uma vez (escolha menos chaves)").WithDetail("max", strconv.Itoa(batch.MaxSyncBytes))
 	}
 
 	var file []envdiff.Entry // backup grande: relido uma vez para a prévia

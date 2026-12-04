@@ -367,7 +367,7 @@ func PlanPut(ctx context.Context, r explorer.Writer, puts []Put, overwrite bool)
 			keys = append(keys, p.Key)
 		}
 	}
-	cur, rev, err := current(ctx, r, keys)
+	cur, rev, err := current(ctx, r, keys, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -408,9 +408,10 @@ type curKV struct {
 
 // current lê valor e revisão das chaves que existem (transações só de
 // leitura de readGroup Gets; valores para detectar "igual").
-func current(ctx context.Context, r explorer.Writer, keys []string) (map[string]curKV, int64, error) {
+func current(ctx context.Context, r explorer.Writer, keys []string, maxBytes int) (map[string]curKV, int64, error) {
 	out := map[string]curKV{}
 	var rev int64
+	held := 0
 	for i := 0; i < len(keys); i += readGroup {
 		part := keys[i:min(i+readGroup, len(keys))]
 		ops := make([]clientv3.Op, len(part))
@@ -427,6 +428,10 @@ func current(ctx context.Context, r explorer.Writer, keys []string) (map[string]
 		for _, rr := range resp.Responses {
 			for _, kv := range rr.GetResponseRange().Kvs {
 				out[string(kv.Key)] = curKV{kv.ModRevision, kv.Value}
+				// maxBytes > 0: para de ler assim que passar (não acumula GBs para depois recusar)
+				if held += len(kv.Value); maxBytes > 0 && held > maxBytes {
+					return nil, 0, tooMuchToSync()
+				}
 			}
 		}
 	}

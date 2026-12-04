@@ -158,6 +158,41 @@ func TestEnvDiffSyncDetectsConflicts(t *testing.T) {
 		t.Fatal("x deveria ser excluída")
 	}
 
+	// audit: a chave de origem fica registrada (From)
+	if items, _ := a.Items(ctx, ops[0].ID, false, 10); func() bool {
+		for _, it := range items {
+			if it.Key == "/app/hml/b" {
+				return it.From != "/app/dev/b"
+			}
+		}
+		return true
+	}() {
+		t.Fatalf("origem fora do audit: %+v", items)
+	}
+
+	// teto de bytes: recusado pelo tamanho visto na comparação, antes de ler
+	saved := batch.MaxSyncBytes
+	batch.MaxSyncBytes = 3
+	if _, err := svc.PlanSync(ctx, SyncRequest{DiffID: id, Target: 1}); domain.CodeOf(err) != domain.CodeValueTooLarge {
+		t.Fatalf("teto de bytes: %v", err)
+	}
+	batch.MaxSyncBytes = saved
+
+	// mesma conexão, uma pasta dentro da outra: recusado
+	idSelf, err := svc.Start(ctx, DiffRequest{Sides: []DiffSide{{ConnID: "hml", PrefixID: explorer.ID("/app/")}, {ConnID: "hml", PrefixID: explorer.ID("/app/hml/")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.final(t, idSelf.DiffID)
+	if _, err := svc.PlanSync(ctx, SyncRequest{DiffID: idSelf.DiffID, Target: 1}); domain.CodeOf(err) != domain.CodeInvalidArgument {
+		t.Fatalf("pastas sobrepostas: %v", err)
+	}
+
+	// marcada duas vezes: uma escrita só
+	if pv, _ := svc.PlanSync(ctx, SyncRequest{DiffID: id, Target: 1, RelIDs: []string{explorer.ID("x"), explorer.ID("x")}}); pv.Counts.Total != 1 {
+		t.Fatalf("marcada repetida: %+v", pv.Counts)
+	}
+
 	// destino somente leitura bloqueia; destino arquivo não existe
 	idRO := compare(devSide, "ro")
 	if _, err := svc.PlanSync(ctx, SyncRequest{DiffID: idRO, Target: 1}); domain.CodeOf(err) != domain.CodeReadOnly {

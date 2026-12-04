@@ -314,9 +314,12 @@ export const useEnvDiff = create<EnvDiffState>((set, get) => {
         syncOptions: true,
         confirmName: true,
         build: (options) => EnvDiffService.PlanSync({ diffId, target, relIds, filter: { status: filter.status, text: filter.text, offset: 0, limit: 0 }, options }),
-        // o destino mudou: compara de novo (os mesmos lados), para a lista refletir o resultado
+        // o destino mudou: compara de novo (os mesmos lados), para a lista refletir o
+        // resultado. Formulário editado depois da comparação: só avisa (não compara outra coisa).
         onApplied: (r) => {
-          if (r.done > 0 && get().diffId === diffId) void get().start();
+          if (r.done === 0 || get().diffId !== diffId) return;
+          if (formMatches(get().sides, get().info)) void get().start();
+          else useActivity.getState().notify("info", t("diff.syncCompareAgain"));
         },
       });
     },
@@ -369,6 +372,18 @@ Events.On("envdiff:update", (ev) => {
     if (early.size > 10) early.delete(early.keys().next().value!);
   }
 });
+
+/** O formulário ainda descreve a comparação mostrada (mesmos lados e pastas)? */
+export function formMatches(sides: SideForm[], info: DiffSideInfo[]): boolean {
+  return (
+    sides.length === info.length &&
+    sides.every((s, i) => {
+      const x = info[i];
+      const same = s.source === "file" ? s.file === x.file && !x.connId : s.connId === x.connId && !x.file;
+      return same && prefixIdOf(s) === x.prefixId;
+    })
+  );
+}
 
 /** Estado que a aba leva para outra janela (ver TabSpec.state). */
 export function diffSnapshot(): string {

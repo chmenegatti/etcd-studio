@@ -212,7 +212,11 @@ func (s *BatchService) Apply(ctx context.Context, planID string) (BatchReport, e
 	items := make([]audit.Item, len(rep.Results))
 	done := 0
 	for i, r := range rep.Results {
-		items[i] = audit.Item{Key: r.Key, From: r.From, Action: r.Action, Status: r.Status, ErrorCode: r.ErrorCode, Error: r.Error}
+		from := r.From
+		if from == "" {
+			from = r.Source // sincronizar: a chave de origem (no outro cluster)
+		}
+		items[i] = audit.Item{Key: r.Key, From: from, Action: r.Action, Status: r.Status, ErrorCode: r.ErrorCode, Error: r.Error}
 		if r.Status == batch.Done {
 			if done++; done > maxReportDone {
 				out.Truncated = true

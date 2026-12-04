@@ -86,6 +86,9 @@ func (r Row) Present(i int) bool { return r.cells[i].state != cMissing }
 // ModRevision do lado i (0 se ausente ou arquivo sem revisão).
 func (r Row) ModRevision(i int) int64 { return r.cells[i].modRevision }
 
+// Size do valor no lado i (0 se ausente).
+func (r Row) Size(i int) int { return int(r.cells[i].size) }
+
 // SameBytes: os lados i e j têm o mesmo valor byte a byte (pelo hash; os
 // dois presentes).
 func (r Row) SameBytes(i, j int) bool {

@@ -19,7 +19,7 @@ vi.mock("@bindings/service/envdiffservice", () => ({
     calls.push(["Start", req]);
     // o evento de fim pode chegar antes da resposta
     handlers["envdiff:update"]({ data: { diffId: "7", state: "done", progress: { scanned: [10000, 9999], revisions: [3, 4], counts, truncated: false } } });
-    return { diffId: "7", sides: [{ connId: "dev", file: "", name: "Dev", environment: "dev", prefix: "/app/dev/", prefixId: "x" }, { connId: "hml", file: "", name: "Hml", environment: "hml", prefix: "/app/hml/", prefixId: "y" }] };
+    return { diffId: "7", sides: [{ connId: "dev", file: "", name: "Dev", environment: "dev", prefix: "/app/dev/", prefixId: btoa("/app/dev/") }, { connId: "hml", file: "", name: "Hml", environment: "hml", prefix: "/app/hml/", prefixId: btoa("/app/hml/") }] };
   },
   Rows: async (id: string, q: unknown) => {
     calls.push(["Rows", id, q]);
@@ -40,7 +40,7 @@ vi.mock("@bindings/service/envdiffservice", () => ({
     if (id !== "7") throw new Error("not_found");
     return {
       diffId: id,
-      sides: [{ connId: "dev", file: "", name: "Dev", environment: "dev", prefix: "/app/dev/", prefixId: "x" }, { connId: "hml", file: "", name: "Hml", environment: "hml", prefix: "/app/hml/", prefixId: "y" }],
+      sides: [{ connId: "dev", file: "", name: "Dev", environment: "dev", prefix: "/app/dev/", prefixId: btoa("/app/dev/") }, { connId: "hml", file: "", name: "Hml", environment: "hml", prefix: "/app/hml/", prefixId: btoa("/app/hml/") }],
       update: { diffId: id, state: "done", progress: { scanned: [10000, 9999], revisions: [3, 4], counts, truncated: false } },
     };
   },
@@ -108,6 +108,16 @@ describe("Environment Diff", () => {
     expect(d.canStart({ mode: "keys", sides: [side("/a"), side("")] })).toBe(false); // chave vazia
     // preenchido pelo menu: destino é outra conexão aberta (não a desconectada)
     expect(d.presetSides("dev", "/app/").map((s) => s.connId)).toEqual(["dev", "hml"]);
+    // refazer a comparação depois de sincronizar só se o formulário ainda for o dela
+    const info = [
+      { connId: "dev", file: "", name: "Dev", environment: "dev", prefix: "/app/dev/", prefixId: btoa("/app/dev/") },
+      { connId: "hml", file: "", name: "Hml", environment: "hml", prefix: "/app/hml/", prefixId: btoa("/app/hml/") },
+    ];
+    const form = [side("/app/dev"), { ...side("/app/hml/"), connId: "hml" }];
+    const enc = (x: string) => btoa(x);
+    info.forEach((x) => (x.prefixId = d.prefixIdOf(form[info.indexOf(x)]) || enc(x.prefix)));
+    expect(d.formMatches(form, info)).toBe(true);
+    expect(d.formMatches([form[0], { ...form[1], path: "/outra" }], info)).toBe(false);
   });
 
   it("compara, lista as diferenças, abre a linha no diff estrutural e ignora o campo", async () => {

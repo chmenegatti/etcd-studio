@@ -27,16 +27,21 @@ Critério: uma alteração no destino entre o diff e a sincronização é detect
     - a revisão atual do destino é lida (só as chaves, sem valores) e precisa ser a da comparação, senão a linha sai pulada (`target_changed`).
   - **Origem pode ser um backup** (backup → cluster). Nesse caso o valor vem do arquivo, relido uma vez se não estiver na memória.
   - **Escolha das linhas**: as marcadas na lista, uma linha (botão no detalhe) ou todas as diferenças do filtro atual (situação e texto). Linhas idênticas só por campos ignorados só entram se forem marcadas, e então são gravadas, porque os bytes diferem.
-  - Tetos: 100 mil chaves e 256 MiB de valores por sincronização, porque o plano guarda os valores até ser aplicado ou expirar.
+  - Tetos: 100 mil chaves e 256 MiB de valores por sincronização, porque o plano guarda os valores até ser aplicado ou expirar. O teto de bytes é conferido duas vezes:
+    - antes de ler, pelo tamanho visto na comparação;
+    - durante a leitura, que para assim que passa do teto. Assim, valores que cresceram desde a comparação não acumulam GBs para só depois serem recusados.
+  - Linha marcada duas vezes vira uma escrita só.
+  - O valor gravado é o da origem lido na prévia, que é o mesmo da comparação, porque a revisão foi conferida. Uma mudança na origem depois da prévia não entra; para levá-la, é preciso comparar de novo.
+  - O lease da origem não é copiado (leases são de cada cluster), então a chave no destino fica sem TTL.
 - **Aplicação**: é a do lote (ADR 0007), sem código novo de escrita.
   - Criar compara `create_revision = 0`; alterar e excluir comparam `mod_revision` com a revisão vista na comparação.
   - Chave alterada depois da prévia falha como `conflict` e não é sobrescrita. As outras do grupo seguem, porque o grupo é refeito chave a chave.
   - Valores sobrescritos e excluídos no destino vão para o histórico local cifrado (`keepsValues` inclui `sync`).
-  - O audit trail registra a operação na conexão de destino, com o tipo `sync`, o resumo "origem → destino" e cada chave com o resultado.
+  - O audit trail registra a operação na conexão de destino, com o tipo `sync`, o resumo "origem → destino" e cada chave com o resultado e a chave de origem (no campo `From`).
 - **Proteções**:
   - destino somente leitura recusa já na prévia (`read_only`), e o menu mostra o destino desabilitado com o motivo;
   - destino arquivo não existe (backup não recebe escrita);
-  - origem e destino na mesma pasta da mesma conexão é recusado;
+  - na mesma conexão, origem e destino na mesma pasta, ou uma pasta dentro da outra, são recusados (a escrita cairia dentro da origem);
   - aplicar exige **digitar o nome da conexão de destino**, em qualquer ambiente, não só em PROD (`BatchRequest.confirmName`);
   - a origem pode ser somente leitura, porque transações só de leitura passam.
 - **Interface**:
@@ -45,7 +50,8 @@ Critério: uma alteração no destino entre o diff e a sincronização é detect
   - botão "Sincronizar → destino" no detalhe da linha;
   - comandos na palette.
   - A prévia mostra origem → destino em cada linha, a opção de excluir as chaves que sobram e uma nota sobre o conflito por revisão.
-  - Depois de aplicar com alguma chave concluída, a comparação roda de novo, para a lista refletir o destino.
+  - Depois de aplicar com alguma chave concluída, a comparação roda de novo, para a lista refletir o destino. Isso só acontece se o formulário ainda descreve a comparação mostrada; se ele foi editado depois, só aparece um aviso para comparar de novo, para não comparar outra coisa sem pedir.
+  - O texto de conflito diz que a chave mudou desde que foi lida "no editor, na comparação ou na prévia" e que não foi sobrescrita.
 
 ## Consequências
 

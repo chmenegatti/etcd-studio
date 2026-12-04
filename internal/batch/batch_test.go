@@ -423,3 +423,31 @@ func (t *countingTxn) Then(ops ...clientv3.Op) clientv3.Txn {
 	t.Txn = t.Txn.Then(ops...)
 	return t
 }
+
+// A leitura da origem para no teto de bytes (não acumula tudo para depois
+// recusar), e a revisão mudada desde a comparação pula a chave.
+func TestPlanSyncBudgetAndRevisions(t *testing.T) {
+	ctx := context.Background()
+	c := etcdtest.Start(t).Client(t)
+	put(t, c, map[string]string{"/s/a": "aaaa", "/s/b": "bbbb", "/d/b": "x"})
+	ga, _ := c.Get(ctx, "/s/a")
+	gb, _ := c.Get(ctx, "/s/b")
+	gd, _ := c.Get(ctx, "/d/b")
+	items := []SyncItem{
+		{Src: "/s/a", Dst: "/d/a", SrcRev: ga.Kvs[0].ModRevision},
+		{Src: "/s/b", Dst: "/d/b", SrcRev: gb.Kvs[0].ModRevision + 1, DstRev: gd.Kvs[0].ModRevision}, // origem "mudou"
+	}
+	saved := MaxSyncBytes
+	MaxSyncBytes = 5
+	if _, err := PlanSync(ctx, c, c, items); domain.CodeOf(err) != domain.CodeValueTooLarge {
+		t.Fatalf("teto: %v", err)
+	}
+	MaxSyncBytes = saved
+	p, err := PlanSync(ctx, c, c, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Changes[0].Action != Create || p.Changes[1].Reason != ReasonSourceChanged || p.Changes[0].Source != "/s/a" {
+		t.Fatalf("plano %+v", p.Changes)
+	}
+}

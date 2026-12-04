@@ -11,8 +11,12 @@ import (
 )
 
 // MaxSyncBytes: teto dos valores de uma sincronização (o plano guarda os
-// valores da origem até ser aplicado ou expirar).
-const MaxSyncBytes = 256 << 20
+// valores da origem até ser aplicado ou expirar). Variável só para testes.
+var MaxSyncBytes = 256 << 20
+
+func tooMuchToSync() error {
+	return domain.NewError(domain.CodeValueTooLarge, "valores demais para sincronizar de uma vez (escolha menos chaves)").WithDetail("max", strconv.Itoa(MaxSyncBytes))
+}
 
 // SyncItem é uma chave a sincronizar, com as revisões vistas na comparação
 // (Environment Diff). Qualquer mudança desde então pula a chave na prévia
@@ -55,7 +59,7 @@ func PlanSync(ctx context.Context, src, dst explorer.Writer, items []SyncItem) (
 			return nil, domain.NewError(domain.CodeInvalidArgument, "origem sem leitura")
 		}
 		var err error
-		if srcCur, _, err = current(ctx, src, srcKeys); err != nil {
+		if srcCur, _, err = current(ctx, src, srcKeys, MaxSyncBytes); err != nil {
 			return nil, err
 		}
 	}
@@ -97,7 +101,7 @@ func PlanSync(ctx context.Context, src, dst explorer.Writer, items []SyncItem) (
 				c.Action, c.dstRev = Update, it.DstRev
 			}
 			if bytesHeld += len(value); bytesHeld > MaxSyncBytes {
-				return nil, domain.NewError(domain.CodeValueTooLarge, "valores demais para sincronizar de uma vez (escolha menos chaves)").WithDetail("max", strconv.Itoa(MaxSyncBytes))
+				return nil, tooMuchToSync()
 			}
 		}
 		p.Changes = append(p.Changes, c)
