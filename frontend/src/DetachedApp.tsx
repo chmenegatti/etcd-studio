@@ -28,7 +28,7 @@ import { ChangePreviewDialog } from "@/features/batch/ChangePreviewDialog";
 import { ImportDialog } from "@/features/transfer/ImportDialog";
 import { ExportProgress } from "@/features/transfer/ExportProgress";
 import { CommandPalette } from "@/features/commands/CommandPalette";
-import { listenCloseRequests, parseSpec, specJSON, tabOf, trackUnsaved, windowTitle } from "@/features/windows/detach";
+import { listenCloseRequests, parseSpec, restoreSpecState, specJSON, tabOf, trackUnsaved, windowTitle } from "@/features/windows/detach";
 
 /**
  * Janela destacada: mostra uma aba só. Abrir outra coisa (uma chave a partir
@@ -54,6 +54,7 @@ export function DetachedApp({ spec: raw, win }: { spec: string; win: string }) {
       close: () => void WindowService.ConfirmClose(win),
     });
     if (spec.connId) useConnections.getState().setActive(spec.connId);
+    restoreSpecState(spec);
     void useSettings.getState().load();
     useConnections.getState().load().catch((err) => useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err)));
     const offs = [listenSettingsChanges(), trackUnsaved(win), listenCloseRequests(win)];

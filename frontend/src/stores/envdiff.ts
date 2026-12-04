@@ -27,6 +27,8 @@ export type ExportKind = "html" | "json" | "csv" | "md";
 
 export const MAX_SIDES = 6;
 const PAGE = 500;
+/** Espera da digitação no filtro de texto antes de pedir as linhas. */
+const TEXT_DEBOUNCE = 200;
 
 interface EnvDiffState {
   mode: DiffMode;
@@ -67,6 +69,17 @@ interface EnvDiffState {
   saveRules: (rules: Rule[]) => Promise<boolean>;
   /** Acrescenta um campo ignorado (do diff estrutural) e grava. */
   ignoreField: (pattern: string, prefix?: string) => Promise<void>;
+  /** Retoma o formulário e a comparação de outra janela (aba destacada ou que voltou). */
+  restore: (snapshot: string) => Promise<void>;
+}
+
+/** O que a aba leva ao mudar de janela (os resultados ficam no backend, pelo ID). */
+interface DiffSnapshot {
+  mode: DiffMode;
+  sides: SideForm[];
+  diffId: string | null;
+  filter: { status: StatusFilter; text: string };
+  view: DiffView;
 }
 
 const notifyErr = (err: unknown) => useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err));
@@ -96,6 +109,9 @@ export function canStart(s: Pick<EnvDiffState, "mode" | "sides">): boolean {
 }
 
 const early = new Map<string, DiffUpdate[]>();
+/** Pedido de linhas mais recente: resposta de um pedido anterior é descartada. */
+let rowsSeq = 0;
+let textTimer: ReturnType<typeof setTimeout> | undefined;
 
 export const useEnvDiff = create<EnvDiffState>((set, get) => {
   const apply = (u: DiffUpdate) => {
@@ -188,20 +204,25 @@ export const useEnvDiff = create<EnvDiffState>((set, get) => {
     },
     setFilter: (patch) => {
       set((s) => ({ filter: { ...s.filter, ...patch } }));
-      void get().loadRows(true);
+      clearTimeout(textTimer);
+      // digitação: espera parar (cada pedido varre todas as linhas no backend)
+      if (patch.status === undefined) textTimer = setTimeout(() => void get().loadRows(true), TEXT_DEBOUNCE);
+      else void get().loadRows(true);
     },
     loadRows: async (reset) => {
       const { diffId, filter, rows, state } = get();
       if (!diffId || state !== "done") return;
+      const seq = ++rowsSeq;
       set({ loadingRows: true });
       try {
         const page = await EnvDiffService.Rows(diffId, { status: filter.status, text: filter.text, offset: reset ? 0 : rows.length, limit: PAGE });
-        if (get().diffId !== diffId) return; // outra comparação começou
+        // outra comparação, outro filtro ou outra página foi pedida depois
+        if (seq !== rowsSeq || get().diffId !== diffId) return;
         set((s) => ({ rows: reset ? (page.rows ?? []) : [...s.rows, ...(page.rows ?? [])], total: page.total }));
       } catch (err) {
-        notifyErr(err);
+        if (seq === rowsSeq) notifyErr(err);
       } finally {
-        set({ loadingRows: false });
+        if (seq === rowsSeq) set({ loadingRows: false });
       }
     },
     select: async (relId) => {
@@ -255,6 +276,25 @@ export const useEnvDiff = create<EnvDiffState>((set, get) => {
       if (rules.some((r) => r.pattern === pattern && r.prefix === prefix)) return;
       await get().saveRules([...rules, { prefix, pattern }]);
     },
+    restore: async (raw) => {
+      let snap: DiffSnapshot;
+      try {
+        snap = JSON.parse(raw) as DiffSnapshot;
+        if (!Array.isArray(snap.sides) || snap.sides.length < 2) return;
+      } catch {
+        return;
+      }
+      get().preset(snap.mode === "keys" ? "keys" : "prefix", snap.sides.slice(0, MAX_SIDES));
+      set({ filter: snap.filter ?? { status: "changes", text: "" }, view: snap.view ?? "split" });
+      if (!snap.diffId) return;
+      try {
+        const st = await EnvDiffService.Status(snap.diffId);
+        set({ diffId: st.diffId, info: st.sides ?? [] });
+        apply(st.update); // concluída: carrega as linhas; rodando: o resto chega pelo evento
+      } catch {
+        /* comparação já descartada (ou de outra execução): fica o formulário */
+      }
+    },
   };
 });
 
@@ -285,6 +325,13 @@ Events.On("envdiff:update", (ev) => {
     if (early.size > 10) early.delete(early.keys().next().value!);
   }
 });
+
+/** Estado que a aba leva para outra janela (ver TabSpec.state). */
+export function diffSnapshot(): string {
+  const { mode, sides, diffId, filter, view } = useEnvDiff.getState();
+  const snap: DiffSnapshot = { mode, sides, diffId: mode === "prefix" ? diffId : null, filter, view };
+  return JSON.stringify(snap);
+}
 
 /** Abre a aba de comparação já preenchida (menus da árvore e da conexão). */
 export function presetSides(connId: string, path: string): SideForm[] {

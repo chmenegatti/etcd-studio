@@ -3,6 +3,8 @@ package service
 import (
 	"bufio"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,6 +183,34 @@ func TestEnvDiffServiceFlow(t *testing.T) {
 		t.Fatalf("valores do backup %+v", vc.Values)
 	}
 
+	// retomar em outra janela: lados e andamento pelo ID
+	if stt, err := svc.Status(ctx, st3.DiffID); err != nil || stt.Update.State != "done" || stt.Sides[0].File != path || stt.Update.Progress.Counts.Different != 1 {
+		t.Fatalf("status %+v %v", stt, err)
+	}
+	if _, err := svc.Status(ctx, "999"); domain.CodeOf(err) != domain.CodeNotFound {
+		t.Fatalf("status inexistente: %v", err)
+	}
+	// relatório do backup: o lado arquivo não tem revisão
+	if _, err := svc.Export(ctx, st3.DiffID, filepath.Join(dir, "b.md"), "md", false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "b.md")); !strings.Contains(string(b), "(origem), arquivo") {
+		t.Fatalf("md do backup:\n%s", b)
+	}
+	// JSON em fluxo continua JSON válido
+	if b, _ := os.ReadFile(filepath.Join(dir, "r.json")); !json.Valid(b) {
+		t.Fatalf("json inválido:\n%s", b)
+	}
+
+	// um lado que falha libera a leitura dos outros (sem goroutine presa)
+	rctx, rcancel := context.WithCancel(ctx)
+	d := &runningDiff{cancel: rcancel, state: "running"}
+	devSess, _ := m.Session("dev")
+	svc.run(rctx, "x", d, []envdiff.Source{envdiff.NewEtcdSource(rctx, devSess.KV, "/app/dev/", nil), failSource{}})
+	if rctx.Err() == nil || d.state != "error" {
+		t.Fatalf("contexto deveria ser cancelado ao fim: %v %s", rctx.Err(), d.state)
+	}
+
 	// validação
 	if _, err := svc.Start(ctx, DiffRequest{Sides: req.Sides[:1]}); domain.CodeOf(err) != domain.CodeInvalidArgument {
 		t.Fatalf("um lado: %v", err)
@@ -192,3 +222,10 @@ func TestEnvDiffServiceFlow(t *testing.T) {
 		t.Fatalf("inexistente: %v", err)
 	}
 }
+
+type failSource struct{}
+
+func (failSource) Next(context.Context) (envdiff.Item, bool, error) {
+	return envdiff.Item{}, false, errors.New("falhou")
+}
+func (failSource) Revision() int64 { return 0 }

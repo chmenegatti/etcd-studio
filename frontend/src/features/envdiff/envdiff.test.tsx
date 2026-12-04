@@ -35,6 +35,15 @@ vi.mock("@bindings/service/envdiffservice", () => ({
       structural: [{ ok: false, changes: [], truncated: false, differs: false }, { ok: true, changes: [{ path: "/host", kind: "changed", left: '"a"', right: '"b"', ignored: false }], truncated: false, differs: true }],
     };
   },
+  Status: async (id: string) => {
+    calls.push(["Status", id]);
+    if (id !== "7") throw new Error("not_found");
+    return {
+      diffId: id,
+      sides: [{ connId: "dev", file: "", name: "Dev", environment: "dev", prefix: "/app/dev/", prefixId: "x" }, { connId: "hml", file: "", name: "Hml", environment: "hml", prefix: "/app/hml/", prefixId: "y" }],
+      update: { diffId: id, state: "done", progress: { scanned: [10000, 9999], revisions: [3, 4], counts, truncated: false } },
+    };
+  },
   IgnoreRules: async () => [],
   SaveIgnoreRules: async (rules: unknown) => (calls.push(["SaveIgnoreRules", rules]), rules),
   CompareKeys: async (keys: unknown) => (calls.push(["CompareKeys", keys]), { values: [], structural: [] }),
@@ -126,5 +135,38 @@ describe("Environment Diff", () => {
     const keys = calls.find((c) => c[0] === "CompareKeys")![1] as { connId: string; keyId: string }[];
     expect(keys.map((k) => [k.connId, atob(k.keyId)])).toEqual([["dev", "/app/dev/db"], ["hml", "/outro/nome"]]);
     expect(d.useEnvDiff.getState().state).toBe("done");
+  });
+
+  it("filtro de texto espera a digitação e só a última resposta vale", async () => {
+    d.useEnvDiff.setState({ diffId: "7", state: "done" });
+    const before = calls.filter((c) => c[0] === "Rows").length;
+    for (const text of ["s", "sv", "svc"]) d.useEnvDiff.getState().setFilter({ text });
+    await new Promise((r) => setTimeout(r, 300));
+    const rows = calls.filter((c) => c[0] === "Rows").slice(before);
+    expect(rows.map((c) => (c[2] as { text: string }).text)).toEqual(["svc"]);
+  });
+
+  it("aba levada para outra janela retoma formulário e comparação pelo ID", async () => {
+    const sides = [
+      { source: "conn" as const, connId: "dev", file: "", path: "/app/dev" },
+      { source: "conn" as const, connId: "hml", file: "", path: "/app/hml" },
+    ];
+    d.useEnvDiff.getState().preset("prefix", sides);
+    d.useEnvDiff.setState({ diffId: "7", state: "done", view: "structural", filter: { status: "different", text: "" } });
+    const snap = d.diffSnapshot();
+    const { specOf, tabOf } = await import("@/features/windows/detach");
+    const spec = specOf({ id: "diff", kind: "diff", back: [], forward: [] } as never);
+    expect(spec.state).toBe(snap);
+    expect("state" in tabOf(spec)).toBe(false); // não vai para a aba nem para a sessão
+
+    d.useEnvDiff.getState().preset("prefix", [sides[0], { ...sides[1], connId: "" }]); // outra janela, store vazio
+    await d.useEnvDiff.getState().restore(snap);
+    await vi.waitFor(() => expect(d.useEnvDiff.getState().rows.length).toBe(2));
+    const st = d.useEnvDiff.getState();
+    expect([st.diffId, st.state, st.view, st.filter.status, st.sides[1].connId, st.info[1].name]).toEqual(["7", "done", "structural", "different", "hml", "Hml"]);
+
+    // comparação já descartada no backend: fica só o formulário
+    await d.useEnvDiff.getState().restore(JSON.stringify({ ...JSON.parse(snap), diffId: "99" }));
+    expect([d.useEnvDiff.getState().diffId, d.useEnvDiff.getState().state, d.useEnvDiff.getState().sides[0].path]).toEqual([null, "idle", "/app/dev"]);
   });
 });

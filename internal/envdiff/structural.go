@@ -123,17 +123,13 @@ func (d *differ) walk(a, b any, path []string) {
 	}
 }
 
-// sameScalar compara escalares; números pelo valor (1 e 1.0 são iguais).
+// sameScalar compara escalares; números pelo valor exato (1 e 1.0 são
+// iguais; inteiros grandes não passam por float64).
 func sameScalar(a, b any) bool {
 	na, okA := a.(json.Number)
 	nb, okB := b.(json.Number)
 	if okA && okB {
-		if na == nb {
-			return true
-		}
-		fa, errA := na.Float64()
-		fb, errB := nb.Float64()
-		return errA == nil && errB == nil && fa == fb
+		return na == nb || canonNumber(string(na)) == canonNumber(string(nb))
 	}
 	if _, isMap := b.(map[string]any); isMap {
 		return false

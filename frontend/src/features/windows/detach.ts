@@ -9,9 +9,14 @@ import { useDialogs } from "@/stores/dialogs";
 import { useEditors } from "@/stores/editors";
 import { t } from "@/stores/settings";
 import { tabId, useTabs, type Tab, type TabKind } from "@/stores/tabs";
+import { diffSnapshot, useEnvDiff } from "@/stores/envdiff";
 
-/** Descrição da aba que vai para outra janela (e volta). */
-export type TabSpec = Pick<Tab, "kind" | "connId" | "ref" | "back" | "forward">;
+/**
+ * Descrição da aba que vai para outra janela (e volta). `state` leva o que a
+ * aba guarda fora dela (comparação de ambientes: formulário e ID da
+ * comparação); não entra na identidade da aba.
+ */
+export type TabSpec = Pick<Tab, "kind" | "connId" | "ref" | "back" | "forward"> & { state?: string };
 
 /** Esta é uma janela destacada (`?detached=`)? */
 export function isDetachedWindow(): boolean {
@@ -30,12 +35,20 @@ export function canDetach(tab: Tab): boolean {
 }
 
 export function specOf(tab: Tab): TabSpec {
-  return { kind: tab.kind, connId: tab.connId, ref: tab.ref, back: tab.back, forward: tab.forward };
+  const spec: TabSpec = { kind: tab.kind, connId: tab.connId, ref: tab.ref, back: tab.back, forward: tab.forward };
+  if (tab.kind === "diff") spec.state = diffSnapshot();
+  return spec;
+}
+
+/** A aba chegou de outra janela: retoma o que ela levou. */
+export function restoreSpecState(spec: TabSpec) {
+  if (spec.kind === "diff" && spec.state) void useEnvDiff.getState().restore(spec.state);
 }
 
 export function tabOf(spec: TabSpec): Tab {
   // id pela origem: a aba de pasta guarda o id de quando foi aberta
-  return { id: tabId(spec.kind, spec.connId, spec.ref), ...spec, back: spec.back ?? [], forward: spec.forward ?? [] };
+  const { state: _state, ...rest } = spec;
+  return { id: tabId(spec.kind, spec.connId, spec.ref), ...rest, back: spec.back ?? [], forward: spec.forward ?? [] };
 }
 
 export function parseSpec(json: string): TabSpec | null {
@@ -130,6 +143,7 @@ export function listenDetachedWindows(): () => void {
       forget(d.name);
       if (!spec) return;
       const tab = tabOf(spec);
+      restoreSpecState(spec);
       useTabs.setState((s) => (s.tabs.some((x) => x.id === tab.id) ? { activeId: tab.id } : { tabs: [...s.tabs, tab], activeId: tab.id }));
       void Window.Focus();
     }),

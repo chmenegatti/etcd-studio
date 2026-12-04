@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -300,11 +302,16 @@ func (s *EnvDiffService) run(ctx context.Context, id string, d *runningDiff, sou
 			s.emit(DiffUpdate{DiffID: id, State: "running", Progress: p})
 		}
 	})
+	canceled := ctx.Err() != nil
+	// Libera os leitores dos outros lados (erro num lado deixaria os demais
+	// presos tentando entregar a próxima página).
+	d.cancel()
 	up := DiffUpdate{DiffID: id, State: "done", Progress: res.Progress}
 	switch {
-	case ctx.Err() != nil:
+	case err == nil:
+	case canceled:
 		up.State = "canceled"
-	case err != nil:
+	default:
 		ce := wrapRead(err)
 		up.State, up.Error, up.Message = "error", string(domain.CodeOf(ce)), ce.Error()
 	}
@@ -315,6 +322,30 @@ func (s *EnvDiffService) run(ctx context.Context, id string, d *runningDiff, sou
 	}
 	d.mu.Unlock()
 	s.emit(up)
+}
+
+// DiffStatus é o estado de uma comparação já começada (outra janela, ou a
+// aba que voltou para a principal, retoma por ele).
+type DiffStatus struct {
+	DiffStart
+	Update DiffUpdate `json:"update"`
+}
+
+// Status devolve os lados e o andamento de uma comparação guardada.
+func (s *EnvDiffService) Status(ctx context.Context, diffID string) (DiffStatus, error) {
+	d := s.get(diffID)
+	if d == nil {
+		return DiffStatus{}, domain.NewError(domain.CodeNotFound, "comparação não encontrada (compare de novo)")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	p := d.progress
+	p.Scanned = append([]int(nil), p.Scanned...)
+	p.Revisions = append([]int64(nil), p.Revisions...)
+	return DiffStatus{
+		DiffStart: DiffStart{DiffID: diffID, Sides: d.sides},
+		Update:    DiffUpdate{DiffID: diffID, State: d.state, Progress: p, Error: d.errCode, Message: d.errMsg},
+	}, nil
 }
 
 // Cancel para uma comparação. O fim chega como state canceled.
@@ -411,11 +442,8 @@ func (s *EnvDiffService) Values(ctx context.Context, diffID, relID string) (Valu
 		return ValueCompare{}, err
 	}
 	var row *envdiff.Row
-	for i := range res.Rows {
-		if res.Rows[i].Rel == rel {
-			row = &res.Rows[i]
-			break
-		}
+	if i := sort.Search(len(res.Rows), func(i int) bool { return res.Rows[i].Rel >= rel }); i < len(res.Rows) && res.Rows[i].Rel == rel {
+		row = &res.Rows[i]
 	}
 	raws := make([][]byte, len(d.sides))
 	vals := make([]SideValue, len(d.sides))
@@ -517,7 +545,8 @@ func structural(raws [][]byte, pats [][]string) []envdiff.Structural {
 
 // Export grava o relatório (html, json, csv ou md). onlyChanges deixa de
 // fora as idênticas. Devolve quantas linhas gravou. Valores não entram no
-// relatório: só chaves, situação, revisões, tamanhos e hashes.
+// relatório: só chaves, situação, revisões, tamanhos e hashes. Gravado em
+// fluxo (centenas de milhares de linhas não viram um buffer na memória).
 func (s *EnvDiffService) Export(ctx context.Context, diffID, path, kind string, onlyChanges bool) (int, error) {
 	d, res, err := s.done(diffID)
 	if err != nil {
@@ -527,43 +556,84 @@ func (s *EnvDiffService) Export(ctx context.Context, diffID, path, kind string, 
 	if onlyChanges {
 		q.Status = "changes"
 	}
-	var rows []DiffRow
-	for _, r := range res.Rows {
-		if matchRow(r, q, "") {
-			rows = append(rows, d.rowOut(r))
+	rep := diffReport{Created: d.created, Sides: d.sides, Progress: res.Progress}
+	rep.each = func(f func(DiffRow) error) error {
+		for _, r := range res.Rows {
+			if !matchRow(r, q, "") {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := f(d.rowOut(r)); err != nil {
+				return err
+			}
+			rep.count++
+			if err := rep.flush(64 << 10); err != nil {
+				return err
+			}
 		}
+		return nil
 	}
-	var b bytes.Buffer
-	rep := diffReport{Created: d.created, Sides: d.sides, Progress: res.Progress, Rows: rows}
+	var write func() error
 	switch kind {
 	case "json":
-		err = rep.json(&b)
+		write = rep.json
 	case "csv":
-		err = rep.csv(&b)
+		write = rep.csv
 	case "md":
-		rep.markdown(&b)
+		write = rep.markdown
 	case "html":
-		rep.html(&b)
+		write = rep.html
 	default:
 		return 0, domain.NewError(domain.CodeInvalidArgument, "formato de relatório inválido").WithDetail("format", kind)
 	}
-	if err != nil {
-		return 0, err
+	err = fsutil.WriteAtomic(path, 0o600, func(w io.Writer) error {
+		rep.out = w
+		if err := write(); err != nil {
+			return err
+		}
+		return rep.flush(0)
+	})
+	if ctx.Err() != nil {
+		return 0, domain.Wrap(domain.CodeCanceled, "relatório cancelado", ctx.Err())
 	}
-	if err := fsutil.WriteFileAtomic(path, b.Bytes(), 0o600); err != nil {
+	if err != nil {
 		return 0, domain.Wrap(domain.CodeInternal, "gravar relatório", err).WithDetail("file", path)
 	}
-	return len(rows), nil
+	return rep.count, nil
 }
 
 type diffReport struct {
 	Created  time.Time
 	Sides    []DiffSideInfo
 	Progress envdiff.Progress
-	Rows     []DiffRow
+	each     func(func(DiffRow) error) error // linhas do relatório, uma a uma
+	count    int
+	buf      bytes.Buffer // pedaço ainda não gravado
+	out      io.Writer
 }
 
-func (r diffReport) json(b *bytes.Buffer) error {
+// flush grava o pedaço acumulado quando passa de atLeast bytes (0 = sempre).
+func (r *diffReport) flush(atLeast int) error {
+	if r.buf.Len() == 0 || r.buf.Len() < atLeast {
+		return nil
+	}
+	_, err := r.out.Write(r.buf.Bytes())
+	r.buf.Reset()
+	return err
+}
+
+// revision: revisão lida do lado, ou "arquivo" (backup não tem revisão).
+func (r diffReport) revision(i int) string {
+	if r.Sides[i].File != "" {
+		return "arquivo"
+	}
+	return "revisão " + strconv.FormatInt(r.Progress.Revisions[i], 10)
+}
+
+func (r *diffReport) json() error {
+	b := &r.buf
 	type side struct {
 		Name        string `json:"name"`
 		Environment string `json:"environment"`
@@ -571,39 +641,63 @@ func (r diffReport) json(b *bytes.Buffer) error {
 		File        string `json:"file,omitempty"`
 		Revision    int64  `json:"revision"`
 	}
-	out := struct {
+	head := struct {
 		Format    string         `json:"format"`
 		CreatedAt string         `json:"createdAt"`
 		Sides     []side         `json:"sides"`
 		Counts    envdiff.Counts `json:"counts"`
 		Truncated bool           `json:"truncated"`
-		Rows      []DiffRow      `json:"rows"`
-	}{Format: "etcd-studio/env-diff", CreatedAt: r.Created.Format(time.RFC3339), Counts: r.Progress.Counts, Truncated: r.Progress.Truncated, Rows: r.Rows}
-	if out.Rows == nil {
-		out.Rows = []DiffRow{}
-	}
+	}{Format: "etcd-studio/env-diff", CreatedAt: r.Created.Format(time.RFC3339), Counts: r.Progress.Counts, Truncated: r.Progress.Truncated}
 	for i, s := range r.Sides {
-		out.Sides = append(out.Sides, side{s.Name, s.Environment, s.Prefix, s.File, r.Progress.Revisions[i]})
+		head.Sides = append(head.Sides, side{s.Name, s.Environment, s.Prefix, s.File, r.Progress.Revisions[i]})
 	}
-	enc := json.NewEncoder(b)
-	enc.SetIndent("", "  ")
-	return enc.Encode(out)
+	hb, err := json.Marshal(head)
+	if err != nil {
+		return err
+	}
+	// cabeçalho + "rows" em fluxo: {"format":...,"rows":[\n{...},\n{...}\n]}
+	b.Write(hb[:len(hb)-1])
+	b.WriteString(`,"rows":[`)
+	first := true
+	err = r.each(func(row DiffRow) error {
+		rb, err := json.Marshal(row)
+		if err != nil {
+			return err
+		}
+		if !first {
+			b.WriteByte(',')
+		}
+		first = false
+		b.WriteString("\n")
+		_, err = b.Write(rb)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	_, err = b.WriteString("\n]}\n")
+	return err
 }
 
-func (r diffReport) csv(b *bytes.Buffer) error {
+func (r *diffReport) csv() error {
+	b := &r.buf
 	w := csv.NewWriter(b)
 	head := []string{"key", "status", "ignored_fields_only"}
 	for _, s := range r.Sides {
 		n := csvSafe(s.Name)
 		head = append(head, n+" state", n+" mod_revision", n+" size", n+" sha256_prefix")
 	}
-	_ = w.Write(head)
-	for _, row := range r.Rows {
+	if err := w.Write(head); err != nil {
+		return err
+	}
+	if err := r.each(func(row DiffRow) error {
 		rec := []string{csvSafe(row.Key), row.Status, strconv.FormatBool(row.Ignored)}
 		for _, c := range row.Cells {
 			rec = append(rec, c.State, strconv.FormatInt(c.ModRevision, 10), strconv.Itoa(c.Size), c.Hash)
 		}
-		_ = w.Write(rec)
+		return w.Write(rec)
+	}); err != nil {
+		return err
 	}
 	w.Flush()
 	return w.Error()
@@ -629,7 +723,8 @@ func sideTitle(s DiffSideInfo) string {
 	return t + " " + s.Prefix
 }
 
-func (r diffReport) markdown(b *bytes.Buffer) {
+func (r *diffReport) markdown() error {
+	b := &r.buf
 	md := func(s string) string {
 		return strings.NewReplacer("|", "\\|", "\n", " ", "\r", " ", "`", "\\`").Replace(s)
 	}
@@ -640,7 +735,7 @@ func (r diffReport) markdown(b *bytes.Buffer) {
 		if i == 0 {
 			role = "origem"
 		}
-		fmt.Fprintf(b, "- **%s** (%s), revisão %d\n", md(sideTitle(s)), role, r.Progress.Revisions[i])
+		fmt.Fprintf(b, "- **%s** (%s), %s\n", md(sideTitle(s)), role, r.revision(i))
 	}
 	fmt.Fprintf(b, "\n| Idênticas | Diferentes | Só na origem | Só no destino | Iguais ignorando campos |\n|---|---|---|---|---|\n| %d | %d | %d | %d | %d |\n\n",
 		c.Identical, c.Different, c.OnlySource, c.OnlyTarget, c.Ignored)
@@ -652,7 +747,7 @@ func (r diffReport) markdown(b *bytes.Buffer) {
 		b.WriteString(" " + md(s.Name) + " |")
 	}
 	b.WriteString("\n|---|---|" + strings.Repeat("---|", len(r.Sides)) + "\n")
-	for _, row := range r.Rows {
+	return r.each(func(row DiffRow) error {
 		st := statusLabel[row.Status]
 		if row.Ignored {
 			st += " (campos ignorados)"
@@ -665,11 +760,13 @@ func (r diffReport) markdown(b *bytes.Buffer) {
 				fmt.Fprintf(b, " %s (rev %d) |", cellLabel[cell.State], cell.ModRevision)
 			}
 		}
-		b.WriteString("\n")
-	}
+		_, err := b.WriteString("\n")
+		return err
+	})
 }
 
-func (r diffReport) html(b *bytes.Buffer) {
+func (r *diffReport) html() error {
+	b := &r.buf
 	e := html.EscapeString
 	c := r.Progress.Counts
 	b.WriteString(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Environment Diff — ETCD Studio</title><style>
@@ -684,7 +781,7 @@ th,td{border:1px solid #d5dae3;padding:4px 8px;text-align:left;vertical-align:to
 		if i == 0 {
 			role = "origem"
 		}
-		fmt.Fprintf(b, "<li><strong>%s</strong> (%s), revisão %d</li>", e(sideTitle(s)), role, r.Progress.Revisions[i])
+		fmt.Fprintf(b, "<li><strong>%s</strong> (%s), %s</li>", e(sideTitle(s)), role, r.revision(i))
 	}
 	fmt.Fprintf(b, "</ul><table><tr><th>Idênticas</th><th>Diferentes</th><th>Só na origem</th><th>Só no destino</th><th>Iguais ignorando campos</th></tr><tr><td>%d</td><td>%d</td><td>%d</td><td>%d</td><td>%d</td></tr></table>",
 		c.Identical, c.Different, c.OnlySource, c.OnlyTarget, c.Ignored)
@@ -696,7 +793,7 @@ th,td{border:1px solid #d5dae3;padding:4px 8px;text-align:left;vertical-align:to
 		fmt.Fprintf(b, "<th>%s</th>", e(s.Name))
 	}
 	b.WriteString("</tr>")
-	for _, row := range r.Rows {
+	if err := r.each(func(row DiffRow) error {
 		st := statusLabel[row.Status]
 		if row.Ignored {
 			st += " (campos ignorados)"
@@ -709,7 +806,11 @@ th,td{border:1px solid #d5dae3;padding:4px 8px;text-align:left;vertical-align:to
 				fmt.Fprintf(b, `<td class="%s">%s · rev %d · %d B</td>`, cell.State, e(cellLabel[cell.State]), cell.ModRevision, cell.Size)
 			}
 		}
-		b.WriteString("</tr>")
+		_, err := b.WriteString("</tr>")
+		return err
+	}); err != nil {
+		return err
 	}
-	b.WriteString("</table></body></html>\n")
+	_, err := b.WriteString("</table></body></html>\n")
+	return err
 }

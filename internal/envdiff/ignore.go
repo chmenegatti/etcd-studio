@@ -26,6 +26,8 @@ type Rule struct {
 const (
 	MaxRules      = 200
 	maxRuleLength = 256
+	// maxDeepWildcards: cada "**" multiplica as tentativas de casamento.
+	maxDeepWildcards = 4
 	// maxStructured: valores maiores não são interpretados para ignorar
 	// campos nem para o diff estrutural (custo); comparam pelos bytes.
 	maxStructured = 4 << 20
@@ -43,7 +45,8 @@ func ValidateRules(rules []Rule) ([]Rule, error) {
 		if r.Pattern == "" {
 			continue
 		}
-		if !strings.HasPrefix(r.Pattern, "/") || len(r.Pattern) > maxRuleLength || len(r.Prefix) > maxRuleLength {
+		if !strings.HasPrefix(r.Pattern, "/") || len(r.Pattern) > maxRuleLength || len(r.Prefix) > maxRuleLength ||
+			countSeg(pointerSegments(r.Pattern), "**") > maxDeepWildcards {
 			return nil, domain.NewError(domain.CodeInvalidArgument, "campo ignorado inválido (use um JSON Pointer, ex.: /metadata/updatedAt)").WithDetail("pattern", r.Pattern)
 		}
 		if !seen[r] {
@@ -52,6 +55,16 @@ func ValidateRules(rules []Rule) ([]Rule, error) {
 		}
 	}
 	return out, nil
+}
+
+func countSeg(segs []string, s string) int {
+	n := 0
+	for _, x := range segs {
+		if x == s {
+			n++
+		}
+	}
+	return n
 }
 
 // Matcher diz quais padrões valem para uma chave relativa.
@@ -205,8 +218,45 @@ func prune(v any, path []string, pats [][]string) any {
 			out = append(out, prune(c, p, pats))
 		}
 		return out
+	case json.Number:
+		// número pelo valor, como no diff estrutural: 1, 1.0 e 1e0 são iguais
+		return json.Number(canonNumber(string(t)))
 	}
 	return v
+}
+
+// canonNumber escreve um número JSON numa forma única pelo valor exato
+// (dígitos sem zeros nas pontas + expoente): "1.50" e "15e-1" → "15e-1",
+// "0.0" → "0". Sem float64: inteiros grandes (IDs) não perdem precisão.
+// Texto que não é número JSON volta como está.
+func canonNumber(s string) string {
+	neg := strings.HasPrefix(s, "-")
+	t := strings.TrimPrefix(s, "-")
+	mant, exp := t, 0
+	if i := strings.IndexAny(t, "eE"); i >= 0 {
+		e, err := strconv.Atoi(strings.TrimPrefix(t[i+1:], "+"))
+		if err != nil || e > 1<<30 || e < -(1<<30) {
+			return s
+		}
+		mant, exp = t[:i], e
+	}
+	intPart, frac, _ := strings.Cut(mant, ".")
+	digits := intPart + frac
+	if digits == "" || strings.Trim(digits, "0123456789") != "" {
+		return s
+	}
+	exp -= len(frac)
+	digits = strings.TrimLeft(digits, "0")
+	if digits == "" {
+		return "0"
+	}
+	trimmed := strings.TrimRight(digits, "0")
+	exp += len(digits) - len(trimmed)
+	out := trimmed + "e" + strconv.Itoa(exp)
+	if neg {
+		out = "-" + out
+	}
+	return out
 }
 
 // normHash é o hash do valor sem os campos ignorados (JSON canônico: chaves

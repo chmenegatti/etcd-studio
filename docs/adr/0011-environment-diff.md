@@ -28,7 +28,9 @@ Critério: um diff de pastas com 10 mil chaves em 2 clusters termina sem carrega
     - `prefix` vazio vale para tudo;
     - senão, vale para as chaves relativas que começam por ele, o que permite salvar regras por pasta;
     - `pattern` é um JSON Pointer em que `*` casa um segmento e `**` casa zero ou mais.
+  - No máximo 4 `**` por padrão: cada um multiplica as tentativas de casamento.
   - Quando há regra para a chave, o valor (JSON, ou YAML normalizado por ida e volta em JSON, até 4 MiB) é podado, serializado de forma canônica e ganha um segundo hash.
+  - Números entram pelo **valor exato**, numa forma canônica de texto (dígitos sem zeros nas pontas e expoente): `1`, `1.0` e `1e0` são iguais. Não há `float64` no caminho, então IDs grandes que diferem na última casa continuam diferentes. O diff estrutural usa a mesma regra, para que hash e tela concordem.
   - A linha é idêntica se os hashes crus ou os hashes podados são iguais. No segundo caso, ela é marcada `ignored` e a tela mostra "iguais ignorando campos (*)".
   - As regras ficam em `diff-ignores.json`: no máximo 200, pattern começando com `/`, sem repetidas.
 - **Valores só sob demanda**
@@ -38,6 +40,8 @@ Critério: um diff de pastas com 10 mil chaves em 2 clusters termina sem carrega
     - arquivo: do mapa em memória.
   - `Values` devolve também o diff estrutural de cada destino com a origem. O diff estrutural tem mudanças adicionado/removido/alterado (números comparados por valor), com até 2.000 mudanças, e cada mudança diz se foi ignorada. O botão "Ignorar este campo" grava a regra.
   - O serviço guarda as 4 últimas comparações. O evento `envdiff:update` sai no máximo a cada 200 ms.
+  - Ao fim de toda comparação, o contexto é cancelado. Sem isso, um erro num lado deixaria a leitura dos outros lados presa até a comparação sair da lista.
+  - O filtro de texto espera 200 ms sem digitação. Resposta de um pedido de linhas anterior é descartada.
 - **Chaves avulsas** (`CompareKeys`): uma chave por conexão, com nomes livres (ex.: `/app/dev/db` × `/outro/nome`). Usa só as regras globais.
 - **Backup × cluster**: o lado pode ser um arquivo.
   - `.etcdstudio` passa pela validação de integridade da E7 (`ReadStudio`).
@@ -48,9 +52,10 @@ Critério: um diff de pastas com 10 mil chaves em 2 clusters termina sem carrega
   - Markdown com `|` escapado;
   - CSV com proteção contra fórmula;
   - JSON.
-  - Gravação atômica.
+  - Gravação atômica e **em fluxo**: as linhas vão uma a uma para o arquivo, sem montar o relatório na memória. Pode ser cancelada pelo contexto.
 - **Frontend**: aba própria (`diff`), que pode ser destacada e entra na sessão. É aberta por Ctrl+Shift+D, pela palette ou pelos menus da conexão, da pasta e da chave, já preenchida.
   - A matriz é virtual (`@tanstack/react-virtual`): só as linhas visíveis existem no DOM.
+  - A aba destacada (ou que volta para a principal) leva junto o formulário, o filtro, a visão e o ID da comparação, em `TabSpec.state`. Esse campo não entra na identidade da aba nem na sessão. A outra janela retoma com `Status(diffId)`, sem comparar de novo. Se a comparação já saiu da memória, fica só o formulário.
   - Lado a lado usa `MergeView` e inline usa `unifiedMergeView` (CodeMirror), ambos só leitura.
 
 ## Consequências
@@ -59,4 +64,5 @@ Critério: um diff de pastas com 10 mil chaves em 2 clusters termina sem carrega
 - Comparação lê os valores uma vez, e só para hashear. O custo é rede e CPU de SHA-256, não memória.
 - Linhas acima dos tetos não aparecem na lista, mas entram nas contagens. É preciso estreitar a pasta.
 - Regras são globais ao app, não por conexão. A pasta da regra é relativa, então vale igual para `/app/dev/` e `/app/hml/`.
+- Um lado arquivo fica inteiro na memória enquanto a comparação existir (até 256 MiB, o teto da importação). É o preço de abrir valores do backup sem relê-lo.
 - A sincronização (E10) vai partir das linhas desta comparação.

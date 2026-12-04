@@ -219,3 +219,48 @@ func TestRunCancel(t *testing.T) {
 		t.Fatal("deveria parar no cancelamento")
 	}
 }
+
+// Números iguais pelo valor igualam a linha com campos ignorados e não
+// aparecem no diff estrutural; inteiros grandes diferentes não se confundem.
+func TestNumbersByExactValue(t *testing.T) {
+	for in, want := range map[string]string{
+		"1": "1e0", "1.0": "1e0", "1e0": "1e0", "10": "1e1", "1.50": "15e-1", "15e-1": "15e-1",
+		"-0.0": "0", "0": "0", "-2E+3": "-2e3", "12345678901234567890": "1234567890123456789e1", "1e": "1e",
+	} {
+		if got := canonNumber(in); got != want {
+			t.Errorf("canonNumber(%s) = %s, quer %s", in, got, want)
+		}
+	}
+	pats := NewMatcher([]Rule{{Pattern: "/ts"}}).For("x")
+	a, _ := normHash([]byte(`{"n":1,"ts":"a"}`), pats)
+	b, _ := normHash([]byte(`{"n":1.0,"ts":"b"}`), pats)
+	if a != b {
+		t.Fatal("1 e 1.0 deveriam igualar com o campo ignorado")
+	}
+	if s := Diff([]byte(`{"n":1,"ts":"a"}`), []byte(`{"n":1.0,"ts":"b"}`), pats); s.Differs {
+		t.Fatalf("estrutural deveria concordar com o hash: %+v", s)
+	}
+	big := Diff([]byte(`{"id":12345678901234567890}`), []byte(`{"id":12345678901234567891}`), nil)
+	if !big.Differs || len(big.Changes) != 1 {
+		t.Fatalf("IDs grandes diferentes viraram iguais (float64): %+v", big)
+	}
+	if _, err := ValidateRules([]Rule{{Pattern: "/**/**/**/**/**/x"}}); err == nil {
+		t.Fatal("\"**\" demais deveria ser recusado")
+	}
+}
+
+type failingSource struct{}
+
+func (failingSource) Next(context.Context) (Item, bool, error) {
+	return Item{}, false, fmt.Errorf("falhou")
+}
+func (failingSource) Revision() int64 { return 0 }
+
+// Um lado que falha devolve o erro e não trava em outro lado.
+func TestRunSideError(t *testing.T) {
+	ctx := context.Background()
+	ok := NewEntriesSource([]Entry{{Key: "/a/x", Value: []byte("1")}}, "/a/", nil)
+	if _, err := Run(ctx, []Source{ok, failingSource{}}, nil); err == nil || err.Error() != "falhou" {
+		t.Fatalf("erro esperado: %v", err)
+	}
+}
