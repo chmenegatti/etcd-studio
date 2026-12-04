@@ -16,6 +16,7 @@ import { deleteItems, moveItems, renameItem, sourcesOf } from "@/features/batch/
 import { exportItems, useImportDialog } from "@/features/transfer/transfer-actions";
 import { t } from "@/stores/settings";
 import { useTimeline } from "@/stores/timeline";
+import { openTerminal, quoteArg } from "@/features/terminal/open";
 
 export const openKey = (connId: string, id: string) => useTabs.getState().open("key", connId, id);
 export const openDir = (connId: string, prefixId: string) => useTabs.getState().open("dir", connId, prefixId);
@@ -92,6 +93,11 @@ export function nodeMenu(connId: string, n: Node, icons: Record<string, React.Re
   }
   if (n.hasValue) items.push({ label: t("diff.compareKey"), icon: icons.compare, separatorBefore: !n.isDir, onSelect: () => openDiff(connId, n.id, "keys") });
   if (n.hasValue) items.push({ label: t("mvcc.timelineMenu"), icon: icons.timeline, onSelect: () => openTimeline(connId, n.id) });
+  items.push({
+    label: t("term.openHere"),
+    icon: icons.terminal,
+    onSelect: () => openTerminal(connId, n.hasValue && !n.isDir ? `get ${quoteArg(displayOf(n.id))}` : `get ${quoteArg(displayOf(n.prefixId))} --prefix --keys-only`),
+  });
   items.push({ label: t("tree.copyPath"), icon: icons.copy, separatorBefore: true, shortcut: "Ctrl+C", onSelect: () => void copyText(path) });
   if (n.hasValue) items.push({ label: t("tree.copyValue"), icon: icons.copy, onSelect: () => void copyValue(connId, n.id) });
   const readOnly = !!useConnections.getState().connections.find((c) => c.id === connId)?.readOnly;

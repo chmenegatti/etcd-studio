@@ -31,6 +31,7 @@ func init() {
 	application.RegisterEvent[service.BatchProgress](service.EventBatchProgress)
 	application.RegisterEvent[service.DefragProgress](service.EventAdminDefrag)
 	application.RegisterEvent[service.MonitorUpdate](service.EventMonitorUpdate)
+	application.RegisterEvent[service.TerminalWatchEvent](service.EventTerminalWatch)
 	application.RegisterEvent[service.SearchUpdate](service.EventSearchUpdate)
 	application.RegisterEvent[service.DiffUpdate](service.EventEnvDiffUpdate)
 	application.RegisterEvent[service.TransferProgress](service.EventTransferProgress)
@@ -139,6 +140,11 @@ func run() error {
 		return eps
 	})
 	stopMonitor := service.StartMonitor(monitorSvc)
+	terminalSvc := service.NewTerminalService(sessions, adminSvc, editSvc, store.NewTerminal(paths.TerminalFile()), func(e service.TerminalWatchEvent) {
+		if app != nil {
+			app.Event.Emit(service.EventTerminalWatch, e)
+		}
+	}, log)
 	batchSvc := service.NewBatchService(sessions, auditLog, hist, func(p service.BatchProgress) {
 		if app != nil {
 			app.Event.Emit(service.EventBatchProgress, p)
@@ -210,6 +216,7 @@ func run() error {
 			application.NewServiceWithOptions(mvccSvc, serviceOpts),
 			application.NewServiceWithOptions(adminSvc, serviceOpts),
 			application.NewServiceWithOptions(monitorSvc, serviceOpts),
+			application.NewServiceWithOptions(terminalSvc, serviceOpts),
 			application.NewServiceWithOptions(auditSvc, serviceOpts),
 			application.NewServiceWithOptions(searchSvc, serviceOpts),
 			application.NewServiceWithOptions(diffSvc, serviceOpts),
@@ -219,6 +226,7 @@ func run() error {
 		},
 		OnShutdown: func() {
 			stopMonitor() // grava a parada antes de fechar as sessões
+			service.StopTerminal(terminalSvc)
 			sessions.CloseAll()
 		},
 		MarshalError: domain.MarshalError,

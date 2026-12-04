@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -198,5 +199,43 @@ func TestSessionRoundTripAndLimits(t *testing.T) {
 	}
 	if bad, err := s.Load(); err != nil || len(bad.Tabs) != 0 {
 		t.Fatalf("corrompida: %+v %v", bad, err)
+	}
+}
+
+func TestTerminalStore(t *testing.T) {
+	s := NewTerminal(filepath.Join(t.TempDir(), "terminal.json"))
+	for _, l := range []string{"get /a", "get /a", "member list", ""} {
+		if err := s.AddHistory(TermHistoryEntry{Line: l, ConnID: "c"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, _ := s.History()
+	if len(h) != 2 || h[0].Line != "get /a" || h[1].Line != "member list" {
+		t.Fatalf("histórico sem repetir em seguida: %+v", h)
+	}
+	for i := 0; i < MaxTermHistory+5; i++ {
+		_ = s.AddHistory(TermHistoryEntry{Line: "get /" + strconv.Itoa(i), ConnID: "c"})
+	}
+	if h, _ = s.History(); len(h) != MaxTermHistory || h[len(h)-1].Line != "get /"+strconv.Itoa(MaxTermHistory+4) {
+		t.Fatalf("teto %d", len(h))
+	}
+	favs, err := s.SaveFavorite(TermFavorite{Line: " get /a --prefix "})
+	if err != nil || len(favs) != 1 || favs[0].Name != "get /a --prefix" || favs[0].ID == "" {
+		t.Fatalf("favorito %+v %v", favs, err)
+	}
+	if favs, err = s.SaveFavorite(TermFavorite{ID: favs[0].ID, Name: "Apps", Line: "get /a --prefix"}); err != nil || favs[0].Name != "Apps" {
+		t.Fatalf("renomear %+v %v", favs, err)
+	}
+	if _, err := s.SaveFavorite(TermFavorite{ID: "nao-existe", Line: "x"}); err == nil {
+		t.Fatal("editar inexistente")
+	}
+	if err := s.ClearHistory(); err != nil {
+		t.Fatal(err)
+	}
+	if favs, _ = s.Favorites(); len(favs) != 1 {
+		t.Fatal("limpar histórico apagou favoritos")
+	}
+	if favs, _ = s.DeleteFavorite(favs[0].ID); len(favs) != 0 {
+		t.Fatal("favorito não removido")
 	}
 }

@@ -1,4 +1,4 @@
-import { Activity, Copy, CopyPlus, Download, GitCompare, Info, Pencil, Plug, ServerCog, Star, Trash2, Unplug } from "lucide-react";
+import { Activity, SquareTerminal, Copy, CopyPlus, Download, GitCompare, Info, Pencil, Plug, ServerCog, Star, Trash2, Unplug } from "lucide-react";
 
 const cls = "h-3.5 w-3.5";
 export const menuIcons = {
@@ -8,6 +8,7 @@ export const menuIcons = {
   compare: <GitCompare className={cls} />,
   admin: <ServerCog className={cls} />,
   monitor: <Activity className={cls} />,
+  terminal: <SquareTerminal className={cls} />,
   edit: <Pencil className={cls} />,
   duplicate: <CopyPlus className={cls} />,
   favorite: <Star className={cls} />,

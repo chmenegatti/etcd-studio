@@ -9,6 +9,8 @@ export interface ConfirmRequest {
   /** Exige digitar este texto para confirmar (operações em PROD). */
   typeToConfirm?: string;
   onConfirm: () => void | Promise<void>;
+  /** Fechou sem confirmar (cancelar, Esc, fora do diálogo). */
+  onCancel?: () => void;
 }
 
 export interface PromptRequest {

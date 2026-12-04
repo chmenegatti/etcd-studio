@@ -43,6 +43,9 @@ func (p Paths) DiffIgnoresFile() string { return filepath.Join(p.ConfigDir, "dif
 // SearchesFile guarda histórico e favoritos de pesquisa.
 func (p Paths) SearchesFile() string { return filepath.Join(p.ConfigDir, "searches.json") }
 
+// TerminalFile guarda o histórico (sem valores de put) e os favoritos do terminal.
+func (p Paths) TerminalFile() string { return filepath.Join(p.ConfigDir, "terminal.json") }
+
 // KnownHostsFile guarda as chaves de host SSH confirmadas no app.
 func (p Paths) KnownHostsFile() string { return filepath.Join(p.ConfigDir, "known_hosts") }
 

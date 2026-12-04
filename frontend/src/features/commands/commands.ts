@@ -91,6 +91,20 @@ export const commandDefs: CommandDef[] = [
     },
   },
   { id: "search.open", title: "shortcut.search", category: "cmd.cat.search", keys: "Ctrl+Shift+F", welcome: true, run: () => openSearch() },
+  {
+    id: "terminal.open",
+    title: "cmd.terminal",
+    category: "cmd.cat.connection",
+    keys: "Ctrl+`",
+    welcome: true,
+    mainOnly: true,
+    enabled: () => !!useConnections.getState().activeId,
+    run: () => {
+      const id = useConnections.getState().activeId;
+      if (!id) return false;
+      useTabs.getState().open("terminal", id);
+    },
+  },
   { id: "diff.open", title: "cmd.diff", category: "cmd.cat.explorer", keys: "Ctrl+Shift+D", welcome: true, run: () => openDiff() },
   { id: "search.next", title: "cmd.searchNext", category: "cmd.cat.search", keys: "F3", skipInEditor: true, run: () => useSearch.getState().step(1) },
   { id: "search.prev", title: "cmd.searchPrev", category: "cmd.cat.search", keys: "Shift+F3", skipInEditor: true, run: () => useSearch.getState().step(-1) },

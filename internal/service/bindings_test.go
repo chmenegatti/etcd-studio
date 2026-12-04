@@ -28,6 +28,7 @@ func TestServiceBindingSurface(t *testing.T) {
 		"AdminService": {"AddMember", "Compact", "Defragment", "DisarmAlarm", "MemberImpact", "Metrics", "Overview",
 			"PromoteMember", "RemoveMember", "UpdateMember"},
 		"MonitorService": {"Alerts", "ClearHistory", "CollectNow", "Dashboard"},
+		"TerminalService": {"ClearHistory", "Complete", "DeleteFavorite", "Favorites", "History", "Run", "SaveFavorite", "Spec", "StopWatch"},
 	}
 	for name, typ := range map[string]reflect.Type{
 		"SettingsService":   reflect.TypeOf(&SettingsService{}),
@@ -43,6 +44,7 @@ func TestServiceBindingSurface(t *testing.T) {
 		"MVCCService":       reflect.TypeOf(&MVCCService{}),
 		"AdminService":      reflect.TypeOf(&AdminService{}),
 		"MonitorService":    reflect.TypeOf(&MonitorService{}),
+		"TerminalService":   reflect.TypeOf(&TerminalService{}),
 	} {
 		var got []string
 		for i := 0; i < typ.NumMethod(); i++ {

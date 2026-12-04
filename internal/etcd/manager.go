@@ -74,6 +74,44 @@ func (s *Session) LeaseTTL(ctx context.Context, lease int64) (int64, error) {
 	return r.TTL, nil
 }
 
+// Leases lista os leases ativos (somente leitura).
+func (s *Session) Leases(ctx context.Context) ([]int64, error) {
+	r, err := s.client.Leases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]int64, len(r.Leases))
+	for i, l := range r.Leases {
+		out[i] = int64(l.ID)
+	}
+	return out, nil
+}
+
+// LeaseInfo é o "lease timetolive" de um lease.
+type LeaseInfo struct {
+	ID         int64    `json:"id"`
+	TTL        int64    `json:"ttl"`        // segundos restantes (-1: expirado ou inexistente)
+	GrantedTTL int64    `json:"grantedTtl"` // segundos concedidos
+	Keys       []string `json:"keys"`
+}
+
+// LeaseTimeToLive lê o tempo restante e, se keys, as chaves do lease.
+func (s *Session) LeaseTimeToLive(ctx context.Context, lease int64, keys bool) (LeaseInfo, error) {
+	var opts []clientv3.LeaseOption
+	if keys {
+		opts = append(opts, clientv3.WithAttachedKeys())
+	}
+	r, err := s.client.TimeToLive(ctx, clientv3.LeaseID(lease), opts...)
+	if err != nil {
+		return LeaseInfo{}, err
+	}
+	li := LeaseInfo{ID: int64(r.ID), TTL: r.TTL, GrantedTTL: r.GrantedTTL, Keys: []string{}}
+	for _, k := range r.Keys {
+		li.Keys = append(li.Keys, string(k))
+	}
+	return li, nil
+}
+
 // Done fecha quando a sessão é encerrada (desconectar, editar a conexão).
 func (s *Session) Done() <-chan struct{} { return s.done }
 

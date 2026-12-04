@@ -32,14 +32,14 @@ export function ConfirmDialog() {
   return (
     <Dialog
       open
-      onOpenChange={(o) => { if (!o) { close(); setTyped(""); } }}
+      onOpenChange={(o) => { if (!o) { req.onCancel?.(); close(); setTyped(""); } }}
       title={req.title}
       closeLabel={t("common.close")}
       className="w-[min(480px,92vw)]"
       footer={
         <>
           <div className="flex-1" />
-          <Button variant="ghost" onClick={() => { close(); setTyped(""); }}>{t("common.cancel")}</Button>
+          <Button variant="ghost" onClick={() => { req.onCancel?.(); close(); setTyped(""); }}>{t("common.cancel")}</Button>
           <Button variant={req.danger ? "danger" : "selected"} onClick={run} disabled={!ok || busy}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}
             {req.confirmLabel}

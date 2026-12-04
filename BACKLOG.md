@@ -228,15 +228,15 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 10. Terminal integrado
 
-- [ ] **10.1** Terminal de operações etcdctl. `E14`
-- [ ] **10.2** Histórico de comandos. `E14`
-- [ ] **10.3** Autocomplete de comandos. `E14`
-- [ ] **10.4** Sugestões de parâmetros. `E14`
-- [ ] **10.5** Exibição formatada dos resultados. `E14`
-- [ ] **10.6** Copiar comandos. `E14`
-- [ ] **10.7** Comandos favoritos. `E14`
-- [ ] **10.8** Execução de operações administrativas. `E14`
-- [ ] **10.9** Contexto automático da conexão selecionada. `E14`
+- [x] **10.1** Terminal de operações etcdctl. `E14`
+- [x] **10.2** Histórico de comandos. `E14`
+- [x] **10.3** Autocomplete de comandos. `E14`
+- [x] **10.4** Sugestões de parâmetros. `E14`
+- [x] **10.5** Exibição formatada dos resultados. `E14`
+- [x] **10.6** Copiar comandos. `E14`
+- [x] **10.7** Comandos favoritos. `E14`
+- [x] **10.8** Execução de operações administrativas. `E14`
+- [x] **10.9** Contexto automático da conexão selecionada. `E14`
 > O terminal deve utilizar uma implementação controlada, sem oferecer execução arbitrária de comandos do sistema.
 
 ## 11. Interface e personalização

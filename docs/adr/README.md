@@ -9,6 +9,7 @@ Uma decisão por arquivo, numerada. Decisões novas ou revistas entram aqui; o r
 | [0003](0003-conexoes-e-segredos.md) | Conexões: cofre de segredos, diagnóstico por sondagem, somente leitura no backend | aceita |
 | [0005](0005-explorador.md) | Explorador: skip-scan, cursor com revisão fixa, IDs opacos, watch único agrupado | aceita |
 | [0004](0004-tunel-ssh.md) | Túnel SSH embutido: sem porta local, verificação de host obrigatória, reconexão | aceita |
+| [0016](0016-terminal.md) | Terminal: subconjunto do etcdctl interpretado (nunca shell), contexto e credenciais só da conexão, put pelo editor com revisão (PROD digitado), del pelo Change Preview, administração pelas confirmações da E12, histórico sem o valor do put | aceita |
 | [0015](0015-monitoramento.md) | Monitoramento: coleta só com o app aberto, latência do Status medida pelo app, taxas por diferença de contadores Prometheus, séries e transições em SQLite local com retenção, alertas na transição | aceita |
 | [0014](0014-administracao-do-cluster.md) | Administração do cluster: painel lido em paralelo com falha parcial como campo, impacto no quorum antes de mudar membros (recusa o que tira o quorum), confirmação digitada em qualquer ambiente, desfragmentação um membro por vez com o líder por último, /metrics pelo transporte da sessão | aceita |
 | [0013](0013-historico-mvcc.md) | Histórico e MVCC: linha do tempo por Get WithRev, incarnações anteriores por Watch só quando pedido, compactação por busca binária, restaurar comparando com a revisão mostrada | aceita |

@@ -1,4 +1,4 @@
-import { Activity, Database, File, ServerCog, Folder, GitCompare, Home, PanelTopOpen, RotateCcw, Search, Settings, X, XCircle } from "lucide-react";
+import { Activity, Database, SquareTerminal, File, ServerCog, Folder, GitCompare, Home, PanelTopOpen, RotateCcw, Search, Settings, X, XCircle } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/ui/menu";
 import { canDetach, detachTab } from "@/features/windows/detach";
 import { t as tr } from "@/stores/settings";
@@ -18,6 +18,7 @@ import { SettingsTab } from "@/features/settings/SettingsTab";
 import { ConnectionOverview } from "@/features/connections/ConnectionOverview";
 import { ClusterAdmin } from "@/features/admin/ClusterAdmin";
 import { MonitorTab } from "@/features/monitor/MonitorTab";
+import { TerminalTab } from "@/features/terminal/TerminalTab";
 import { useConnections } from "@/stores/connections";
 import { EnvBadge } from "@/components/ui/env-badge";
 import type { MessageKey } from "@/lib/i18n";
@@ -32,12 +33,13 @@ const meta: Record<TabKind, { icon: typeof Home; title: MessageKey }> = {
   diff: { icon: GitCompare, title: "tabs.diff" },
   cluster: { icon: ServerCog, title: "tabs.cluster" },
   monitor: { icon: Activity, title: "tabs.monitor" },
+  terminal: { icon: SquareTerminal, title: "tabs.terminal" },
 };
 
 /** Título da aba: conexão, último segmento da chave ou da pasta. */
 function tabTitle(tab: Tab, connName: string | undefined, fallback: string, sep?: string): string {
   if (tab.kind === "connection") return connName ?? fallback;
-  if (tab.kind === "cluster" || tab.kind === "monitor") return connName ? `${fallback} · ${connName}` : fallback;
+  if (tab.kind === "cluster" || tab.kind === "monitor" || tab.kind === "terminal") return connName ? `${fallback} · ${connName}` : fallback;
   if ((tab.kind === "key" || tab.kind === "dir") && tab.ref !== undefined) {
     if (tab.ref === "") return fallback;
     const segs = breadcrumb(tab.ref, sep ?? "/");
@@ -152,6 +154,7 @@ export function TabBody({ tab }: { tab: Tab }) {
       {tab.kind === "connection" && tab.connId && <ConnectionOverview connId={tab.connId} />}
       {tab.kind === "cluster" && tab.connId && <ClusterAdmin connId={tab.connId} />}
       {tab.kind === "monitor" && tab.connId && <MonitorTab connId={tab.connId} />}
+      {tab.kind === "terminal" && tab.connId && <TerminalTab connId={tab.connId} />}
       {tab.kind === "key" && tab.connId && tab.ref !== undefined && <KeyEditor tabId={tab.id} connId={tab.connId} keyId={tab.ref} />}
       {tab.kind === "dir" && tab.connId && tab.ref !== undefined && <DirView tabId={tab.id} connId={tab.connId} prefixId={tab.ref} />}
     </ErrorBoundary>

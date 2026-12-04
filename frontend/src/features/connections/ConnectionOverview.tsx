@@ -1,4 +1,4 @@
-import { Activity, CheckCircle2, Crown, Lock, Plug, RefreshCw, ServerCog, XCircle } from "lucide-react";
+import { Activity, CheckCircle2, Crown, Lock, Plug, RefreshCw, ServerCog, SquareTerminal, XCircle } from "lucide-react";
 import { useTabs } from "@/stores/tabs";
 import type { ReactNode } from "react";
 import { Card } from "@/components/ui/card";
@@ -36,6 +36,10 @@ export function ConnectionOverview({ connId }: { connId: string }) {
         )}
         <span className="text-muted">· {t(`state.${state}`)}</span>
         <div className="flex-1" />
+        <Button variant="ghost" onClick={() => useTabs.getState().open("terminal", connId)}>
+          <SquareTerminal className="h-4 w-4" />
+          {t("term.open")}
+        </Button>
         <Button variant="ghost" onClick={() => useTabs.getState().open("monitor", connId)}>
           <Activity className="h-4 w-4" />
           {t("monitor.open")}
