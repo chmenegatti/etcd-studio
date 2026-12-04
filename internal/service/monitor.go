@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -28,10 +29,26 @@ type MonitorService struct {
 	log      *slog.Logger
 	now      func() time.Time
 
+	// endpointsOf: endpoints atuais da conexão (configuração), para o painel
+	// com a conexão fechada não mostrar endpoint que já saiu dela.
+	endpointsOf func(connID string) []string
+
+	// rec serializa "conferir que a coleta vale + gravar" com limpar/excluir:
+	// coleta em andamento não regrava o que acabou de ser apagado.
+	rec   sync.Mutex
 	mu    sync.Mutex
 	cfg   settings.Monitor
 	conns map[string]*monitorConn
 	wake  chan struct{}
+	// cache das séries e da disponibilidade por conexão e período: o painel
+	// relê a cada coleta, e 7 dias de séries custam centenas de ms.
+	cache map[string]seriesCache
+}
+
+type seriesCache struct {
+	at     int64
+	series []monitor.Series
+	uptime map[string]monitor.Uptime
 }
 
 // EventMonitorUpdate: terminou uma coleta (ou a coleta da conexão parou).
@@ -44,6 +61,9 @@ type MonitorUpdate struct {
 	Alerts []monitor.Alert `json:"alerts"`
 	// Stopped: a coleta desta conexão parou (desconectou ou foi desligada).
 	Stopped bool `json:"stopped"`
+	// Manual: coleta pedida com a coleta automática desligada — os alertas
+	// ficam só no painel (sem selo nem aviso, que ficariam velhos).
+	Manual bool `json:"manual"`
 }
 
 // monitorConn é o estado em memória da coleta de uma conexão.
@@ -76,7 +96,7 @@ func NewMonitorService(s *etcd.Manager, st *monitor.Store, cfg settings.Monitor,
 		emit = func(MonitorUpdate) {}
 	}
 	return &MonitorService{sessions: s, store: st, emit: emit, log: log, now: time.Now, cfg: cfg,
-		conns: map[string]*monitorConn{}, wake: make(chan struct{}, 1)}
+		conns: map[string]*monitorConn{}, wake: make(chan struct{}, 1), cache: map[string]seriesCache{}}
 }
 
 // pruneEvery: de quanto em quanto tempo aplica a retenção.
@@ -143,10 +163,20 @@ func NotifyMonitor(m *MonitorService, ev etcd.StatusEvent) {
 	}
 }
 
+// SetMonitorEndpoints informa como obter os endpoints atuais de uma conexão.
+func SetMonitorEndpoints(m *MonitorService, fn func(connID string) []string) {
+	m.mu.Lock()
+	m.endpointsOf = fn
+	m.mu.Unlock()
+}
+
 // ForgetMonitor apaga as séries de uma conexão excluída.
 func ForgetMonitor(m *MonitorService, connID string) error {
+	m.rec.Lock()
+	defer m.rec.Unlock()
 	m.mu.Lock()
 	delete(m.conns, connID)
+	clear(m.cache)
 	m.mu.Unlock()
 	return m.store.DeleteConnection(context.Background(), connID)
 }
@@ -284,7 +314,9 @@ func (m *MonitorService) collect(ctx context.Context, id string, sess *etcd.Sess
 				metricErrs[i] = string(domain.CodeOf(err))
 				return
 			}
-			if cn, ok := monitor.CountersOf(body, at); ok {
+			// hora da resposta, não do início da coleta: o Status de um
+			// endpoint morto atrasa a leitura até o tempo limite
+			if cn, ok := monitor.CountersOf(body, m.now().UnixMilli()); ok {
 				counters[i] = &cn
 			} else {
 				metricErrs[i] = string(domain.CodeUnsupported)
@@ -296,11 +328,14 @@ func (m *MonitorService) collect(ctx context.Context, id string, sess *etcd.Sess
 		return // app fechando: não grava coleta pela metade
 	}
 
+	m.rec.Lock()
+	defer m.rec.Unlock()
 	m.mu.Lock()
 	if m.conns[id] != c { // desconectou ou foi limpo durante a coleta
 		m.mu.Unlock()
 		return
 	}
+	manual := !m.cfg.Enabled
 	var events []monitor.Event
 	c.metricsErr = ""
 	anyMetrics := false
@@ -406,7 +441,7 @@ func (m *MonitorService) collect(ctx context.Context, id string, sess *etcd.Sess
 	if err := m.store.Record(context.Background(), id, samples, events); err != nil {
 		m.log.Warn("monitoramento: gravar coleta", "conn", id, "err", err)
 	}
-	m.emit(MonitorUpdate{ConnID: id, At: at, Alerts: alerts})
+	m.emit(MonitorUpdate{ConnID: id, At: at, Alerts: alerts, Manual: manual})
 }
 
 // Períodos do painel (segundos).
@@ -439,6 +474,9 @@ type MonitorDashboard struct {
 	Outages    []monitor.Outage   `json:"outages"`
 	Events     []monitor.Event    `json:"events"`
 	Alerts     []monitor.Alert    `json:"alerts"`
+	// AlertsAt: coleta de onde vêm os alertas (0: não há alertas atuais —
+	// coleta parada ou a primeira ainda não terminou).
+	AlertsAt   int64              `json:"alertsAt"`
 	HasMetrics bool               `json:"hasMetrics"`
 	MetricsErr string             `json:"metricsErr"`
 	At         int64              `json:"at"` // última coleta (0: nenhuma)
@@ -460,6 +498,7 @@ func (m *MonitorService) Dashboard(ctx context.Context, connID string, rangeSec 
 	m.mu.Lock()
 	cfg := m.cfg
 	c := m.conns[connID]
+	endpointsOf := m.endpointsOf
 	var latest []monitor.Sample
 	var alerts []monitor.Alert
 	var downSince map[string]int64
@@ -473,9 +512,11 @@ func (m *MonitorService) Dashboard(ctx context.Context, connID string, rangeSec 
 			recent[k] = slices.Clone(v)
 		}
 		d.MetricsErr, d.At, d.Quorum, d.LeaderID, d.LastLeader = c.metricsErr, c.at, c.quorum, c.leaderID, c.lastLead
+		d.AlertsAt = c.at
 	}
 	m.mu.Unlock()
-	d.Connected = m.sessions.Get(connID) != nil
+	sess := m.sessions.Get(connID)
+	d.Connected = sess != nil
 	d.Collecting = d.Connected && cfg.Enabled
 	now := m.now().UnixMilli()
 	d.Now = now
@@ -491,17 +532,43 @@ func (m *MonitorService) Dashboard(ctx context.Context, connID string, rangeSec 
 		if latest, err = m.store.Latest(ctx, connID); err != nil {
 			return d, domain.Wrap(domain.CodeInternal, "ler monitoramento", err)
 		}
-		if len(latest) > 0 {
-			d.At = latest[0].At
+		// só os endpoints que a conexão tem hoje (os antigos ficam nos gráficos)
+		var current []string
+		if sess != nil {
+			current = sess.Endpoints()
+		} else if endpointsOf != nil {
+			current = endpointsOf(connID)
+		}
+		if len(current) > 0 {
+			latest = slices.DeleteFunc(latest, func(s monitor.Sample) bool { return !slices.Contains(current, s.Endpoint) })
+		}
+		for _, s := range latest {
+			d.At = max(d.At, s.At)
 		}
 	}
 	if alerts == nil {
 		alerts = []monitor.Alert{}
 	}
 	d.Alerts = alerts
-	if d.Series, err = m.store.Series(ctx, connID, d.From, d.StepMs); err != nil {
-		return d, domain.Wrap(domain.CodeInternal, "ler séries", err)
+	// séries e disponibilidade guardadas por 1/4 do intervalo do gráfico
+	// (menos que uma célula de atraso)
+	key := connID + "|" + strconv.FormatInt(rangeSec, 10) + "|" + strconv.FormatInt(d.StepMs, 10)
+	m.mu.Lock()
+	sc, ok := m.cache[key]
+	m.mu.Unlock()
+	if !ok || now-sc.at >= d.StepMs/4 || now < sc.at {
+		sc = seriesCache{at: now}
+		if sc.series, err = m.store.Series(ctx, connID, d.From, d.StepMs); err != nil {
+			return d, domain.Wrap(domain.CodeInternal, "ler séries", err)
+		}
+		if sc.uptime, err = m.store.Uptimes(ctx, connID, d.From); err != nil {
+			return d, domain.Wrap(domain.CodeInternal, "ler disponibilidade", err)
+		}
+		m.mu.Lock()
+		m.cache[key] = sc
+		m.mu.Unlock()
 	}
+	d.Series = sc.series
 	if d.Events, err = m.store.Events(ctx, connID, d.From); err != nil {
 		return d, domain.Wrap(domain.CodeInternal, "ler eventos", err)
 	}
@@ -514,10 +581,7 @@ func (m *MonitorService) Dashboard(ctx context.Context, connID string, rangeSec 
 			d.Outages[i].Cut = true
 		}
 	}
-	up, err := m.store.Uptimes(ctx, connID, d.From)
-	if err != nil {
-		return d, domain.Wrap(domain.CodeInternal, "ler disponibilidade", err)
-	}
+	up := sc.uptime
 	for _, s := range latest {
 		eh := EndpointHealth{Sample: s, Uptime: up[s.Endpoint], MedianMs: monitor.Median(recent[s.Endpoint])}
 		_, eh.Slow = slow[s.Endpoint]
@@ -541,6 +605,9 @@ func (m *MonitorService) Alerts(ctx context.Context) map[string][]monitor.Alert 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := map[string][]monitor.Alert{}
+	if !m.cfg.Enabled {
+		return out // coleta manual: alertas só no painel
+	}
 	for id, c := range m.conns {
 		if c.at > 0 {
 			out[id] = slices.Clone(c.alerts)
@@ -578,10 +645,13 @@ func (m *MonitorService) CollectNow(ctx context.Context, connID string) error {
 // ClearHistory apaga as séries e eventos guardados de uma conexão. A
 // coleta em andamento recomeça do zero (quem estiver fora volta a contar).
 func (m *MonitorService) ClearHistory(ctx context.Context, connID string) error {
+	m.rec.Lock()
+	defer m.rec.Unlock()
 	m.mu.Lock()
 	if _, ok := m.conns[connID]; ok {
 		m.conns[connID] = newMonitorConn()
 	}
+	clear(m.cache)
 	m.mu.Unlock()
 	if err := m.store.DeleteConnection(ctx, connID); err != nil {
 		return domain.Wrap(domain.CodeInternal, "limpar monitoramento", err)

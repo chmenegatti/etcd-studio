@@ -33,8 +33,9 @@ A E12 já tem o painel instantâneo (Administração › Status) e o navegador d
     - o `Status` de cada endpoint. A latência é o tempo dessa chamada medido pelo app; o clientv3 abre uma conexão por chamada, então a latência inclui discagem e TLS, e a interface diz isso;
     - a lista de alarmes;
     - uma leitura linearizável (quorum, como na E12).
-  - Depois lê o `/metrics` de quem respondeu, pelo transporte da sessão (túnel SSH e mTLS incluídos).
-  - "Coletar agora" funciona mesmo com a coleta automática desligada.
+  - Depois lê o `/metrics` de quem respondeu, pelo transporte da sessão (túnel SSH e mTLS incluídos). Cada leitura leva a hora em que o `/metrics` respondeu, não a do início da coleta. Um endpoint morto segura o `Status` até o tempo limite, e com a hora do início a taxa saía pela metade ou em dobro quando ele caía ou voltava.
+  - "Coletar agora" funciona mesmo com a coleta automática desligada. Nesse caso os alertas aparecem só no painel, com "coleta manual há X". Não vão para o selo nem viram aviso, porque ficariam velhos sem novas coletas.
+  - Limpar o histórico e excluir a conexão esperam a gravação de uma coleta em andamento, para que ela não regrave o que acabou de ser apagado.
 - **Taxas e utilização:**
   - **Leituras e escritas** vêm de `grpc_server_handled_total` do serviço KV:
     - `Range` conta como leitura;
@@ -68,6 +69,11 @@ A E12 já tem o painel instantâneo (Administração › Status) e o navegador d
   - Até 240 pontos, com intervalo de no mínimo 2 coletas. Com um intervalo igual ao da coleta, algumas células ficavam vazias, porque o ciclo real é um pouco mais longo.
   - Pontos afastados mais de 2,5 intervalos quebram a linha, para que o tempo com o app fechado não vire reta.
   - O estado atual vem da memória quando a coleta está rodando; senão, da última coleta guardada. Com a conexão fechada, o painel mostra só o histórico.
+    - A última coleta é achada pelo índice, porque toda coleta grava uma linha por endpoint. Varrer o histórico custava 245 ms com 7 dias a cada 5 s; pelo índice, 0,3 ms.
+    - A tabela mostra só os endpoints que a conexão tem hoje. Um endpoint removido continua nos gráficos do período.
+  - Séries e disponibilidade ficam guardadas em memória por 1/4 do intervalo do gráfico, menos que uma célula de atraso. Com 7 dias de coleta a cada 5 s (360 mil linhas), refazer as duas consultas custava cerca de 690 ms a cada coleta. Limpar o histórico descarta esse cache.
+  - A preferência de coleta (ligada, intervalo) vale no painel na hora, sem esperar a próxima coleta.
+  - No gráfico de latência, o tooltip mostra também o máximo do intervalo, porque a média esconde picos nos períodos longos.
   - Disponibilidade = fração das coletas em que o endpoint respondeu, **no tempo monitorado** (não no relógio).
   - O painel relê a cada coleta da conexão (evento `monitor:update`) e ao trocar o período.
 - **Endpoint lento:** usa a mediana das últimas 5 latências. É lento se:
@@ -121,7 +127,9 @@ A E12 já tem o painel instantâneo (Administração › Status) e o navegador d
   - desconectar → parada e "fim não visto";
   - laço automático;
   - desligar a coleta;
-  - limpar.
+  - limpar;
+  - coleta manual com a automática desligada: alertas no painel, fora do selo;
+  - conexão fechada mostra só os endpoints atuais.
 - Teste de frontend:
   - painel;
   - sem métricas;
@@ -129,7 +137,8 @@ A E12 já tem o painel instantâneo (Administração › Status) e o navegador d
   - coletar agora;
   - intervalo nas preferências;
   - limpar com confirmação;
-  - toast só na transição.
+  - toast só na transição;
+  - coleta manual: aviso no painel, sem selo nem toast; religar a coleta vale na hora.
 - **App real**, cluster de 3 do compose, coleta a cada 5 s:
   - com escritas: 12 escritas/s no endpoint que recebia, 0 nos outros;
   - CPU, memória e banco por endpoint.
@@ -137,3 +146,8 @@ A E12 já tem o painel instantâneo (Administração › Status) e o navegador d
     - em 10 s apareceram o alerta "Endpoint fora", o selo na barra lateral, o toast, a queda "fora há 10 s (Tempo esgotado sem resposta)" e o evento;
     - a disponibilidade caiu para 87,5%.
   - Religado, o alerta saiu e a queda fechou.
+  - Revisão, no mesmo cluster:
+    - com a coleta automática desligada, `es-etcd3` parado e "Coletar agora": alerta no painel com "coleta manual há 10 segundos", sem selo e sem toast;
+    - religado e coletado de novo, o alerta saiu;
+    - religar a coleta mudou o painel na hora;
+    - o tooltip de latência mostrou o máximo ("máx. 2 ms").

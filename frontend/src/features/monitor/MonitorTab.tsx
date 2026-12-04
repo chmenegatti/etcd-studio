@@ -42,7 +42,7 @@ export function MonitorTab({ connId }: { connId: string }) {
   const update = useSettings((s) => s.update);
   const lastAt = useMonitor((s) => s.at[connId]);
   const [range, setRange] = useState(3600);
-  const [d, setD] = useState<MonitorDashboard | null>(null);
+  const [raw, setD] = useState<MonitorDashboard | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [showMetrics, setShowMetrics] = useState(false);
@@ -93,6 +93,8 @@ export function MonitorTab({ connId }: { connId: string }) {
       },
     });
 
+  // a preferência vale na hora (o painel só relê na próxima coleta)
+  const d = useMemo(() => raw && { ...raw, collecting: raw.connected && monitorCfg.enabled, config: monitorCfg }, [raw, monitorCfg]);
   const eps = useMemo(() => d?.endpoints ?? [], [d]);
   const colorOf = useMemo(() => {
     const m = new Map<string, string>();
@@ -109,17 +111,19 @@ export function MonitorTab({ connId }: { connId: string }) {
   const pct = (v: number) => `${num(v)}%`;
   const bytes = (v: number) => formatBytes(v, locale);
 
-  const seriesOf = (pick: (p: Point) => number | null | undefined): ChartSeries[] =>
+  type Pick = (p: Point) => number | null | undefined;
+  const seriesOf = (pick: Pick, pickMax?: Pick): ChartSeries[] =>
     (d?.series ?? []).map((s) => ({
       key: s.endpoint,
       label: shortEp(s.endpoint),
       color: colorOf.get(s.endpoint) ?? colors[0],
-      points: (s.points ?? []).map((p) => ({ at: p.at, v: pick(p) ?? null })),
+      points: (s.points ?? []).map((p) => ({ at: p.at, v: pick(p) ?? null, max: pickMax?.(p) ?? null })),
     }));
-  const chart = (title: MessageKey, pick: (p: Point) => number | null | undefined, fmt: (v: number) => string, minMax = 0) => (
+  const chart = (title: MessageKey, pick: Pick, fmt: (v: number) => string, minMax = 0, pickMax?: Pick) => (
     <LineChart
       title={t(title)}
-      series={seriesOf(pick)}
+      series={seriesOf(pick, pickMax)}
+      maxLabel={(v) => t("monitor.max", { v: fmt(v) })}
       from={d!.from}
       to={d!.now}
       step={d!.stepMs}
@@ -244,7 +248,7 @@ export function MonitorTab({ connId }: { connId: string }) {
             </div>
             <AvailabilityStrip d={d} colorOf={colorOf} fmtTime={fmtTime} />
             <div className="grid grid-cols-1 gap-x-6 gap-y-5 lg:grid-cols-2">
-              {chart("monitor.chart.latency", (p) => p.latencyMs, ms)}
+              {chart("monitor.chart.latency", (p) => p.latencyMs, ms, 0, (p) => p.latencyMaxMs)}
               {chart("monitor.chart.db", (p) => p.dbSize, bytes)}
               {d.hasMetrics && (
                 <>
@@ -310,17 +314,24 @@ function CollectChip({ d }: { d: MonitorDashboard }) {
 
 function AlertsCard({ d }: { d: MonitorDashboard }) {
   const t = useT();
+  const locale = currentLocale();
   const alerts = d.alerts ?? [];
-  if (!d.collecting) return null;
+  if (!d.alertsAt) return null; // sem coleta atual: não há o que afirmar
+  // coleta manual com a automática desligada: os alertas valem para aquele momento
+  const manual = !d.collecting && <p className="text-2xs text-faint" data-manual>{t("monitor.manualAt", { when: relativeTime(d.alertsAt, locale, d.now) })}</p>;
   if (alerts.length === 0)
     return (
-      <p className="flex items-center gap-2 text-sm text-success" data-alerts="0">
-        <CheckCircle2 className="h-4 w-4" />
-        {t("monitor.noAlerts")}
-      </p>
+      <div className="flex flex-col gap-0.5">
+        <p className="flex items-center gap-2 text-sm text-success" data-alerts="0">
+          <CheckCircle2 className="h-4 w-4" />
+          {t("monitor.noAlerts")}
+        </p>
+        {manual}
+      </div>
     );
   return (
     <Card className={cn("flex flex-col gap-1.5 p-4", alerts.some((a) => a.severity === "danger") ? "border-danger/50" : "border-warning/50")} data-alerts={alerts.length}>
+      {manual}
       {alerts.map((a, i) => (
         <div key={i} className={cn("flex items-center gap-2 text-sm", a.severity === "danger" ? "text-danger" : "text-warning")} data-alert={a.code}>
           {a.severity === "danger" ? <XCircle className="h-4 w-4 shrink-0" /> : <AlertTriangle className="h-4 w-4 shrink-0" />}

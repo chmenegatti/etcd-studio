@@ -1150,6 +1150,8 @@ export const en: Record<MessageKey, string> = {
   "monitor.collecting": "collecting every {every}",
   "monitor.lastAt": "last {when}",
   "monitor.noAlerts": "No alerts",
+  "monitor.manualAt": "manual collection {when} — automatic collection is off",
+  "monitor.max": "max {v}",
   "monitor.sev.danger": "Critical:",
   "monitor.sev.warning": "Warning:",
   "monitor.endpoints": "Endpoints",

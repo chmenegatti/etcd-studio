@@ -1150,6 +1150,8 @@ export const ptBR = {
   "monitor.collecting": "coletando a cada {every}",
   "monitor.lastAt": "última {when}",
   "monitor.noAlerts": "Sem alertas",
+  "monitor.manualAt": "coleta manual {when} — a coleta automática está desligada",
+  "monitor.max": "máx. {v}",
   "monitor.sev.danger": "Grave:",
   "monitor.sev.warning": "Aviso:",
   "monitor.endpoints": "Endpoints",

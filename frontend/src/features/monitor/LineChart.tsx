@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 export interface ChartPoint {
   at: number;
   v: number | null;
+  /** Máximo do intervalo (o ponto é a média): aparece no tooltip. */
+  max?: number | null;
 }
 
 export interface ChartSeries {
@@ -26,6 +28,8 @@ interface Props {
   minMax?: number;
   empty: string;
   height?: number;
+  /** Rótulo do máximo no tooltip (pontos com max). */
+  maxLabel?: (v: number) => string;
 }
 
 const M = { top: 8, right: 10, bottom: 20, left: 56 };
@@ -44,7 +48,7 @@ function niceTicks(max: number): number[] {
  * discreta, linha de 2px por endpoint, régua vertical com tooltip de todas
  * as séries no ponto. Lacunas (sem coleta) quebram a linha.
  */
-export function LineChart({ title, series, from, to, step, fmt, fmtTime, minMax = 0, empty, height = 150 }: Props) {
+export function LineChart({ title, series, from, to, step, fmt, fmtTime, minMax = 0, empty, height = 150, maxLabel }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
@@ -170,6 +174,7 @@ export function LineChart({ title, series, from, to, step, fmt, fmtTime, minMax 
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: s.color }} />
                 <strong className="font-mono font-medium tabular-nums text-fg">{fmt(p!.v!)}</strong>
                 <span className="truncate text-muted">{s.label}</span>
+                {maxLabel && p!.max != null && p!.max > p!.v! && <span className="ml-auto pl-2 text-2xs text-faint tabular-nums">{maxLabel(p!.max)}</span>}
               </div>
             ))}
           </div>

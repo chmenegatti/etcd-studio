@@ -134,6 +134,28 @@ func TestMonitorService(t *testing.T) {
 	}
 	stop()
 
+	// coleta manual com a automática desligada: alertas só no painel
+	if err := svc.CollectNow(ctx, "c"); err != nil {
+		t.Fatal(err)
+	}
+	if u := lastUpdate(); !u.Manual || len(u.Alerts) == 0 {
+		t.Fatalf("coleta manual %+v", u)
+	}
+	if len(svc.Alerts(ctx)) != 0 {
+		t.Fatal("coleta manual foi para o selo")
+	}
+	if d, _ = svc.Dashboard(ctx, "c", 3600); d.AlertsAt == 0 || !hasAlert(d.Alerts, monitor.AlertEndpointDown) {
+		t.Fatalf("painel sem os alertas da coleta manual %+v", d)
+	}
+
+	// conexão fechada: só os endpoints que ela tem hoje
+	NotifyMonitor(svc, etcd.StatusEvent{ID: "c", State: etcd.StateDisconnected})
+	m.Disconnect("c")
+	SetMonitorEndpoints(svc, func(string) []string { return []string{srv.Endpoint} })
+	if d, _ = svc.Dashboard(ctx, "c", 3600); len(d.Endpoints) != 1 || d.Endpoints[0].Endpoint != srv.Endpoint || len(d.Series) != 2 || d.AlertsAt != 0 {
+		t.Fatalf("endpoint removido %+v", d.Endpoints)
+	}
+
 	if err := svc.ClearHistory(ctx, "c"); err != nil {
 		t.Fatal(err)
 	}

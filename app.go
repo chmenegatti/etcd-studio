@@ -89,7 +89,8 @@ func run() error {
 	}, healthInterval)
 	hostKeys := sshtunnel.NewHostKeys(paths.KnownHostsFile(), sshtunnel.DefaultUserKnownHosts()...)
 	sessions.SetHostKeys(hostKeys)
-	connSvc := service.NewConnectionService(store.NewConnections(paths.ConnectionsFile()), vault, sessions,
+	conns := store.NewConnections(paths.ConnectionsFile())
+	connSvc := service.NewConnectionService(conns, vault, sessions,
 		discovery.Sockets(os.Getenv), log)
 	service.ConfigureSSH(connSvc, hostKeys, sshtunnel.DefaultConfigPath())
 	keyPrefs := store.NewKeyPrefs(paths.KeyPrefsFile())
@@ -129,6 +130,14 @@ func run() error {
 			app.Event.Emit(service.EventMonitorUpdate, u)
 		}
 	}, log)
+	service.SetMonitorEndpoints(monitorSvc, func(id string) []string {
+		c, err := conns.Get(id)
+		if err != nil {
+			return nil
+		}
+		eps, _ := etcd.Endpoints(c)
+		return eps
+	})
 	stopMonitor := service.StartMonitor(monitorSvc)
 	batchSvc := service.NewBatchService(sessions, auditLog, hist, func(p service.BatchProgress) {
 		if app != nil {

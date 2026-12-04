@@ -233,14 +233,15 @@ func (s *Store) Uptimes(ctx context.Context, connID string, from int64) (map[str
 	return out, rows.Err()
 }
 
-// Latest devolve a última coleta guardada de cada endpoint (painel aberto
-// com a conexão fechada mostra o último estado conhecido).
+// Latest devolve a última coleta guardada (painel aberto com a conexão
+// fechada mostra o último estado conhecido). Toda coleta grava uma linha
+// por endpoint, então a última coleta tem todos — e acha-se pelo índice,
+// sem varrer o histórico.
 func (s *Store) Latest(ctx context.Context, connID string) ([]Sample, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT s.endpoint, s.at, s.up, s.latency_ms, s.error_code, s.member_id,
-		s.db_size, s.db_in_use, s.quota, s.revision, s.raft_term, s.leader_id, s.is_leader, s.has_metrics,
-		s.reads, s.writes, s.cpu, s.mem_bytes, s.fsync_ms, s.commit_ms, s.pending
-		FROM samples s JOIN (SELECT endpoint, MAX(at) AS at FROM samples WHERE conn_id = ? GROUP BY endpoint) m
-		ON s.endpoint = m.endpoint AND s.at = m.at WHERE s.conn_id = ? ORDER BY s.endpoint`, connID, connID)
+	rows, err := s.db.QueryContext(ctx, `SELECT endpoint, at, up, latency_ms, error_code, member_id,
+		db_size, db_in_use, quota, revision, raft_term, leader_id, is_leader, has_metrics,
+		reads, writes, cpu, mem_bytes, fsync_ms, commit_ms, pending
+		FROM samples WHERE conn_id = ? AND at = (SELECT MAX(at) FROM samples WHERE conn_id = ?) ORDER BY endpoint`, connID, connID)
 	if err != nil {
 		return nil, err
 	}

@@ -7,8 +7,9 @@ const now = Date.now();
 const pt = (at: number, extra: Record<string, unknown> = {}) => ({ at, n: 1, up: 1, latencyMs: 3, dbSize: 1 << 20, reads: 5, writes: 1, cpu: 2, memBytes: 5e7, ...extra });
 let hasMetrics = true;
 let alerts: unknown[] = [];
+let collecting = true;
 const dashboard = () => ({
-  connId: "c1", connected: true, collecting: true, config: { enabled: true, intervalSec: 15, retentionDays: 7 },
+  connId: "c1", connected: true, collecting, alertsAt: now - 2000, config: { enabled: true, intervalSec: 15, retentionDays: 7 },
   rangeSec: 3600, from: now - 3600_000, now, stepMs: 15_000, at: now - 2000, quorum: true, leaderId: "a1", lastLeaderChange: 0,
   ranges: [900, 3600, 21600, 86400, 604800], thresholds: { slowFactor: 3, slowMinMs: 50, slowAbsMs: 1000 },
   hasMetrics, metricsErr: hasMetrics ? "" : "unsupported",
@@ -108,6 +109,23 @@ describe("MonitorTab", () => {
     hasMetrics = true;
   });
 
+  it("coleta manual (automática desligada): alertas no painel com o aviso", async () => {
+    collecting = false;
+    alerts = [{ code: "endpoint_down", severity: "danger", endpoint: "http://e2:2379", detail: "timeout" }];
+    const settings = await import("@/stores/settings");
+    const s0 = settings.useSettings.getState().settings!;
+    settings.useSettings.setState({ settings: { ...s0, monitor: { ...s0.monitor, enabled: false } } });
+    const { screen } = await mount();
+    expect(screen.getByText("Endpoint fora: e2:2379")).toBeTruthy();
+    expect(document.querySelector("[data-manual]")!.textContent).toMatch(/^coleta manual/);
+    expect(document.querySelector("[data-collect]")!.textContent).toMatch(/^coleta desligada/);
+    // religar vale na hora, sem esperar a próxima coleta
+    settings.useSettings.setState({ settings: s0 });
+    await screen.findByText(/^coletando a cada 15 s/);
+    expect(document.querySelector("[data-manual]")).toBeNull();
+    collecting = true;
+  });
+
   it("relê a cada coleta, coleta agora, troca o intervalo e limpa com confirmação", async () => {
     const rtl = await mount();
     const { screen, fireEvent, waitFor } = rtl;
@@ -147,6 +165,11 @@ describe("MonitorTab", () => {
     expect(useMonitor.getState().alerts.c2).toHaveLength(1);
     handlers["monitor:update"]({ data: { connId: "c2", at: 4, alerts: [], stopped: true } });
     expect(useMonitor.getState().alerts.c2).toBeUndefined();
+    // coleta manual: sem selo e sem aviso
+    handlers["monitor:update"]({ data: { connId: "c2", at: 5, alerts: [down], manual: true } });
+    expect(useMonitor.getState().alerts.c2).toBeUndefined();
+    expect(useMonitor.getState().at.c2).toBe(5);
+    expect(useActivity.getState().entries.length).toBe(n0 + 1);
     off();
   });
 });

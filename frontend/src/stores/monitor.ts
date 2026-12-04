@@ -33,7 +33,8 @@ Events.On("monitor:update", (ev: { data: MonitorUpdate }) => {
   const before = useMonitor.getState().alerts[u.connId] ?? [];
   useMonitor.setState((s) => {
     const alerts = { ...s.alerts };
-    if (u.stopped) delete alerts[u.connId];
+    // coleta manual (automática desligada): alertas só no painel, sem selo
+    if (u.stopped || u.manual) delete alerts[u.connId];
     else alerts[u.connId] = u.alerts ?? [];
     return { alerts, at: { ...s.at, [u.connId]: u.at } };
   });
@@ -46,7 +47,7 @@ Events.On("monitor:update", (ev: { data: MonitorUpdate }) => {
  */
 export function listenMonitorAlerts(): () => void {
   const l: Listener = (u, before) => {
-    if (u.stopped) return;
+    if (u.stopped || u.manual) return;
     const seen = new Set(before.map(alertKey));
     const name = useConnections.getState().connections.find((c) => c.id === u.connId)?.name ?? u.connId;
     for (const a of u.alerts ?? []) {
