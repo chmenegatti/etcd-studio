@@ -287,6 +287,8 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 
 **Pronto quando:** diff de prefixos com 10 mil chaves em 2 clusters termina sem carregar valores iguais no frontend; campos ignorados não geram diferença.
 
+**Concluída em 2026-12-04.** 10 mil chaves em 2 clusters embutidos em ~70 ms. O teste confere que nenhum valor aparece nas linhas nem no andamento e que o campo ignorado (`/deployedAt`) deixa as linhas idênticas. No app real, 1.000 × 998 chaves: 995 diferentes, 5 só na origem e 3 só no destino, em ~100 ms. Depois de "Ignorar este campo" no diff estrutural, ficaram 10 diferentes e 985 idênticas, com 26 linhas no DOM (lista virtual). Backup `.etcdstudio` × cluster coberto no teste do serviço. Decisões em `docs/adr/0011`.
+
 #### E10 — Sincronização
 - Sincronizar uma chave, várias ou prefixo inteiro, **unidirecional** (origem → destino).
 - Prévia pelo Change Preview; confirmação explícita digitando o nome do destino; destino somente leitura bloqueia.

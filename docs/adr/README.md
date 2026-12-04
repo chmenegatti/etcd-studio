@@ -9,6 +9,7 @@ Uma decisão por arquivo, numerada. Decisões novas ou revistas entram aqui; o r
 | [0003](0003-conexoes-e-segredos.md) | Conexões: cofre de segredos, diagnóstico por sondagem, somente leitura no backend | aceita |
 | [0005](0005-explorador.md) | Explorador: skip-scan, cursor com revisão fixa, IDs opacos, watch único agrupado | aceita |
 | [0004](0004-tunel-ssh.md) | Túnel SSH embutido: sem porta local, verificação de host obrigatória, reconexão | aceita |
+| [0011](0011-environment-diff.md) | Environment Diff: merge de N fluxos com hash (sem valores), campos ignorados por JSON Pointer com curingas, valores só ao abrir a linha, relatórios sem valores | aceita |
 | [0010](0010-produtividade-e-personalizacao.md) | Produtividade: temas como dados com AA por script, palette montada pelos menus, atalhos e sessão validados no Go, abas em janelas próprias | aceita |
 | [0009](0009-importacao-exportacao-backup.md) | Importação/exportação: formatos em fluxo, .etcdstudio com SHA-256 por chave e do arquivo, importação pelo Change Preview | aceita |
 | [0008](0008-busca.md) | Busca: varredura no backend com escopo e tetos, prefixo por intervalo, várias conexões por eventos | aceita |

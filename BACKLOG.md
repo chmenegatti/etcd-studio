@@ -119,21 +119,21 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 > Grande diferencial.
 - [x] **5.1** Conectar múltiplos clusters simultaneamente. `E1`
-- [ ] **5.2** Comparar DEV com HML. `E9`
-- [ ] **5.3** Comparar HML com PROD. `E9`
-- [ ] **5.4** Comparar qualquer combinação de ambientes. `E9`
-- [ ] **5.5** Comparar prefixos inteiros. `E9`
-- [ ] **5.6** Comparar chaves individualmente. `E9`
-- [ ] **5.7** Identificar chaves existentes apenas no ambiente de origem. `E9`
-- [ ] **5.8** Identificar chaves existentes apenas no destino. `E9`
-- [ ] **5.9** Identificar valores diferentes. `E9`
-- [ ] **5.10** Identificar valores idênticos. `E9`
-- [ ] **5.11** Exibir diferenças visualmente. `E9`
-- [ ] **5.12** Comparação lado a lado. `E9`
-- [ ] **5.13** Comparação inline. `E9`
-- [ ] **5.14** Comparação de JSON estruturado. `E9`
-- [ ] **5.15** Ignorar campos específicos durante a comparação. `E9`
-- [ ] **5.16** Exportar relatório de diferenças. `E9`
+- [x] **5.2** Comparar DEV com HML. `E9`
+- [x] **5.3** Comparar HML com PROD. `E9`
+- [x] **5.4** Comparar qualquer combinação de ambientes. `E9`
+- [x] **5.5** Comparar prefixos inteiros. `E9`
+- [x] **5.6** Comparar chaves individualmente. `E9`
+- [x] **5.7** Identificar chaves existentes apenas no ambiente de origem. `E9`
+- [x] **5.8** Identificar chaves existentes apenas no destino. `E9`
+- [x] **5.9** Identificar valores diferentes. `E9`
+- [x] **5.10** Identificar valores idênticos. `E9`
+- [x] **5.11** Exibir diferenças visualmente. `E9`
+- [x] **5.12** Comparação lado a lado. `E9`
+- [x] **5.13** Comparação inline. `E9`
+- [x] **5.14** Comparação de JSON estruturado. `E9`
+- [x] **5.15** Ignorar campos específicos durante a comparação. `E9`
+- [x] **5.16** Exportar relatório de diferenças. `E9`
 - [ ] **5.17** Sincronizar uma chave. `E10`
 - [ ] **5.18** Sincronizar múltiplas chaves. `E10`
 - [ ] **5.19** Sincronizar prefixos inteiros. `E10`
@@ -187,7 +187,7 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [x] **7.15** Restaurar backups. `E7`
 - [x] **7.16** Validar integridade dos arquivos. `E7`
 - [ ] **7.17** Agendar backups. `E17`
-- [ ] **7.18** Comparar backup com cluster atual. `E9`
+- [x] **7.18** Comparar backup com cluster atual. `E9`
 
 ## 8. Administração do cluster
 

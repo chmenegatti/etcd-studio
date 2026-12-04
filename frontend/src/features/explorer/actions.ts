@@ -10,6 +10,7 @@ import { bookmarkOf, isMarked, useExplorer } from "@/stores/explorer";
 import { useTabs } from "@/stores/tabs";
 import { useConnections } from "@/stores/connections";
 import { openSearch } from "@/features/search/open-search";
+import { openDiff } from "@/features/envdiff/open-diff";
 import { createKey, createPrefix, deleteKey, duplicateKey } from "./write-actions";
 import { deleteItems, moveItems, renameItem, sourcesOf } from "@/features/batch/batch-actions";
 import { exportItems, useImportDialog } from "@/features/transfer/transfer-actions";
@@ -79,7 +80,9 @@ export function nodeMenu(connId: string, n: Node, icons: Record<string, React.Re
     items.push({ label: t("tree.openDir"), icon: icons.dir, onSelect: () => openDir(connId, n.prefixId) });
     items.push({ label: t("tree.refresh"), icon: icons.refresh, onSelect: () => void ex.loadDir(connId, n.prefixId) });
     items.push({ label: t("search.inFolder"), icon: icons.search, onSelect: () => openSearch(connId, n.prefixId) });
+    items.push({ label: t("diff.compareDir"), icon: icons.compare, onSelect: () => openDiff(connId, n.prefixId, "prefix") });
   }
+  if (n.hasValue) items.push({ label: t("diff.compareKey"), icon: icons.compare, separatorBefore: !n.isDir, onSelect: () => openDiff(connId, n.id, "keys") });
   items.push({ label: t("tree.copyPath"), icon: icons.copy, separatorBefore: true, shortcut: "Ctrl+C", onSelect: () => void copyText(path) });
   if (n.hasValue) items.push({ label: t("tree.copyValue"), icon: icons.copy, onSelect: () => void copyValue(connId, n.id) });
   const readOnly = !!useConnections.getState().connections.find((c) => c.id === connId)?.readOnly;

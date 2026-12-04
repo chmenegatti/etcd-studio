@@ -1,4 +1,5 @@
 import { Clipboard, Dialogs } from "@wailsio/runtime";
+import { openDiff } from "@/features/envdiff/open-diff";
 import * as ConnectionService from "@bindings/service/connectionservice";
 import type { Connection } from "@bindings/domain/models";
 import type { MenuItem } from "@/components/ui/menu";
@@ -18,6 +19,7 @@ export function connectionMenu(c: Connection, icons: Record<string, React.ReactN
       ? { label: t("conn.disconnect"), icon: icons.disconnect, onSelect: () => void st.disconnect(c.id) }
       : { label: t("conn.connect"), icon: icons.connect, onSelect: () => void st.connect(c.id).catch(() => {}) },
     { label: t("conn.overview"), icon: icons.overview, disabled: !connected, onSelect: () => useTabs.getState().open("connection", c.id) },
+    { label: t("diff.compareConn"), icon: icons.compare, disabled: !connected, onSelect: () => openDiff(c.id, "", "prefix") },
     { label: t("conn.edit"), icon: icons.edit, separatorBefore: true, onSelect: () => useDialogs.getState().openEditor(c) },
     { label: t("conn.duplicate"), icon: icons.duplicate, onSelect: () => void st.duplicate(c.id) },
     { label: c.favorite ? t("conn.unfavorite") : t("conn.favorite"), icon: icons.favorite, onSelect: () => void st.toggleFavorite(c.id) },

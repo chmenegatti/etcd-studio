@@ -34,6 +34,9 @@ func (p Paths) AuditFile() string { return filepath.Join(p.DataDir, "audit.db") 
 // SessionFile guarda as abas e conexões da última sessão.
 func (p Paths) SessionFile() string { return filepath.Join(p.ConfigDir, "session.json") }
 
+// DiffIgnoresFile guarda os campos ignorados do Environment Diff.
+func (p Paths) DiffIgnoresFile() string { return filepath.Join(p.ConfigDir, "diff-ignores.json") }
+
 // SearchesFile guarda histórico e favoritos de pesquisa.
 func (p Paths) SearchesFile() string { return filepath.Join(p.ConfigDir, "searches.json") }
 

@@ -1,4 +1,4 @@
-import { Database, File, Folder, Home, PanelTopOpen, RotateCcw, Search, Settings, X, XCircle } from "lucide-react";
+import { Database, File, Folder, GitCompare, Home, PanelTopOpen, RotateCcw, Search, Settings, X, XCircle } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/ui/menu";
 import { canDetach, detachTab } from "@/features/windows/detach";
 import { t as tr } from "@/stores/settings";
@@ -8,6 +8,7 @@ import { KeyEditor } from "@/features/editor/KeyEditor";
 import { useEditors } from "@/stores/editors";
 import { requestCloseTab } from "@/features/editor/close-tab";
 import { SearchTab } from "@/features/search/SearchTab";
+import { DiffTab } from "@/features/envdiff/DiffTab";
 import { DirView } from "@/features/explorer/DirView";
 import { useT } from "@/stores/settings";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,7 @@ const meta: Record<TabKind, { icon: typeof Home; title: MessageKey }> = {
   key: { icon: File, title: "tabs.key" },
   dir: { icon: Folder, title: "tree.root" },
   search: { icon: Search, title: "tabs.search" },
+  diff: { icon: GitCompare, title: "tabs.diff" },
 };
 
 /** Título da aba: conexão, último segmento da chave ou da pasta. */
@@ -141,6 +143,7 @@ export function TabBody({ tab }: { tab: Tab }) {
       {tab.kind === "welcome" && <WelcomeTab />}
       {tab.kind === "settings" && <SettingsTab />}
       {tab.kind === "search" && <SearchTab />}
+      {tab.kind === "diff" && <DiffTab />}
       {tab.kind === "connection" && tab.connId && <ConnectionOverview connId={tab.connId} />}
       {tab.kind === "key" && tab.connId && tab.ref !== undefined && <KeyEditor tabId={tab.id} connId={tab.connId} keyId={tab.ref} />}
       {tab.kind === "dir" && tab.connId && tab.ref !== undefined && <DirView tabId={tab.id} connId={tab.connId} prefixId={tab.ref} />}

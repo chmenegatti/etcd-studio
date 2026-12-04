@@ -13,6 +13,7 @@ import { t, useSettings } from "@/stores/settings";
 import { useTabs, type Tab } from "@/stores/tabs";
 import { requestCloseTab } from "@/features/editor/close-tab";
 import { openSearch } from "@/features/search/open-search";
+import { openDiff } from "@/features/envdiff/open-diff";
 import { connectionMenu, exportProfiles, importProfiles, newGroup, removeEmptyGroup, renameGroup } from "@/features/connections/actions";
 import { menuIcons } from "@/features/connections/icons";
 import { nodeMenu, nodePath, openDir, selectionMenu } from "@/features/explorer/actions";
@@ -90,6 +91,7 @@ export const commandDefs: CommandDef[] = [
     },
   },
   { id: "search.open", title: "shortcut.search", category: "cmd.cat.search", keys: "Ctrl+Shift+F", welcome: true, run: () => openSearch() },
+  { id: "diff.open", title: "cmd.diff", category: "cmd.cat.explorer", keys: "Ctrl+Shift+D", welcome: true, run: () => openDiff() },
   { id: "search.next", title: "cmd.searchNext", category: "cmd.cat.search", keys: "F3", skipInEditor: true, run: () => useSearch.getState().step(1) },
   { id: "search.prev", title: "cmd.searchPrev", category: "cmd.cat.search", keys: "Shift+F3", skipInEditor: true, run: () => useSearch.getState().step(-1) },
   { id: "layout.toggleSidebar", mainOnly: true, title: "shortcut.toggleSidebar", category: "cmd.cat.view", keys: "Ctrl+B", welcome: true, run: () => useLayout.getState().toggleSidebar() },

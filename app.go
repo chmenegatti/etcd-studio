@@ -29,6 +29,7 @@ func init() {
 	application.RegisterEvent[service.KeysChanged](service.EventKeysChanged)
 	application.RegisterEvent[service.BatchProgress](service.EventBatchProgress)
 	application.RegisterEvent[service.SearchUpdate](service.EventSearchUpdate)
+	application.RegisterEvent[service.DiffUpdate](service.EventEnvDiffUpdate)
 	application.RegisterEvent[service.TransferProgress](service.EventTransferProgress)
 	application.RegisterEvent[service.DetachedWindow](service.EventWindowReattach)
 	application.RegisterEvent[service.DetachedWindow](service.EventWindowClosed)
@@ -126,6 +127,11 @@ func run() error {
 			app.Event.Emit(service.EventSearchUpdate, u)
 		}
 	}, log)
+	diffSvc := service.NewEnvDiffService(sessions, store.NewDiffIgnores(paths.DiffIgnoresFile()), func(u service.DiffUpdate) {
+		if app != nil {
+			app.Event.Emit(service.EventEnvDiffUpdate, u)
+		}
+	}, log)
 	service.ConfigureOnDelete(connSvc, func(id string) {
 		if err := keyPrefs.DeleteConnection(id); err != nil {
 			log.Warn("apagar marcações", "conn", id, "err", err)
@@ -165,6 +171,7 @@ func run() error {
 			application.NewServiceWithOptions(batchSvc, serviceOpts),
 			application.NewServiceWithOptions(auditSvc, serviceOpts),
 			application.NewServiceWithOptions(searchSvc, serviceOpts),
+			application.NewServiceWithOptions(diffSvc, serviceOpts),
 			application.NewServiceWithOptions(transferSvc, serviceOpts),
 			application.NewServiceWithOptions(sessionSvc, serviceOpts),
 			application.NewServiceWithOptions(windowSvc, serviceOpts),
