@@ -548,13 +548,14 @@ function SideNote({ side, value, keyId }: { side?: DiffSideInfo; value?: SideVal
   );
 }
 
-function StructuralView({
+export function StructuralView({
   changes,
   ok,
   truncated,
   formattingOnly,
   scopes,
   onIgnore,
+  labels,
 }: {
   changes: Change[];
   ok: boolean;
@@ -563,7 +564,10 @@ function StructuralView({
   formattingOnly: boolean;
   /** Onde o campo ignorado vale (vazio: só em todas as chaves). */
   scopes: { label: string; prefix: string }[];
-  onIgnore: (pointer: string, prefix: string) => void;
+  /** Sem ele (linha do tempo da chave), não há botão de ignorar campo. */
+  onIgnore?: (pointer: string, prefix: string) => void;
+  /** Cabeçalhos das colunas de valor (padrão: origem e destino). */
+  labels?: [string, string];
 }) {
   const t = useT();
   if (!ok) return <div className="grid flex-1 place-items-center text-sm text-muted">{t("diff.notStructured")}</div>;
@@ -582,8 +586,8 @@ function StructuralView({
           <tr>
             <th className="px-3 py-1.5 font-medium">{t("diff.field")}</th>
             <th className="px-2 py-1.5 font-medium">{t("diff.change")}</th>
-            <th className="px-2 py-1.5 font-medium">{t("diff.source")}</th>
-            <th className="px-2 py-1.5 font-medium">{t("diff.targetValue")}</th>
+            <th className="px-2 py-1.5 font-medium">{labels?.[0] ?? t("diff.source")}</th>
+            <th className="px-2 py-1.5 font-medium">{labels?.[1] ?? t("diff.targetValue")}</th>
             <th className="w-10" />
           </tr>
         </thead>
@@ -598,7 +602,8 @@ function StructuralView({
               <td className="px-2 py-1 font-mono text-xs break-all text-danger">{c.left}</td>
               <td className="px-2 py-1 font-mono text-xs break-all text-success">{c.right}</td>
               <td className="px-1 py-0.5">
-                {!c.ignored &&
+                {onIgnore &&
+                  !c.ignored &&
                   c.path &&
                   (scopes.length > 1 ? (
                     <DropdownMenu trigger={ignoreBtn} items={scopes.map((sc) => ({ label: sc.label, onSelect: () => onIgnore(c.path, sc.prefix) }))} />

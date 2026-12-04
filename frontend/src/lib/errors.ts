@@ -19,6 +19,7 @@ export const errorCodes = [
   "invalid_move",
   "confirmation_required",
   "compacted",
+  "timeout",
   "integrity",
   "conn_dns",
   "conn_refused",

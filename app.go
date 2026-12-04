@@ -105,6 +105,7 @@ func run() error {
 	}
 	defer func() { _ = auditLog.Close() }()
 	editSvc := service.NewEditService(sessions, hist, auditLog, log)
+	mvccSvc := service.NewMVCCService(sessions, editSvc, log)
 	batchSvc := service.NewBatchService(sessions, auditLog, hist, func(p service.BatchProgress) {
 		if app != nil {
 			app.Event.Emit(service.EventBatchProgress, p)
@@ -169,6 +170,7 @@ func run() error {
 			application.NewServiceWithOptions(keysSvc, serviceOpts),
 			application.NewServiceWithOptions(editSvc, serviceOpts),
 			application.NewServiceWithOptions(batchSvc, serviceOpts),
+			application.NewServiceWithOptions(mvccSvc, serviceOpts),
 			application.NewServiceWithOptions(auditSvc, serviceOpts),
 			application.NewServiceWithOptions(searchSvc, serviceOpts),
 			application.NewServiceWithOptions(diffSvc, serviceOpts),

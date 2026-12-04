@@ -27,8 +27,8 @@ func TestMatchPathAndPrune(t *testing.T) {
 		{"/**/ts", "/ts", true},
 		{"/**/ts", "/a/b/ts", true},
 		{"/a/**", "/a/b/c", true},
-		{"/x~1y", "/x~1y", true}, // "/" escapado no nome do campo
-		{"/~2/id", "/~2/id", true},  // campo chamado "*"
+		{"/x~1y", "/x~1y", true},   // "/" escapado no nome do campo
+		{"/~2/id", "/~2/id", true}, // campo chamado "*"
 		{"/~2/id", "/a/id", false}, // ~2 não é curinga
 	}
 	for _, c := range cases {

@@ -31,6 +31,7 @@ const (
 	KindExport        = "export"
 	KindRestore       = "restore" // restaurar backup .etcdstudio
 	KindSync          = "sync"    // sincronizar a partir do Environment Diff
+	KindRevert        = "revert"  // restaurar versão anterior de uma chave (MVCC)
 	KindConfigBackup  = "config-backup"
 	KindConfigRestore = "config-restore"
 )

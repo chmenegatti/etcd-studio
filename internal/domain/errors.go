@@ -40,6 +40,9 @@ const (
 	// meio (prévia, busca, listagem): refazer a operação resolve.
 	CodeCompacted Code = "compacted"
 
+	// CodeTimeout: uma varredura longa (histórico MVCC) passou do teto.
+	CodeTimeout Code = "timeout"
+
 	// CodeIntegrity: arquivo de backup/exportação não confere com os
 	// próprios checksums (adulterado, truncado ou corrompido).
 	CodeIntegrity Code = "integrity"

@@ -189,8 +189,8 @@ func (s *EditService) record(ctx context.Context, connID, action string, revBefo
 	if sess, err := s.sessions.Session(connID); err == nil {
 		op.ConnName, op.Environment = sess.Conn.Name, string(sess.Conn.Environment)
 	}
-	itemAction := map[string]string{history.ActionSave: "update", history.ActionDelete: "delete"}[action]
-	if itemAction == "" {
+	itemAction := map[string]string{history.ActionSave: "update", history.ActionDelete: "delete", history.ActionRevert: "update"}[action]
+	if itemAction == "" || action == history.ActionRevert && revBefore == 0 {
 		itemAction = "create"
 	}
 	if _, err := s.audit.Record(ctx, op, []audit.Item{{Key: disp, Action: itemAction, Status: audit.ItemDone}}); err != nil {

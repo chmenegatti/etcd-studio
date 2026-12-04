@@ -26,6 +26,7 @@ import { HostKeyDialog } from "@/features/connections/HostKeyDialog";
 import { CreateKeyDialog } from "@/features/editor/CreateKeyDialog";
 import { ChangePreviewDialog } from "@/features/batch/ChangePreviewDialog";
 import { ImportDialog } from "@/features/transfer/ImportDialog";
+import { FolderChangesDialog } from "@/features/history/FolderChangesDialog";
 import { ExportProgress } from "@/features/transfer/ExportProgress";
 import { CommandPalette } from "@/features/commands/CommandPalette";
 import { listenCloseRequests, parseSpec, restoreSpecState, specJSON, tabOf, trackUnsaved, windowTitle } from "@/features/windows/detach";
@@ -95,6 +96,7 @@ export function DetachedApp({ spec: raw, win }: { spec: string; win: string }) {
       <CreateKeyDialog />
       <ChangePreviewDialog />
       <ImportDialog />
+      <FolderChangesDialog />
       <ExportProgress />
       <HostKeyDialog />
       <CommandPalette />

@@ -7,7 +7,7 @@ import { displayOf } from "@/lib/keys";
 import { errorDetail, errorKey } from "@/lib/errors";
 import { useActivity } from "@/stores/activity";
 import { bookmarkOf, isMarked, useExplorer } from "@/stores/explorer";
-import { useTabs } from "@/stores/tabs";
+import { tabId, useTabs } from "@/stores/tabs";
 import { useConnections } from "@/stores/connections";
 import { openSearch } from "@/features/search/open-search";
 import { openDiff } from "@/features/envdiff/open-diff";
@@ -15,6 +15,7 @@ import { createKey, createPrefix, deleteKey, duplicateKey } from "./write-action
 import { deleteItems, moveItems, renameItem, sourcesOf } from "@/features/batch/batch-actions";
 import { exportItems, useImportDialog } from "@/features/transfer/transfer-actions";
 import { t } from "@/stores/settings";
+import { useTimeline } from "@/stores/timeline";
 
 export const openKey = (connId: string, id: string) => useTabs.getState().open("key", connId, id);
 export const openDir = (connId: string, prefixId: string) => useTabs.getState().open("dir", connId, prefixId);
@@ -70,6 +71,12 @@ export function selectionMenu(connId: string, sources: Source[], paths: string[]
 }
 
 /** Menu de contexto de um nó (árvore e tabela de diretório). */
+/** Abre a chave com a linha do tempo do etcd à direita. */
+export function openTimeline(connId: string, keyId: string) {
+  useTimeline.getState().setPanel(tabId("key", connId, keyId), "mvcc");
+  openKey(connId, keyId);
+}
+
 export function nodeMenu(connId: string, n: Node, icons: Record<string, React.ReactNode>): MenuItem[] {
   const ex = useExplorer.getState();
   const prefs = ex.tree(connId).prefs;
@@ -81,8 +88,10 @@ export function nodeMenu(connId: string, n: Node, icons: Record<string, React.Re
     items.push({ label: t("tree.refresh"), icon: icons.refresh, onSelect: () => void ex.loadDir(connId, n.prefixId) });
     items.push({ label: t("search.inFolder"), icon: icons.search, onSelect: () => openSearch(connId, n.prefixId) });
     items.push({ label: t("diff.compareDir"), icon: icons.compare, onSelect: () => openDiff(connId, n.prefixId, "prefix") });
+    items.push({ label: t("mvcc.changesMenu"), icon: icons.changes, onSelect: () => useTimeline.getState().openChanges(connId, n.prefixId) });
   }
   if (n.hasValue) items.push({ label: t("diff.compareKey"), icon: icons.compare, separatorBefore: !n.isDir, onSelect: () => openDiff(connId, n.id, "keys") });
+  if (n.hasValue) items.push({ label: t("mvcc.timelineMenu"), icon: icons.timeline, onSelect: () => openTimeline(connId, n.id) });
   items.push({ label: t("tree.copyPath"), icon: icons.copy, separatorBefore: true, shortcut: "Ctrl+C", onSelect: () => void copyText(path) });
   if (n.hasValue) items.push({ label: t("tree.copyValue"), icon: icons.copy, onSelect: () => void copyValue(connId, n.id) });
   const readOnly = !!useConnections.getState().connections.find((c) => c.id === connId)?.readOnly;

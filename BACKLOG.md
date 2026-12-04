@@ -155,17 +155,17 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 ## 6. Histórico e MVCC
 
 - [x] **6.1** Consultar revision atual. `E1`
-- [ ] **6.2** Consultar histórico de alterações. `E11`
-- [ ] **6.3** Visualizar versões anteriores de uma chave. `E11`
-- [ ] **6.4** Consultar valores por revisão. `E11`
-- [ ] **6.5** Comparar revisões. `E11`
-- [ ] **6.6** Visualizar alterações entre versões. `E11`
-- [ ] **6.7** Restaurar valores anteriores. `E11`
+- [x] **6.2** Consultar histórico de alterações. `E11`
+- [x] **6.3** Visualizar versões anteriores de uma chave. `E11`
+- [x] **6.4** Consultar valores por revisão. `E11`
+- [x] **6.5** Comparar revisões. `E11`
+- [x] **6.6** Visualizar alterações entre versões. `E11`
+- [x] **6.7** Restaurar valores anteriores. `E11`
 - [x] **6.8** Identificar revision de criação. `E3`
 - [x] **6.9** Identificar revision de modificação. `E3`
 - [x] **6.10** Exibir informações de versionamento. `E3`
-- [ ] **6.11** Navegar pelo histórico de uma chave. `E11`
-- [ ] **6.12** Exportar versões anteriores. `E11`
+- [x] **6.11** Navegar pelo histórico de uma chave. `E11`
+- [x] **6.12** Exportar versões anteriores. `E11`
 > Observação: o histórico disponível depende da retenção MVCC e das operações de compactação do cluster.
 
 ## 7. Importação, exportação e backup

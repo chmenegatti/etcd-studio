@@ -311,6 +311,8 @@ No app real, DEV → HML com 2 linhas marcadas: "Aplicar" só liberou depois de 
 #### E11 — Histórico e MVCC
 - Linha do tempo da chave, valores por revisão, comparar revisões, restaurar com comparação, exportar versões; aviso de compactação (§3.3).
 
+**Concluída em 2026-12-04.** A linha do tempo desce por `Get` com `WithRev` até a criação. A incarnação anterior (chave excluída e recriada) é procurada com `Watch` só quando pedida, ou de imediato se a chave está excluída agora. A compactação é achada por busca binária e vira o aviso "histórico anterior à revisão X foi compactado", nunca um erro genérico. Restaurar parte da comparação versão × atual: grava os bytes exatos só se a chave continuar na revisão mostrada, exige o nome digitado em PROD (conferido no backend) e entra no histórico local e no audit trail como `revert`. Também há exportação JSON das versões e "Alterações recentes" de uma pasta (`Watch` a partir de uma revisão). No app real, no etcd dev: incarnação anterior encontrada (exclusão na rev 8, revs 7/6/5), restauração da rev 6 gravada como rev 12 com o mesmo hash, aviso de compactação na rev 3 e 7 alterações listadas na pasta. Decisões em `docs/adr/0013`.
+
 #### E12 — Administração do cluster
 - Saúde, membros, líder, endpoints, versão, tamanho e status do banco, revisão, alarmes, métricas disponíveis, quorum (quantos membros podem cair).
 - **Adicionar, remover e atualizar membros**; compactação; consultar e executar desfragmentação — área separada, confirmação digitada, bloqueio em somente leitura, aviso de perda de quorum antes de remover membro.

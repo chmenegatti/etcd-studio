@@ -9,6 +9,7 @@ Uma decisão por arquivo, numerada. Decisões novas ou revistas entram aqui; o r
 | [0003](0003-conexoes-e-segredos.md) | Conexões: cofre de segredos, diagnóstico por sondagem, somente leitura no backend | aceita |
 | [0005](0005-explorador.md) | Explorador: skip-scan, cursor com revisão fixa, IDs opacos, watch único agrupado | aceita |
 | [0004](0004-tunel-ssh.md) | Túnel SSH embutido: sem porta local, verificação de host obrigatória, reconexão | aceita |
+| [0013](0013-historico-mvcc.md) | Histórico e MVCC: linha do tempo por Get WithRev, incarnações anteriores por Watch só quando pedido, compactação por busca binária, restaurar comparando com a revisão mostrada | aceita |
 | [0012](0012-sincronizacao.md) | Sincronização: parte da comparação com as revisões vistas nela, prévia pula o que mudou, aplicação pelo lote com conflito por revisão, nome do destino digitado | aceita |
 | [0011](0011-environment-diff.md) | Environment Diff: merge de N fluxos com hash (sem valores), campos ignorados por JSON Pointer com curingas, valores só ao abrir a linha, relatórios sem valores | aceita |
 | [0010](0010-produtividade-e-personalizacao.md) | Produtividade: temas como dados com AA por script, palette montada pelos menus, atalhos e sessão validados no Go, abas em janelas próprias | aceita |

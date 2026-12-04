@@ -1,7 +1,9 @@
 package explorer
 
 import (
+	"bytes"
 	"context"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -207,4 +209,53 @@ func conflictFrom(key string, cur *clientv3.GetResponse) WriteResult {
 		res.Conflict.Current = &kv
 	}
 	return res
+}
+
+// Revert grava de volta o valor que key tinha na revisão rev (bytes
+// exatos, inclusive binário), só se a chave ainda estiver em expect (0: só
+// se continuar excluída). Preserva o lease atual. Recusa se o valor atual já
+// é igual ao daquela versão.
+func Revert(ctx context.Context, w Writer, key string, rev, expect int64) (WriteResult, error) {
+	if rev <= 0 || expect < 0 {
+		return WriteResult{}, domain.NewError(domain.CodeInvalidArgument, "revisão inválida")
+	}
+	old, err := w.Get(ctx, key, clientv3.WithRev(rev))
+	if err != nil {
+		return WriteResult{}, err
+	}
+	if len(old.Kvs) == 0 || old.Kvs[0].ModRevision != rev {
+		return WriteResult{}, domain.NewError(domain.CodeNotFound, "a chave não tem versão nessa revisão").WithDetail("revision", strconv.FormatInt(rev, 10))
+	}
+	value := old.Kvs[0].Value
+	cur, err := w.Get(ctx, key)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	var before []byte
+	cmp := clientv3.Compare(clientv3.CreateRevision(key), "=", 0)
+	var opts []clientv3.OpOption
+	switch {
+	case expect == 0 && len(cur.Kvs) > 0, expect > 0 && len(cur.Kvs) > 0 && cur.Kvs[0].ModRevision != expect:
+		return conflictFrom(key, cur), nil
+	case expect > 0 && len(cur.Kvs) == 0:
+		return WriteResult{Conflict: &Conflict{Deleted: true}, Revision: cur.Header.Revision}, nil
+	case expect > 0:
+		kv := cur.Kvs[0]
+		if bytes.Equal(kv.Value, value) {
+			return WriteResult{}, domain.NewError(domain.CodeInvalidArgument, "o valor atual já é igual a essa versão")
+		}
+		before = kv.Value
+		cmp = clientv3.Compare(clientv3.ModRevision(key), "=", expect)
+		if kv.Lease != 0 {
+			opts = append(opts, clientv3.WithIgnoreLease())
+		}
+	}
+	resp, err := w.Txn(ctx).If(cmp).Then(clientv3.OpPut(key, string(value), opts...)).Else(clientv3.OpGet(key)).Commit()
+	if err != nil {
+		return WriteResult{}, err
+	}
+	if !resp.Succeeded {
+		return conflictFrom(key, (*clientv3.GetResponse)(resp.Responses[0].GetResponseRange())), nil
+	}
+	return WriteResult{OK: true, KeyID: ID(key), ModRevision: resp.Header.Revision, Revision: resp.Header.Revision, Before: before, After: value}, nil
 }

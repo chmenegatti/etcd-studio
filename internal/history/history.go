@@ -22,6 +22,7 @@ const (
 	ActionCreate    = "create"
 	ActionDelete    = "delete"
 	ActionDuplicate = "duplicate"
+	ActionRevert    = "revert" // restaurar versão anterior (MVCC)
 )
 
 // KeepPerKey: entradas mantidas por chave (as mais antigas saem).

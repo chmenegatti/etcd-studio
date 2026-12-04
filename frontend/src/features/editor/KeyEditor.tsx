@@ -5,7 +5,9 @@ import {
   CheckCircle2,
   Copy,
   CopyPlus,
+  Download,
   FileX,
+  GitCommitVertical,
   History as HistoryIcon,
   Lock,
   MoreHorizontal,
@@ -27,6 +29,7 @@ import * as EditService from "@bindings/service/editservice";
 import type { Conflict, KeyValue } from "@bindings/explorer/models";
 import type { Issue } from "@bindings/format/models";
 import type { Entry } from "@bindings/history/models";
+import type { Version } from "@bindings/mvcc/models";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
@@ -51,6 +54,9 @@ import { CodeEditor, type CodeEditorHandle } from "./CodeEditor";
 import { DiffDialog, type DiffRequest } from "./DiffDialog";
 import { ConflictDialog } from "./ConflictDialog";
 import { HistoryPanel } from "./HistoryPanel";
+import { VersionsPanel } from "@/features/history/VersionsPanel";
+import { RevisionDialog, type RevisionRequest } from "@/features/history/RevisionDialog";
+import { exportVersions, useTimeline } from "@/stores/timeline";
 import { EDIT_FORMATS, backendFormat, editFormatOf, indentOf, type EditFormat } from "./codemirror";
 
 /** Validação ao digitar só abaixo disso (acima, só ao salvar/formatar). */
@@ -89,7 +95,12 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   const [outside, setOutside] = useState<null | "changed" | "changedDirty" | "deletedDirty">(null);
   const [diff, setDiff] = useState<DiffRequest | null>(null);
   const [conflict, setConflict] = useState<{ c: Conflict; mine: string } | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const panel = useTimeline((s) => s.panels[tabId]);
+  const historyOpen = panel === "local";
+  const mvccOpen = panel === "mvcc";
+  const togglePanel = (p: "local" | "mvcc") => useTimeline.getState().togglePanel(tabId, p);
+  const closePanel = () => useTimeline.getState().setPanel(tabId, null);
+  const [revision, setRevision] = useState<RevisionRequest | null>(null);
   const [writes, setWrites] = useState(0);
 
   const editor = useRef<CodeEditorHandle>(null);
@@ -455,6 +466,22 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
     }
   };
 
+  /** Linha do tempo: uma versão (contra a atual, pode restaurar) ou duas entre si. */
+  const openRevision = (a: Version | null, b: Version) =>
+    setRevision({
+      connId,
+      keyId,
+      a: a ? a.modRevision : 0,
+      b: b.modRevision,
+      canRestore: !a && !readOnlyConn,
+      env: conn?.environment ?? "",
+      connName: conn?.name ?? "",
+    });
+  const onReverted = () => {
+    setWrites((w) => w + 1);
+    void load(status === "missing" ? "manual" : "external");
+  };
+
   const keys: KeyBinding[] = useMemo(
     () => [
       { key: "Mod-s", preventDefault: true, run: () => (void save(), true) },
@@ -483,7 +510,9 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
       item("undo", t("editor.undo"), () => activeEditor()?.undo(), { keys: "Ctrl+Z", disabled: !editable }),
       item("redo", t("editor.redo"), () => activeEditor()?.redo(), { keys: "Ctrl+Shift+Z", disabled: !editable }),
       item("search", t("editor.search"), () => activeEditor()?.openSearch(), { keys: "Ctrl+F" }),
-      item("history", t("history.title"), () => setHistoryOpen((o) => !o)),
+      item("history", t("history.title"), () => togglePanel("local")),
+      item("timeline", t("mvcc.title"), () => togglePanel("mvcc")),
+      item("exportVersions", t("mvcc.export"), () => void exportVersions(connId, keyId)),
       item("refresh", t("tree.refresh"), () => void load("manual")),
     ];
   });
@@ -510,8 +539,11 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           onClick={() => void toggleBookmark(connId, "pinned", { id: keyId, path, isDir: false })}>
           <Pin className={cn("h-3.5 w-3.5", isPinned && "text-accent")} />
         </Button>
-        <Button size="icon" variant="ghost" aria-label={t("history.title")} title={t("history.title")} onClick={() => setHistoryOpen((o) => !o)}>
+        <Button size="icon" variant="ghost" aria-label={t("history.title")} title={t("history.title")} onClick={() => togglePanel("local")}>
           <HistoryIcon className={cn("h-3.5 w-3.5", historyOpen && "text-accent")} />
+        </Button>
+        <Button size="icon" variant="ghost" aria-label={t("mvcc.title")} title={t("mvcc.title")} onClick={() => togglePanel("mvcc")}>
+          <GitCommitVertical className={cn("h-3.5 w-3.5", mvccOpen && "text-accent")} />
         </Button>
         <Button size="icon" variant="ghost" aria-label={t("tree.refresh")} title={dirty ? t("editor.reloadDiscards") : t("tree.refresh")}
           onClick={() => void load("manual")}>
@@ -525,6 +557,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           }
           items={[
             { label: t("write.duplicate"), icon: <CopyPlus className="h-3.5 w-3.5" />, disabled: readOnlyConn || status !== "ok", onSelect: () => duplicateKey(connId, keyId) },
+            { label: t("mvcc.export"), icon: <Download className="h-3.5 w-3.5" />, onSelect: () => void exportVersions(connId, keyId) },
             {
               label: t("write.delete"),
               icon: <Trash2 className="h-3.5 w-3.5" />,
@@ -547,16 +580,23 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
         <div className="flex min-h-0 flex-1">
           <div className="flex flex-1 flex-col">
             <Empty icon={<FileX className="h-6 w-6" />} text={t("viewer.missing")} />
-            {!historyOpen && (
-              <div className="flex justify-center pb-8">
-                <Button size="sm" onClick={() => setHistoryOpen(true)}>
+            {!panel && (
+              <div className="flex justify-center gap-2 pb-8">
+                <Button size="sm" onClick={() => useTimeline.getState().setPanel(tabId, "local")}>
                   <HistoryIcon className="h-3.5 w-3.5" />
                   {t("history.title")}
+                </Button>
+                <Button size="sm" onClick={() => useTimeline.getState().setPanel(tabId, "mvcc")}>
+                  <GitCommitVertical className="h-3.5 w-3.5" />
+                  {t("mvcc.title")}
                 </Button>
               </div>
             )}
           </div>
-          {historyOpen && <HistoryPanel connId={connId} keyId={keyId} version={writes} onOpen={(e) => void openHistoryEntry(e)} onClose={() => setHistoryOpen(false)} />}
+          {historyOpen && <HistoryPanel connId={connId} keyId={keyId} version={writes} onOpen={(e) => void openHistoryEntry(e)} onClose={closePanel} />}
+          {mvccOpen && (
+            <VersionsPanel connId={connId} keyId={keyId} version={`${extVersion}:${writes}`} missing={status === "missing"} onCompare={openRevision} onClose={closePanel} />
+          )}
         </div>
       )}
       {status === "error" && <Empty icon={<AlertTriangle className="h-6 w-6 text-danger" />} text={err} />}
@@ -684,11 +724,15 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
               </>
             )}
           </div>
-          {historyOpen && <HistoryPanel connId={connId} keyId={keyId} version={writes} onOpen={(e) => void openHistoryEntry(e)} onClose={() => setHistoryOpen(false)} />}
+          {historyOpen && <HistoryPanel connId={connId} keyId={keyId} version={writes} onOpen={(e) => void openHistoryEntry(e)} onClose={closePanel} />}
+          {mvccOpen && (
+            <VersionsPanel connId={connId} keyId={keyId} version={`${extVersion}:${writes}`} missing={false} onCompare={openRevision} onClose={closePanel} />
+          )}
         </div>
       )}
 
       {diff && <DiffDialog req={diff} onClose={() => setDiff(null)} />}
+      {revision && <RevisionDialog req={revision} onClose={() => setRevision(null)} onRestored={onReverted} />}
       {conflict && kv && (
         <ConflictDialog
           original={kv.text}

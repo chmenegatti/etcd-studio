@@ -59,6 +59,12 @@ func (s *Session) Watch(ctx context.Context, key string, opts ...clientv3.OpOpti
 	return s.client.Watch(ctx, key, opts...)
 }
 
+// RequestProgress pede ao servidor o progresso dos watches deste contexto
+// (varreduras do histórico MVCC sabem assim que chegaram ao fim).
+func (s *Session) RequestProgress(ctx context.Context) error {
+	return s.client.RequestProgress(ctx)
+}
+
 // LeaseTTL devolve os segundos restantes de um lease (somente leitura).
 func (s *Session) LeaseTTL(ctx context.Context, lease int64) (int64, error) {
 	r, err := s.client.TimeToLive(ctx, clientv3.LeaseID(lease))

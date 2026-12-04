@@ -1,4 +1,4 @@
-import { Archive, Download, GitCompare, Upload, Search, Copy, CopyPlus, FolderInput, PencilLine, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Pin, RefreshCw, Star, Trash2 } from "lucide-react";
+import { Archive, GitCommitVertical, History, Download, GitCompare, Upload, Search, Copy, CopyPlus, FolderInput, PencilLine, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Pin, RefreshCw, Star, Trash2 } from "lucide-react";
 
 const cls = "h-3.5 w-3.5";
 export const treeIcons = {
@@ -19,4 +19,6 @@ export const treeIcons = {
   export: <Download className={cls} />,
   backup: <Archive className={cls} />,
   import: <Upload className={cls} />,
+  timeline: <GitCommitVertical className={cls} />,
+  changes: <History className={cls} />,
 };
