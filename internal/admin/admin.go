@@ -269,6 +269,22 @@ func ParseMetrics(body []byte) (families []MetricFamily, totals map[string]float
 	return out, totals
 }
 
+// EachSample chama fn para cada amostra do formato texto do Prometheus (com
+// os rótulos crus), sem montar famílias: usado pela coleta periódica.
+func EachSample(body []byte, fn func(Sample)) {
+	sc := bufio.NewScanner(bytes.NewReader(body))
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		if s, ok := parseSample(line); ok {
+			fn(s)
+		}
+	}
+}
+
 func familyOf(name string, fams map[string]*MetricFamily) string {
 	if fams[name] != nil {
 		return name

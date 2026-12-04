@@ -15,6 +15,7 @@ vi.mock("@bindings/service/settingsservice", () => ({
     appearance: { accentColor: "", accent2Color: "", uiFont: "", monoFont: "", fontSize: 13, editorFontSize: 13, lineHeight: 1.55, density: "normal", iconSize: "normal", transparency: 25 },
     keybindings: {},
     restoreSession: true,
+    monitor: { enabled: true, intervalSec: 15, retentionDays: 7 },
   }),
   Save: (st: Settings) => new Promise<Settings>((resolve) => pending.push({ st, resolve })),
   Defaults: async () => ({}),

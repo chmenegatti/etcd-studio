@@ -127,13 +127,7 @@ func (s *AdminService) snapshot(ctx context.Context, sess *etcd.Session) (member
 	wg.Add(3)
 	go func() { defer wg.Done(); sn.eps = sess.EndpointStatuses(ctx) }()
 	go func() { defer wg.Done(); members, sn.membersErr = sess.Members(ctx) }()
-	go func() {
-		defer wg.Done()
-		cctx, cancel := context.WithTimeout(ctx, sessTimeout(sess))
-		defer cancel()
-		_, err := sess.KV.Get(cctx, "\x00", clientv3.WithCountOnly())
-		sn.quorumRead = err == nil || domain.CodeOf(etcd.Classify(err)) == domain.CodePermissionDenied
-	}()
+	go func() { defer wg.Done(); sn.quorumRead = quorumRead(ctx, sess) }()
 	wg.Wait()
 	ok := false
 	for _, e := range sn.eps {

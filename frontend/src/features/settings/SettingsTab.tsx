@@ -14,6 +14,7 @@ import { useActivity } from "@/stores/activity";
 import { errorDetail } from "@/lib/errors";
 import { AppearanceSection } from "./AppearanceSection";
 import { ShortcutsSection } from "./ShortcutsSection";
+import { MONITOR_INTERVALS } from "@/features/monitor/alerts";
 
 type Language = "system" | "pt-BR" | "en";
 
@@ -125,6 +126,37 @@ export function SettingsTab() {
       <Section title={t("settings.session")}>
         <Row label={t("settings.restoreSession")} hint={t("settings.restoreSession.hint")}>
           <Switch label={t("settings.restoreSession")} checked={settings.restoreSession} onCheckedChange={(restoreSession) => update({ restoreSession })} />
+        </Row>
+      </Section>
+
+      <Section title={t("settings.monitor")}>
+        <Row label={t("settings.monitor.enabled")} hint={t("settings.monitor.enabled.hint")}>
+          <Switch label={t("settings.monitor.enabled")} checked={settings.monitor.enabled} onCheckedChange={(enabled) => update({ monitor: { ...settings.monitor, enabled } })} />
+        </Row>
+        <Row label={t("settings.monitor.interval")}>
+          <select
+            aria-label={t("settings.monitor.interval")}
+            value={settings.monitor.intervalSec}
+            disabled={!settings.monitor.enabled}
+            onChange={(e) => update({ monitor: { ...settings.monitor, intervalSec: Number(e.target.value) } })}
+            className="h-8 rounded-lg border border-line-strong bg-bg/60 px-2 text-sm text-fg"
+          >
+            {MONITOR_INTERVALS.map((s) => (
+              <option key={s} value={s}>{s < 60 ? t("monitor.sec", { n: s }) : t("monitor.min", { n: s / 60 })}</option>
+            ))}
+          </select>
+        </Row>
+        <Row label={t("settings.monitor.retention")} hint={t("settings.monitor.retention.hint")}>
+          <select
+            aria-label={t("settings.monitor.retention")}
+            value={settings.monitor.retentionDays}
+            onChange={(e) => update({ monitor: { ...settings.monitor, retentionDays: Number(e.target.value) } })}
+            className="h-8 rounded-lg border border-line-strong bg-bg/60 px-2 text-sm text-fg"
+          >
+            {[1, 3, 7, 14, 30, 90].map((d) => (
+              <option key={d} value={d}>{t("settings.monitor.days", { n: d })}</option>
+            ))}
+          </select>
         </Row>
       </Section>
 

@@ -17,6 +17,7 @@ import (
 	"etcdstudio/internal/etcd"
 	"etcdstudio/internal/history"
 	"etcdstudio/internal/logging"
+	"etcdstudio/internal/monitor"
 	"etcdstudio/internal/secrets"
 	"etcdstudio/internal/service"
 	"etcdstudio/internal/settings"
@@ -29,6 +30,7 @@ func init() {
 	application.RegisterEvent[service.KeysChanged](service.EventKeysChanged)
 	application.RegisterEvent[service.BatchProgress](service.EventBatchProgress)
 	application.RegisterEvent[service.DefragProgress](service.EventAdminDefrag)
+	application.RegisterEvent[service.MonitorUpdate](service.EventMonitorUpdate)
 	application.RegisterEvent[service.SearchUpdate](service.EventSearchUpdate)
 	application.RegisterEvent[service.DiffUpdate](service.EventEnvDiffUpdate)
 	application.RegisterEvent[service.TransferProgress](service.EventTransferProgress)
@@ -68,6 +70,7 @@ func run() error {
 	settingsSvc := service.NewSettingsService(settings.NewStore(paths.SettingsFile()), log)
 
 	var app *application.App
+	var monitorSvc *service.MonitorService
 	var kr secrets.Keyring = secrets.OSKeyring{}
 	if os.Getenv("ETCD_STUDIO_KEYRING") == "memory" { // verificação/testes: nada vai ao chaveiro real
 		kr = secrets.NewMemoryKeyring()
@@ -79,6 +82,9 @@ func run() error {
 	sessions := etcd.NewManager(log, func(ev etcd.StatusEvent) {
 		if app != nil {
 			app.Event.Emit(service.EventConnectionStatus, ev)
+		}
+		if monitorSvc != nil {
+			service.NotifyMonitor(monitorSvc, ev)
 		}
 	}, healthInterval)
 	hostKeys := sshtunnel.NewHostKeys(paths.KnownHostsFile(), sshtunnel.DefaultUserKnownHosts()...)
@@ -112,6 +118,18 @@ func run() error {
 			app.Event.Emit(service.EventAdminDefrag, p)
 		}
 	}, log)
+	monitorStore, err := monitor.Open(context.Background(), paths.MonitorFile())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = monitorStore.Close() }()
+	initial, _ := settingsSvc.Get(context.Background())
+	monitorSvc = service.NewMonitorService(sessions, monitorStore, initial.Monitor, func(u service.MonitorUpdate) {
+		if app != nil {
+			app.Event.Emit(service.EventMonitorUpdate, u)
+		}
+	}, log)
+	stopMonitor := service.StartMonitor(monitorSvc)
 	batchSvc := service.NewBatchService(sessions, auditLog, hist, func(p service.BatchProgress) {
 		if app != nil {
 			app.Event.Emit(service.EventBatchProgress, p)
@@ -146,8 +164,12 @@ func run() error {
 		if err := hist.DeleteConnection(context.Background(), id); err != nil {
 			log.Warn("apagar histórico local", "conn", id, "err", err)
 		}
+		if err := service.ForgetMonitor(monitorSvc, id); err != nil {
+			log.Warn("apagar monitoramento", "conn", id, "err", err)
+		}
 	})
 	service.ConfigureSettingsChanged(settingsSvc, func(st settings.Settings) {
+		service.ConfigureMonitor(monitorSvc, st.Monitor)
 		if app != nil {
 			app.Event.Emit(service.EventSettingsChanged, st)
 		}
@@ -178,6 +200,7 @@ func run() error {
 			application.NewServiceWithOptions(batchSvc, serviceOpts),
 			application.NewServiceWithOptions(mvccSvc, serviceOpts),
 			application.NewServiceWithOptions(adminSvc, serviceOpts),
+			application.NewServiceWithOptions(monitorSvc, serviceOpts),
 			application.NewServiceWithOptions(auditSvc, serviceOpts),
 			application.NewServiceWithOptions(searchSvc, serviceOpts),
 			application.NewServiceWithOptions(diffSvc, serviceOpts),
@@ -185,7 +208,10 @@ func run() error {
 			application.NewServiceWithOptions(sessionSvc, serviceOpts),
 			application.NewServiceWithOptions(windowSvc, serviceOpts),
 		},
-		OnShutdown:   sessions.CloseAll,
+		OnShutdown: func() {
+			stopMonitor() // grava a parada antes de fechar as sessões
+			sessions.CloseAll()
+		},
 		MarshalError: domain.MarshalError,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

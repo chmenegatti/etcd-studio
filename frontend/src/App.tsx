@@ -7,6 +7,7 @@ import { applyDocument } from "@/lib/theme";
 import { resolveLocale } from "@/lib/i18n";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useConnections } from "@/stores/connections";
+import { listenMonitorAlerts, useMonitor } from "@/stores/monitor";
 import { useActivity } from "@/stores/activity";
 import { errorDetail } from "@/lib/errors";
 import { ConnectionEditor } from "@/features/connections/ConnectionEditor";
@@ -42,7 +43,8 @@ export function App() {
     });
     // a sessão precisa das preferências (reabrir ou não) e das conexões (as que ainda existem)
     void Promise.all([settings, conns]).then(() => startSession());
-    const offs = [listenDetachedWindows(), listenSettingsChanges(), trackUnsaved("main"), listenCloseRequests("main")];
+    void useMonitor.getState().load().catch(() => {});
+    const offs = [listenDetachedWindows(), listenSettingsChanges(), trackUnsaved("main"), listenCloseRequests("main"), listenMonitorAlerts()];
     return () => offs.forEach((off) => off());
   }, [load, loadConnections]);
 

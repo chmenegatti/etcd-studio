@@ -22,7 +22,8 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		AutoRefresh: false, TreeSort: "name", EditorIndent: "tab",
 		Appearance: Appearance{AccentColor: "#ff8800", UIFont: "Noto Sans", MonoFont: "Fira Code", FontSize: 15,
 			EditorFontSize: 16, LineHeight: 1.8, Density: "compact", IconSize: "large", Transparency: 40},
-		Keybindings: map[string]string{"palette.open": "Ctrl+K", "layout.toggleSidebar": ""}, RestoreSession: false}
+		Keybindings: map[string]string{"palette.open": "Ctrl+K", "layout.toggleSidebar": ""}, RestoreSession: false,
+		Monitor: Monitor{Enabled: false, IntervalSec: 60, RetentionDays: 30}}
 	if _, err := s.Save(want); err != nil {
 		t.Fatal(err)
 	}
@@ -32,6 +33,19 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
 		t.Fatalf("permissão %v", st.Mode().Perm())
+	}
+}
+
+func TestNormalizeMonitor(t *testing.T) {
+	got := Settings{Monitor: Monitor{Enabled: true, IntervalSec: 7, RetentionDays: 365}}.Normalize().Monitor
+	if got != (Monitor{Enabled: true, IntervalSec: 15, RetentionDays: 7}) {
+		t.Fatalf("monitor %+v", got)
+	}
+	// arquivo antigo, sem "monitor": padrões ligados
+	st := NewStore(filepath.Join(t.TempDir(), "s.json"))
+	_ = os.WriteFile(st.path, []byte(`{"language":"en"}`), 0o600)
+	if s, _ := st.Load(); s.Monitor != DefaultMonitor() {
+		t.Fatalf("antigo: %+v", s.Monitor)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"sync"
 
 	"etcdstudio/internal/fsutil"
@@ -28,6 +29,8 @@ var (
 	IconSizes    = []string{"small", "normal", "large"}
 	SidebarSides = []string{"left", "right"}
 	PanelSides   = []string{"bottom", "right"}
+	// MonitorIntervals: segundos entre coletas do monitoramento.
+	MonitorIntervals = []int{5, 10, 15, 30, 60, 120, 300}
 )
 
 var (
@@ -73,6 +76,17 @@ type Appearance struct {
 	Transparency int `json:"transparency"`
 }
 
+// Monitor configura a coleta do monitoramento (E13). Coleta só enquanto o
+// app está aberto, das conexões conectadas.
+type Monitor struct {
+	Enabled       bool `json:"enabled"`
+	IntervalSec   int  `json:"intervalSec"`
+	RetentionDays int  `json:"retentionDays"` // 1 a 90
+}
+
+// DefaultMonitor: coleta a cada 15 s, guarda 7 dias.
+func DefaultMonitor() Monitor { return Monitor{Enabled: true, IntervalSec: 15, RetentionDays: 7} }
+
 // Settings são as preferências persistidas.
 type Settings struct {
 	Language   string `json:"language"`
@@ -89,7 +103,8 @@ type Settings struct {
 	// Keybindings: atalhos trocados pelo usuário (comando → combinação; "" = sem atalho).
 	Keybindings map[string]string `json:"keybindings"`
 	// RestoreSession: reabre abas e conexões da última sessão.
-	RestoreSession bool `json:"restoreSession"`
+	RestoreSession bool    `json:"restoreSession"`
+	Monitor        Monitor `json:"monitor"`
 }
 
 // DefaultLayout é o layout de "restaurar padrão".
@@ -105,7 +120,8 @@ func DefaultAppearance() Appearance {
 // Defaults são as preferências de uma instalação nova.
 func Defaults() Settings {
 	return Settings{Language: "system", Theme: "system", Animations: true, Layout: DefaultLayout(), AutoRefresh: true,
-		TreeSort: "type", EditorIndent: "2", Appearance: DefaultAppearance(), Keybindings: map[string]string{}, RestoreSession: true}
+		TreeSort: "type", EditorIndent: "2", Appearance: DefaultAppearance(), Keybindings: map[string]string{}, RestoreSession: true,
+		Monitor: DefaultMonitor()}
 }
 
 // Normalize corrige valores fora do aceito, campo a campo.
@@ -137,6 +153,12 @@ func (s Settings) Normalize() Settings {
 	}
 	s.Appearance = s.Appearance.normalize()
 	s.Keybindings = normalizeKeybindings(s.Keybindings)
+	if !slices.Contains(MonitorIntervals, s.Monitor.IntervalSec) {
+		s.Monitor.IntervalSec = d.Monitor.IntervalSec
+	}
+	if s.Monitor.RetentionDays < 1 || s.Monitor.RetentionDays > 90 {
+		s.Monitor.RetentionDays = d.Monitor.RetentionDays
+	}
 	return s
 }
 

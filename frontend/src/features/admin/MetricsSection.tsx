@@ -12,15 +12,20 @@ import type { MessageKey } from "@/lib/i18n";
 import { currentLocale, useT } from "@/stores/settings";
 import { Stat, type AdminCtx } from "./ClusterAdmin";
 
-/** Métricas Prometheus de um endpoint: destaques e a lista completa, filtrável. */
+/** Seção de métricas da administração: endpoints da conexão e URLs dos membros. */
 export function MetricsSection({ connId, ov }: AdminCtx) {
-  const t = useT();
-  const locale = currentLocale();
   const endpoints = useMemo(() => {
     const set = new Set<string>((ov.endpoints ?? []).map((e) => e.endpoint));
     for (const m of ov.members ?? []) for (const u of m.clientUrls ?? []) set.add(u);
     return [...set];
   }, [ov]);
+  return <MetricsBrowser connId={connId} endpoints={endpoints} />;
+}
+
+/** Métricas Prometheus de um endpoint: destaques e a lista completa, filtrável. */
+export function MetricsBrowser({ connId, endpoints }: { connId: string; endpoints: string[] }) {
+  const t = useT();
+  const locale = currentLocale();
   const [ep, setEp] = useState(endpoints[0] ?? "");
   const [res, setRes] = useState<MetricsResult | null>(null);
   const [err, setErr] = useState<unknown>(null);

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, Database, FolderPlus, Lock, MoreHorizontal, Network, Pencil, Plus, Search, Star, Trash2, Upload, Download } from "lucide-react";
+import { AlertTriangle, ChevronDown, Database, FolderPlus, Lock, MoreHorizontal, Network, Pencil, Plus, Search, Star, Trash2, Upload, Download } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import type { Connection } from "@bindings/domain/models";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,9 @@ import { cn } from "@/lib/utils";
 import { connState, useConnections } from "@/stores/connections";
 import { useDialogs } from "@/stores/dialogs";
 import { useT } from "@/stores/settings";
+import { useMonitor } from "@/stores/monitor";
+import { useTabs } from "@/stores/tabs";
+import { alertText } from "@/features/monitor/alerts";
 import { connectionMenu, exportProfiles, importProfiles, newGroup, removeEmptyGroup, renameGroup } from "./actions";
 import { menuIcons } from "./icons";
 
@@ -159,6 +162,7 @@ function Item({ c }: { c: Connection }) {
         {active && <span className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full" style={{ background: c.environment ? envColor(c.environment) : "var(--accent)" }} />}
         <StatusDot state={state} label={t(`state.${state}`)} />
         <span className="min-w-0 flex-1 truncate">{c.name}</span>
+        <AlertBadge connId={c.id} />
         {c.ssh?.enabled && <Network className="h-3 w-3 shrink-0 text-faint" aria-label={t("tunnel.label")} />}
         {c.readOnly && <Lock className="h-3 w-3 shrink-0 text-faint" aria-label={t("conn.readOnly")} />}
         <EnvBadge env={c.environment} />
@@ -180,5 +184,29 @@ function Empty({ onCreate }: { onCreate: () => void }) {
         {t("conn.new")}
       </Button>
     </div>
+  );
+}
+
+/** Selo de alertas do monitoramento (grave: vermelho; aviso: amarelo). Clica: abre o painel. */
+function AlertBadge({ connId }: { connId: string }) {
+  const t = useT();
+  const alerts = useMonitor((s) => s.alerts[connId]);
+  if (!alerts?.length) return null;
+  const danger = alerts.some((a) => a.severity === "danger");
+  return (
+    <button
+      type="button"
+      data-alert-badge={connId}
+      className={cn("inline-flex shrink-0 items-center gap-0.5 rounded px-1 text-2xs", danger ? "text-danger" : "text-warning")}
+      title={alerts.map(alertText).join("\n")}
+      aria-label={t("monitor.badge", { n: alerts.length })}
+      onClick={(e) => {
+        e.stopPropagation();
+        useTabs.getState().open("monitor", connId);
+      }}
+    >
+      <AlertTriangle className="h-3 w-3" />
+      {alerts.length}
+    </button>
   );
 }

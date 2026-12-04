@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 /** Tipos de aba. Cada etapa acrescenta os seus. */
-export type TabKind = "welcome" | "settings" | "connection" | "key" | "dir" | "search" | "diff" | "cluster";
+export type TabKind = "welcome" | "settings" | "connection" | "key" | "dir" | "search" | "diff" | "cluster" | "monitor";
 
 export interface Tab {
   id: string;

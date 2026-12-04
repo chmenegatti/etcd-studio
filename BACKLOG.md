@@ -208,23 +208,23 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [x] **8.15** Executar compactação. `E12`
 - [x] **8.16** Consultar defragmentação. `E12`
 - [x] **8.17** Executar defragmentação. `E12`
-- [ ] **8.18** Exibir alertas de saúde. `E13`
+- [x] **8.18** Exibir alertas de saúde. `E13`
 > Operações administrativas devem ter permissões e confirmações específicas.
 
 ## 9. Monitoramento e diagnóstico
 
-- [ ] **9.1** Dashboard de saúde do cluster. `E13`
-- [ ] **9.2** Monitoramento de disponibilidade dos endpoints. `E13`
-- [ ] **9.3** Latência das operações. `E13`
-- [ ] **9.4** Taxa de operações de leitura. `E13`
-- [ ] **9.5** Taxa de operações de escrita. `E13`
-- [ ] **9.6** Tamanho do banco ao longo do tempo. `E13`
-- [ ] **9.7** Indicadores de utilização. `E13`
-- [ ] **9.8** Histórico de indisponibilidade. `E13`
-- [ ] **9.9** Identificação de endpoints lentos. `E13`
-- [ ] **9.10** Visualização de métricas Prometheus, quando disponíveis. `E13`
-- [ ] **9.11** Alertas visuais. `E13`
-- [ ] **9.12** Atualização automática configurável. `E13`
+- [x] **9.1** Dashboard de saúde do cluster. `E13`
+- [x] **9.2** Monitoramento de disponibilidade dos endpoints. `E13`
+- [x] **9.3** Latência das operações. `E13`
+- [x] **9.4** Taxa de operações de leitura. `E13`
+- [x] **9.5** Taxa de operações de escrita. `E13`
+- [x] **9.6** Tamanho do banco ao longo do tempo. `E13`
+- [x] **9.7** Indicadores de utilização. `E13`
+- [x] **9.8** Histórico de indisponibilidade. `E13`
+- [x] **9.9** Identificação de endpoints lentos. `E13`
+- [x] **9.10** Visualização de métricas Prometheus, quando disponíveis. `E13`
+- [x] **9.11** Alertas visuais. `E13`
+- [x] **9.12** Atualização automática configurável. `E13`
 
 ## 10. Terminal integrado
 

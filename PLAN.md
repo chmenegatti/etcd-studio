@@ -327,6 +327,8 @@ No app real, DEV → HML com 2 linhas marcadas: "Aplicar" só liberou depois de 
 - Séries guardadas localmente (SQLite, retenção configurável): tamanho do banco ao longo do tempo, histórico de indisponibilidade.
 - Alertas visuais (quota perto do limite, alarme ativo, endpoint caído, líder trocando); atualização automática configurável. Coleta só enquanto o app está aberto.
 
+**Concluída em 2026-12-04.** Aba "Monitoramento" por conexão. Enquanto o app está aberto, um coletor lê de cada conexão conectada, no intervalo configurado (5 s a 5 min, ou desligado), o `Status` de cada endpoint (latência medida pelo app), os alarmes, uma leitura linearizável e o `/metrics` pelo transporte da sessão. Taxas de leitura e escrita, CPU, memória e médias de fsync/commit vêm da diferença dos contadores; sem métricas, o painel mostra só disponibilidade, latência e banco e diz isso. As séries e as transições (queda, volta, troca de líder, alarme, quorum, parada) ficam em `monitor.db`, com retenção configurável. O painel mostra períodos de 15 min a 7 dias, disponibilidade no tempo monitorado, histórico de indisponibilidade, eventos, endpoints lentos e alertas; os alertas também aparecem num selo na barra lateral e num aviso quando um alerta grave surge. No cluster de 3 do compose, parar o etcd3 gerou alerta, selo, aviso, queda e evento em 10 s; religado, o alerta saiu e a queda fechou. Decisões em `docs/adr/0015`.
+
 #### E14 — Terminal integrado
 - Subconjunto do `etcdctl` interpretado pelo app (§2 D3), contexto automático da conexão, autocomplete e sugestões de parâmetros, histórico, favoritos, copiar comando, saída formatada, operações administrativas com as mesmas confirmações. Nunca shell.
 

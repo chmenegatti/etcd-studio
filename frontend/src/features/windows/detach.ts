@@ -31,7 +31,7 @@ export function windowName(): string {
   return isDetachedWindow() ? (new URLSearchParams(location.search).get("win") ?? "") : "main";
 }
 
-const detachable: TabKind[] = ["key", "dir", "search", "diff", "connection", "cluster", "settings"];
+const detachable: TabKind[] = ["key", "dir", "search", "diff", "connection", "cluster", "monitor", "settings"];
 
 export function canDetach(tab: Tab): boolean {
   return detachable.includes(tab.kind);

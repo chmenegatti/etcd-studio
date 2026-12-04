@@ -20,6 +20,7 @@ export function connectionMenu(c: Connection, icons: Record<string, React.ReactN
       : { label: t("conn.connect"), icon: icons.connect, onSelect: () => void st.connect(c.id).catch(() => {}) },
     { label: t("conn.overview"), icon: icons.overview, disabled: !connected, onSelect: () => useTabs.getState().open("connection", c.id) },
     { label: t("admin.open"), icon: icons.admin, disabled: !connected, onSelect: () => useTabs.getState().open("cluster", c.id) },
+    { label: t("monitor.open"), icon: icons.monitor, onSelect: () => useTabs.getState().open("monitor", c.id) },
     { label: t("diff.compareConn"), icon: icons.compare, disabled: !connected, onSelect: () => openDiff(c.id, "", "prefix") },
     { label: t("conn.edit"), icon: icons.edit, separatorBefore: true, onSelect: () => useDialogs.getState().openEditor(c) },
     { label: t("conn.duplicate"), icon: icons.duplicate, onSelect: () => void st.duplicate(c.id) },
