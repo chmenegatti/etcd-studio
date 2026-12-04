@@ -127,7 +127,7 @@ func run() error {
 			app.Event.Emit(service.EventSearchUpdate, u)
 		}
 	}, log)
-	diffSvc := service.NewEnvDiffService(sessions, store.NewDiffIgnores(paths.DiffIgnoresFile()), func(u service.DiffUpdate) {
+	diffSvc := service.NewEnvDiffService(sessions, store.NewDiffIgnores(paths.DiffIgnoresFile()), batchSvc, func(u service.DiffUpdate) {
 		if app != nil {
 			app.Event.Emit(service.EventEnvDiffUpdate, u)
 		}

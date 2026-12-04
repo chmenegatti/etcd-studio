@@ -1,0 +1,64 @@
+# 0012 — Sincronização entre ambientes
+
+- **Data:** 2026-12-04
+- **Status:** aceita
+
+## Contexto
+
+A E10 pede sincronizar uma chave, várias ou uma pasta inteira, sempre num só sentido (origem → destino), com estas garantias:
+
+- prévia pelo Change Preview;
+- confirmação explícita digitando o nome do destino;
+- destino somente leitura bloqueado;
+- conflito por revisão: se o destino mudou desde a comparação, a chave não é sobrescrita;
+- relatório de concluídas e falhas, com registro no audit trail.
+
+Critério: uma alteração no destino entre o diff e a sincronização é detectada como conflito, em teste de integração.
+
+## Decisão
+
+- **A sincronização parte da comparação** (ADR 0011). As linhas da comparação já têm a `mod_revision` de cada lado, e são essas revisões que entram no plano, não as de uma leitura nova. Assim, qualquer mudança feita depois do diff é percebida.
+- **Prévia** (`EnvDiffService.PlanSync` → `batch.PlanSync`). Cada linha vira uma das ações abaixo, conforme o destino escolhido (com N lados, um destino por vez):
+  - **criar**: a chave falta no destino;
+  - **alterar**: os bytes diferem (pelo hash);
+  - **excluir**: a chave só existe no destino e a opção "excluir do destino as chaves que não existem na origem" está ligada. Ela vem desligada; sem ela, essas chaves nem aparecem na prévia, a não ser que tenham sido marcadas (aí saem como "mantida").
+  - Na montagem da prévia:
+    - o valor da origem é lido de novo e precisa estar na revisão da comparação, senão a linha sai pulada (`source_changed`);
+    - a revisão atual do destino é lida (só as chaves, sem valores) e precisa ser a da comparação, senão a linha sai pulada (`target_changed`).
+  - **Origem pode ser um backup** (backup → cluster). Nesse caso o valor vem do arquivo, relido uma vez se não estiver na memória.
+  - **Escolha das linhas**: as marcadas na lista, uma linha (botão no detalhe) ou todas as diferenças do filtro atual (situação e texto). Linhas idênticas só por campos ignorados só entram se forem marcadas, e então são gravadas, porque os bytes diferem.
+  - Tetos: 100 mil chaves e 256 MiB de valores por sincronização, porque o plano guarda os valores até ser aplicado ou expirar.
+- **Aplicação**: é a do lote (ADR 0007), sem código novo de escrita.
+  - Criar compara `create_revision = 0`; alterar e excluir comparam `mod_revision` com a revisão vista na comparação.
+  - Chave alterada depois da prévia falha como `conflict` e não é sobrescrita. As outras do grupo seguem, porque o grupo é refeito chave a chave.
+  - Valores sobrescritos e excluídos no destino vão para o histórico local cifrado (`keepsValues` inclui `sync`).
+  - O audit trail registra a operação na conexão de destino, com o tipo `sync`, o resumo "origem → destino" e cada chave com o resultado.
+- **Proteções**:
+  - destino somente leitura recusa já na prévia (`read_only`), e o menu mostra o destino desabilitado com o motivo;
+  - destino arquivo não existe (backup não recebe escrita);
+  - origem e destino na mesma pasta da mesma conexão é recusado;
+  - aplicar exige **digitar o nome da conexão de destino**, em qualquer ambiente, não só em PROD (`BatchRequest.confirmName`);
+  - a origem pode ser somente leitura, porque transações só de leitura passam.
+- **Interface**:
+  - caixa de marcação por linha, mais "marcar todas as carregadas";
+  - menu "Sincronizar" com "Marcadas (N) → destino" e "Diferenças do filtro (N) → destino";
+  - botão "Sincronizar → destino" no detalhe da linha;
+  - comandos na palette.
+  - A prévia mostra origem → destino em cada linha, a opção de excluir as chaves que sobram e uma nota sobre o conflito por revisão.
+  - Depois de aplicar com alguma chave concluída, a comparação roda de novo, para a lista refletir o destino.
+
+## Consequências
+
+- Teste de integração (`TestEnvDiffSyncDetectsConflicts`):
+  - mudança no destino e na origem depois do diff: linhas puladas na prévia;
+  - mudança no destino depois da prévia: `conflict` no relatório e no audit trail, sem sobrescrever, e a vizinha concluída;
+  - a opção de excluir as chaves que sobram funciona;
+  - destino somente leitura é recusado;
+  - backup → cluster grava o valor do arquivo.
+- No app real (DEV → HML, 2 linhas marcadas):
+  - "Aplicar" ficou desabilitado até digitar "Local HML";
+  - uma chave alterada por fora depois da prévia falhou como conflito;
+  - a outra foi gravada;
+  - a nova comparação passou de 995 para 994 diferentes, com 1 idêntica.
+- Comparação de chaves avulsas (modo chaves) não sincroniza: ela não guarda revisões nem ID. Uma chave se sincroniza pelo modo pastas.
+- Mudanças feitas entre o diff e a prévia nunca são gravadas. Para levá-las, é preciso comparar de novo, e a prévia diz isso.

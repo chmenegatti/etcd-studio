@@ -69,7 +69,7 @@ func TestEnvDiffServiceFlow(t *testing.T) {
 	}
 	u := &diffUpdates{}
 	ig := store.NewDiffIgnores(filepath.Join(t.TempDir(), "ig.json"))
-	svc := NewEnvDiffService(m, ig, u.add, quietLog())
+	svc := NewEnvDiffService(m, ig, nil, u.add, quietLog())
 	req := DiffRequest{Sides: []DiffSide{{ConnID: "dev", PrefixID: explorer.ID("/app/dev/")}, {ConnID: "hml", PrefixID: explorer.ID("/app/hml/")}}}
 
 	start, err := svc.Start(ctx, req)

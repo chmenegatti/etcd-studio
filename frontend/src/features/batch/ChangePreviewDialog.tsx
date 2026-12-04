@@ -39,7 +39,9 @@ function Body() {
   const [filter, setFilter] = useState<"problems" | "all">("problems");
   const prod = conn?.environment === "prod";
   const nothing = !!preview && preview.counts.total === preview.counts.skip;
-  const canApply = phase === "preview" && !!preview && !nothing && (!prod || typed === conn?.name);
+  // sincronizar pede o nome sempre (escreve em outro ambiente); o resto, só em PROD
+  const mustType = prod || !!req?.confirmName;
+  const canApply = phase === "preview" && !!preview && !nothing && (!mustType || typed === conn?.name);
 
   const results = useMemo(
     () => (report?.results ?? []).filter((r) => filter === "all" || r.status !== "done"),
@@ -119,10 +121,17 @@ function Body() {
                 <span className="text-xs text-muted">{t("batch.preserveLease")}</span>
               </div>
             )}
+            {req!.syncOptions && phase === "preview" && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface/40 px-3 py-2">
+                <Switch label={t("batch.deleteExtra")} checked={options.deleteExtra} onCheckedChange={(deleteExtra) => void setOptions({ ...options, deleteExtra })} />
+                <span className="text-xs text-muted">{t("batch.deleteExtra")}</span>
+              </div>
+            )}
+            {preview.kind === "sync" && <p className="text-xs text-muted">{t("batch.syncNote")}</p>}
             <ChangeList rows={preview.changes ?? []} />
             {preview.truncated && <p className="text-xs text-faint">{t("batch.truncated", { shown: preview.changes?.length ?? 0, total: preview.counts.total })}</p>}
             {nothing && <p className="text-xs text-warning">{t("batch.nothing")}</p>}
-            {prod && phase === "preview" && !nothing && (
+            {mustType && phase === "preview" && !nothing && (
               <Field label={t("confirm.typeToConfirm", { text: conn?.name ?? "" })} htmlFor="bp-type">
                 <Input id="bp-type" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
               </Field>
@@ -193,9 +202,9 @@ const actionStyle: Record<string, string> = {
 function Path({ c }: { c: Change }) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono">
-      {c.from && (
+      {(c.from || c.source) && (
         <>
-          <span className="truncate text-muted" title={c.from}>{c.from}</span>
+          <span className="truncate text-muted" title={c.from || c.source}>{c.from || c.source}</span>
           <ArrowRight className="h-3 w-3 shrink-0 text-faint" />
         </>
       )}

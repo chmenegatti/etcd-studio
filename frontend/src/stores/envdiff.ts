@@ -6,6 +6,7 @@ import type { DiffRow, DiffSideInfo, DiffUpdate, ValueCompare } from "@bindings/
 import { errorDetail, errorKey } from "@/lib/errors";
 import { textToId } from "@/lib/keys";
 import { useActivity } from "./activity";
+import { useBatch } from "./batch";
 import { connState, useConnections } from "./connections";
 import { t } from "./settings";
 
@@ -50,6 +51,8 @@ interface EnvDiffState {
   /** Destino comparado com a origem no detalhe (índice do lado). */
   target: number;
   rules: Rule[];
+  /** Linhas marcadas para sincronizar (relId). */
+  checked: Record<string, true>;
   setMode: (m: DiffMode) => void;
   setSide: (i: number, patch: Partial<SideForm>) => void;
   addSide: () => void;
@@ -69,6 +72,13 @@ interface EnvDiffState {
   saveRules: (rules: Rule[]) => Promise<boolean>;
   /** Acrescenta um campo ignorado (do diff estrutural) e grava. */
   ignoreField: (pattern: string, prefix?: string) => Promise<void>;
+  toggleCheck: (relId: string) => void;
+  setChecked: (relIds: string[], on: boolean) => void;
+  /**
+   * Sincroniza origem → destino (lado `target`) pelo Change Preview: as
+   * linhas marcadas, uma linha (`relId`) ou todas as diferenças do filtro.
+   */
+  sync: (target: number, scope: { relIds?: string[] }) => void;
   /** Retoma o formulário e a comparação de outra janela (aba destacada ou que voltou). */
   restore: (snapshot: string) => Promise<void>;
 }
@@ -140,6 +150,7 @@ export const useEnvDiff = create<EnvDiffState>((set, get) => {
     view: "split",
     target: 1,
     rules: [],
+    checked: {},
     setMode: (mode) => set({ mode, compare: null, selected: null }),
     setSide: (i, patch) => set((s) => ({ sides: s.sides.map((x, j) => (j === i ? { ...x, ...patch } : x)) })),
     addSide: () =>
@@ -148,7 +159,7 @@ export const useEnvDiff = create<EnvDiffState>((set, get) => {
     swap: () => set((s) => ({ sides: [s.sides[1], s.sides[0], ...s.sides.slice(2)] })),
     preset: (mode, sides) => {
       if (get().state === "running") get().cancel();
-      set({ mode, sides, diffId: null, info: [], state: "idle", progress: null, error: null, rows: [], total: 0, selected: null, compare: null, target: 1 });
+      set({ mode, sides, diffId: null, info: [], state: "idle", progress: null, error: null, rows: [], total: 0, selected: null, compare: null, target: 1, checked: {} });
     },
     pickFile: async (i) => {
       try {
@@ -169,7 +180,7 @@ export const useEnvDiff = create<EnvDiffState>((set, get) => {
       const s = get();
       if (!canStart(s)) return;
       if (s.diffId && s.state === "running") void EnvDiffService.Cancel(s.diffId);
-      set({ diffId: null, info: [], state: "running", progress: null, error: null, rows: [], total: 0, selected: null, compare: null, target: 1 });
+      set({ diffId: null, info: [], state: "running", progress: null, error: null, rows: [], total: 0, selected: null, compare: null, target: 1, checked: {} });
       if (s.mode === "keys") {
         set({ selected: "keys", loadingValues: true });
         try {
@@ -275,6 +286,39 @@ export const useEnvDiff = create<EnvDiffState>((set, get) => {
       const rules = get().rules;
       if (rules.some((r) => r.pattern === pattern && r.prefix === prefix)) return;
       await get().saveRules([...rules, { prefix, pattern }]);
+    },
+    toggleCheck: (relId) =>
+      set((s) => {
+        const checked = { ...s.checked };
+        if (checked[relId]) delete checked[relId];
+        else checked[relId] = true;
+        return { checked };
+      }),
+    setChecked: (relIds, on) =>
+      set((s) => {
+        const checked = { ...s.checked };
+        for (const id of relIds) {
+          if (on) checked[id] = true;
+          else delete checked[id];
+        }
+        return { checked };
+      }),
+    sync: (target, scope) => {
+      const { diffId, info, filter, state } = get();
+      const to = info[target];
+      if (!diffId || state !== "done" || !to?.connId) return;
+      const relIds = scope.relIds ?? [];
+      useBatch.getState().open({
+        connId: to.connId,
+        title: t("diff.syncTitle", { from: info[0]?.name ?? "", to: to.name }),
+        syncOptions: true,
+        confirmName: true,
+        build: (options) => EnvDiffService.PlanSync({ diffId, target, relIds, filter: { status: filter.status, text: filter.text, offset: 0, limit: 0 }, options }),
+        // o destino mudou: compara de novo (os mesmos lados), para a lista refletir o resultado
+        onApplied: (r) => {
+          if (r.done > 0 && get().diffId === diffId) void get().start();
+        },
+      });
     },
     restore: async (raw) => {
       let snap: DiffSnapshot;

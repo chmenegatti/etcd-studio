@@ -44,6 +44,15 @@ vi.mock("@bindings/service/envdiffservice", () => ({
       update: { diffId: id, state: "done", progress: { scanned: [10000, 9999], revisions: [3, 4], counts, truncated: false } },
     };
   },
+  PlanSync: async (req: unknown) => {
+    calls.push(["PlanSync", req]);
+    return {
+      planId: "p1", kind: "sync", summary: "Dev /app/dev/ → Hml /app/hml/", revision: 9, atomic: true, truncated: false, expiresAt: 0,
+      options: (req as { options: unknown }).options,
+      counts: { create: 0, update: 1, delete: 0, skip: 0, total: 1 },
+      changes: [{ action: "update", keyId: "x", key: "/app/hml/db", source: "/app/dev/db" }],
+    };
+  },
   IgnoreRules: async () => [],
   SaveIgnoreRules: async (rules: unknown) => (calls.push(["SaveIgnoreRules", rules]), rules),
   CompareKeys: async (keys: unknown) => (calls.push(["CompareKeys", keys]), { values: [], structural: [] }),
@@ -55,7 +64,10 @@ vi.mock("@bindings/service/connectionservice", () => ({}));
 vi.mock("@bindings/service/keysservice", () => ({}));
 vi.mock("@bindings/service/windowservice", () => ({}));
 vi.mock("@bindings/service/transferservice", () => ({}));
-vi.mock("@bindings/service/batchservice", () => ({}));
+vi.mock("@bindings/service/batchservice", () => ({
+  Apply: async (id: string) => (calls.push(["Apply", id]), { operationId: 3, done: 1, failed: 0, skipped: 0, total: 1, canceled: false, durationMs: 5, results: [], truncated: false, valuesNotKept: 0 }),
+  Discard: async () => {},
+}));
 vi.mock("@wailsio/runtime", () => ({
   Events: { On: (n: string, f: (ev: { data: unknown }) => void) => ((handlers[n] = f), () => delete handlers[n]), Emit: async () => true },
   Dialogs: { OpenFile: async () => "/tmp/b.etcdstudio", SaveFile: async () => "/tmp/r.html" },
@@ -191,5 +203,40 @@ describe("Environment Diff", () => {
     search.useSearch.getState().restore(snap);
     expect(search.useSearch.getState().form.connIds).toEqual(["dev"]);
     expect(start).toHaveBeenCalled();
+  });
+
+  it("sincroniza as marcadas: prévia pede o nome do destino e compara de novo depois", async () => {
+    const rtl = await import("@testing-library/react");
+    const { DiffTab } = await import("./DiffTab");
+    const { ChangePreviewDialog } = await import("@/features/batch/ChangePreviewDialog");
+    d.useEnvDiff.getState().preset("prefix", [
+      { source: "conn", connId: "dev", file: "", path: "/app/dev" },
+      { source: "conn", connId: "hml", file: "", path: "/app/hml/" },
+    ]);
+    d.useEnvDiff.setState({ view: "split" });
+    rtl.render(
+      <>
+        <DiffTab />
+        <ChangePreviewDialog />
+      </>,
+    );
+    rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "Comparar" }));
+    await rtl.screen.findByText("db");
+    rtl.fireEvent.click(rtl.screen.getByRole("checkbox", { name: "Marcar db" }));
+    rtl.fireEvent.keyDown(rtl.screen.getByRole("button", { name: "Sincronizar" }), { key: "Enter" });
+    rtl.fireEvent.click(await rtl.screen.findByRole("menuitem", { name: "Marcadas (1) → Hml" }));
+    await rtl.screen.findByText("/app/dev/db");
+    const req = calls.filter((c) => c[0] === "PlanSync").pop()![1] as { diffId: string; target: number; relIds: string[] };
+    expect([req.diffId, req.target, req.relIds]).toEqual(["7", 1, [btoa("db").replace(/=+$/, "")]]);
+
+    const apply = rtl.screen.getByRole("button", { name: /Aplicar/ });
+    expect((apply as HTMLButtonElement).disabled).toBe(true); // sem digitar o nome do destino (mesmo fora de PROD)
+    rtl.fireEvent.change(rtl.screen.getByLabelText(/Digite/), { target: { value: "Hml" } });
+    expect((apply as HTMLButtonElement).disabled).toBe(false);
+    const starts = calls.filter((c) => c[0] === "Start").length;
+    rtl.fireEvent.click(apply);
+    await rtl.waitFor(() => expect(calls.some((c) => c[0] === "Apply" && c[1] === "p1")).toBe(true));
+    await rtl.waitFor(() => expect(calls.filter((c) => c[0] === "Start").length).toBe(starts + 1)); // compara de novo
+    rtl.cleanup();
   });
 });

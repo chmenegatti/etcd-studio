@@ -297,6 +297,15 @@ Visual: tema padrão "Studio Dark" conforme [design/DESIGN.md](design/DESIGN.md)
 
 **Pronto quando:** alteração no destino entre diff e sync é detectada como conflito em teste de integração.
 
+**Concluída em 2026-12-04.** Em teste de integração com 2 etcd embutidos:
+
+- destino e origem alterados depois do diff saem como pulados na prévia (`target_changed`/`source_changed`);
+- destino alterado depois da prévia falha como `conflict` no relatório e no audit trail, sem ser sobrescrito, enquanto a vizinha é gravada;
+- destino somente leitura é recusado;
+- backup → cluster grava o valor do arquivo.
+
+No app real, DEV → HML com 2 linhas marcadas: "Aplicar" só liberou depois de digitar "Local HML", a chave alterada por fora depois da prévia falhou como conflito, a outra foi gravada e a comparação refeita mostrou 994 diferentes. Decisões em `docs/adr/0012`.
+
 ### Fase 5 — MVCC, administração e monitoramento (Média)
 
 #### E11 — Histórico e MVCC

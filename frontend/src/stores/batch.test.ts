@@ -65,7 +65,7 @@ describe("prévias fora de ordem", () => {
     const build = (opts: { overwrite: boolean }) =>
       new Promise((r) => resolvers.push(() => r({ planId: opts.overwrite ? "nova" : "velha", options: opts, counts: { create: 0, update: 0, delete: 1, skip: 0, total: 1 }, changes: [] })));
     const open = useBatch.getState().open({ connId: "c", title: "o", build: build as never });
-    const second = useBatch.getState().setOptions({ overwrite: true, preserveLease: false });
+    const second = useBatch.getState().setOptions({ overwrite: true, preserveLease: false, deleteExtra: false });
     resolvers[1]?.(undefined); // a nova chega primeiro
     resolvers[0]?.(undefined); // a velha depois
     await Promise.all([open, second]);

@@ -295,7 +295,7 @@ func (s *BatchService) store(connID string, p *batch.Plan) Preview {
 // keepsValues: operações que apagam ou sobrescrevem valores guardam o
 // anterior no histórico local (dentro do teto por operação).
 func keepsValues(kind string) bool {
-	return kind == audit.KindBatchDelete || kind == audit.KindImport || kind == audit.KindRestore
+	return kind == audit.KindBatchDelete || kind == audit.KindImport || kind == audit.KindRestore || kind == audit.KindSync
 }
 
 func newPlanID() string {

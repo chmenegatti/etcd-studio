@@ -23,7 +23,7 @@ func TestServiceBindingSurface(t *testing.T) {
 		"AuditService":    {"Items", "List"},
 		"SearchService":   {"Cancel", "ClearHistory", "Export", "RemoveSaved", "SaveFavorite", "Saved", "Start"},
 		"TransferService": {"BackupConfig", "Export", "Inspect", "PlanImport", "RestoreConfig"},
-		"EnvDiffService":  {"Cancel", "CompareKeys", "Export", "IgnoreRules", "Rows", "SaveIgnoreRules", "Start", "Status", "Values"},
+		"EnvDiffService":  {"Cancel", "CompareKeys", "Export", "IgnoreRules", "PlanSync", "Rows", "SaveIgnoreRules", "Start", "Status", "Values"},
 	}
 	for name, typ := range map[string]reflect.Type{
 		"SettingsService":   reflect.TypeOf(&SettingsService{}),

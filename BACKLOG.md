@@ -134,14 +134,14 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [x] **5.14** Comparação de JSON estruturado. `E9`
 - [x] **5.15** Ignorar campos específicos durante a comparação. `E9`
 - [x] **5.16** Exportar relatório de diferenças. `E9`
-- [ ] **5.17** Sincronizar uma chave. `E10`
-- [ ] **5.18** Sincronizar múltiplas chaves. `E10`
-- [ ] **5.19** Sincronizar prefixos inteiros. `E10`
-- [ ] **5.20** Sincronização unidirecional. `E10`
-- [ ] **5.21** Prévia das alterações antes da execução. `E10`
-- [ ] **5.22** Confirmação explícita antes de modificar o destino. `E10`
-- [ ] **5.23** Detecção de conflitos. `E10`
-- [ ] **5.24** Relatório de operações concluídas e falhas. `E10`
+- [x] **5.17** Sincronizar uma chave. `E10`
+- [x] **5.18** Sincronizar múltiplas chaves. `E10`
+- [x] **5.19** Sincronizar prefixos inteiros. `E10`
+- [x] **5.20** Sincronização unidirecional. `E10`
+- [x] **5.21** Prévia das alterações antes da execução. `E10`
+- [x] **5.22** Confirmação explícita antes de modificar o destino. `E10`
+- [x] **5.23** Detecção de conflitos. `E10`
+- [x] **5.24** Relatório de operações concluídas e falhas. `E10`
 - [x] **5.25** Modo somente leitura para ambientes de produção. `E1`
 >
 > Exemplo:

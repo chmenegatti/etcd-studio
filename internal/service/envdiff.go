@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"etcdstudio/internal/audit"
+	"etcdstudio/internal/batch"
 	"etcdstudio/internal/domain"
 	"etcdstudio/internal/envdiff"
 	"etcdstudio/internal/explorer"
@@ -146,6 +148,7 @@ const (
 type EnvDiffService struct {
 	sessions SessionSource
 	ignores  IgnoreStore
+	batch    *BatchService // sincronizar: prévia e aplicação pelo Change Preview
 	emit     func(DiffUpdate)
 	log      *slog.Logger
 	now      func() time.Time
@@ -172,8 +175,8 @@ type runningDiff struct {
 	errMsg   string
 }
 
-func NewEnvDiffService(s SessionSource, ig IgnoreStore, emit func(DiffUpdate), log *slog.Logger) *EnvDiffService {
-	return &EnvDiffService{sessions: s, ignores: ig, emit: emit, log: log, now: time.Now, diffs: map[string]*runningDiff{}}
+func NewEnvDiffService(s SessionSource, ig IgnoreStore, b *BatchService, emit func(DiffUpdate), log *slog.Logger) *EnvDiffService {
+	return &EnvDiffService{sessions: s, ignores: ig, batch: b, emit: emit, log: log, now: time.Now, diffs: map[string]*runningDiff{}}
 }
 
 // IgnoreRules devolve os campos ignorados salvos.
@@ -853,4 +856,149 @@ th,td{border:1px solid #d5dae3;padding:4px 8px;text-align:left;vertical-align:to
 	}
 	_, err := b.WriteString("</table></body></html>\n")
 	return err
+}
+
+// ---- sincronização (E10) ------------------------------------------------------
+
+// SyncRequest pede a prévia de sincronizar a origem (lado 0) para um destino.
+// Linhas: as marcadas (RelIDs) ou, sem marcação, as que passam no filtro
+// (Filter; Status vazio = todas as diferenças).
+type SyncRequest struct {
+	DiffID  string        `json:"diffId"`
+	Target  int           `json:"target"` // índice do lado de destino (≥ 1)
+	RelIDs  []string      `json:"relIds"`
+	Filter  RowQuery      `json:"filter"`
+	Options batch.Options `json:"options"`
+}
+
+// PlanSync monta o Change Preview da sincronização unidirecional origem →
+// destino. As revisões vistas na comparação entram no plano: chave que mudou
+// desde então (em qualquer lado) sai como pulada, e mudança depois da prévia
+// vira conflito na aplicação. A prévia é aplicada por BatchService.Apply.
+func (s *EnvDiffService) PlanSync(ctx context.Context, req SyncRequest) (Preview, error) {
+	d, res, err := s.done(req.DiffID)
+	if err != nil {
+		return Preview{}, err
+	}
+	if req.Target < 1 || req.Target >= len(d.sides) {
+		return Preview{}, domain.NewError(domain.CodeInvalidArgument, "destino inválido")
+	}
+	ti := req.Target
+	tgt := d.sides[ti]
+	if tgt.File != "" {
+		return Preview{}, domain.NewError(domain.CodeInvalidArgument, "o destino precisa ser uma conexão (backup não recebe escrita)")
+	}
+	if tgt.ConnID == d.sides[0].ConnID && d.roots[ti] == d.roots[0] && tgt.ConnID != "" {
+		return Preview{}, domain.NewError(domain.CodeInvalidArgument, "origem e destino são a mesma pasta")
+	}
+	dstSess, err := s.batch.writable(tgt.ConnID) // somente leitura bloqueia aqui
+	if err != nil {
+		return Preview{}, err
+	}
+	var src explorer.Writer
+	srcFile := d.sides[0].File != ""
+	if !srcFile {
+		sess, err := s.sessions.Session(d.sides[0].ConnID)
+		if err != nil {
+			return Preview{}, err
+		}
+		src = sess.KV
+	}
+
+	explicit := len(req.RelIDs) > 0
+	var rows []*envdiff.Row
+	if explicit {
+		if len(req.RelIDs) > batch.MaxKeys {
+			return Preview{}, domain.NewError(domain.CodeTooManyKeys, "chaves demais para sincronizar de uma vez").WithDetail("max", strconv.Itoa(batch.MaxKeys))
+		}
+		for _, id := range req.RelIDs {
+			rel, err := explorer.FromID(id)
+			if err != nil {
+				return Preview{}, err
+			}
+			i := sort.Search(len(res.Rows), func(i int) bool { return res.Rows[i].Rel >= rel })
+			if i < len(res.Rows) && res.Rows[i].Rel == rel {
+				rows = append(rows, &res.Rows[i])
+			}
+		}
+	} else {
+		q := req.Filter
+		if q.Status == "" {
+			q.Status = "changes"
+		}
+		text := strings.ToLower(strings.TrimSpace(q.Text))
+		for i := range res.Rows {
+			if matchRow(res.Rows[i], q, text) {
+				rows = append(rows, &res.Rows[i])
+			}
+		}
+	}
+
+	var file []envdiff.Entry // backup grande: relido uma vez para a prévia
+	items := make([]batch.SyncItem, 0, len(rows))
+	for _, r := range rows {
+		srcHas, dstHas := r.Present(0), r.Present(ti)
+		it := batch.SyncItem{Dst: d.roots[ti] + r.Rel, DstRev: r.ModRevision(ti)}
+		switch {
+		case !srcHas && !dstHas:
+			continue // a chave é de outro destino
+		case !srcHas:
+			if !req.Options.DeleteExtra {
+				if !explicit {
+					continue // sem "excluir as que sobram", nem aparece
+				}
+				it.Skip = batch.ReasonKeptExtra
+			}
+			it.Delete = true
+		case dstHas && r.SameBytes(0, ti):
+			if !explicit {
+				continue
+			}
+			it.Skip = batch.ReasonUnchanged
+		}
+		if srcHas {
+			it.Src = d.roots[0] + r.Rel
+			it.SrcRev = r.ModRevision(0)
+			if srcFile && it.Skip == "" {
+				v, ok, code := d.fileValueFrom(&file, r.Rel)
+				if code != "" {
+					return Preview{}, domain.NewError(domain.Code(code), "ler o backup de origem")
+				}
+				it.Value, it.HasValue = v, ok
+			}
+		}
+		items = append(items, it)
+	}
+	p, err := batch.PlanSync(ctx, src, dstSess.KV, items)
+	if err != nil {
+		return Preview{}, wrapRead(err)
+	}
+	p.Kind = audit.KindSync
+	p.Options = batch.Options{DeleteExtra: req.Options.DeleteExtra}
+	p.Summary = sideTitle(d.sides[0]) + " → " + sideTitle(tgt)
+	return s.batch.store(tgt.ConnID, p), nil
+}
+
+// fileValueFrom: valor de um lado arquivo para a sincronização. Sem o mapa
+// em memória (backup grande), relê o arquivo uma vez e indexa em *cache.
+func (d *runningDiff) fileValueFrom(cache *[]envdiff.Entry, rel string) ([]byte, bool, string) {
+	if d.files[0] != nil {
+		v, ok := d.files[0][rel]
+		return v, ok, ""
+	}
+	if *cache == nil {
+		entries, _, err := readDiffFile(d.sides[0].File)
+		if err != nil {
+			return nil, false, string(domain.CodeOf(err))
+		}
+		sort.SliceStable(entries, func(i, j int) bool { return entries[i].Key < entries[j].Key })
+		*cache = entries
+	}
+	key := d.roots[0] + rel
+	es := *cache
+	i := sort.Search(len(es), func(i int) bool { return es[i].Key > key }) - 1 // última repetida vale
+	if i >= 0 && es[i].Key == key {
+		return es[i].Value, true, ""
+	}
+	return nil, false, ""
 }

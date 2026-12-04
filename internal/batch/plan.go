@@ -34,6 +34,11 @@ const (
 	ReasonMissing   = "not_found"   // chave selecionada não existe mais
 	ReasonUnchanged = "unchanged"   // importar: o valor no cluster já é igual
 	ReasonInvalid   = "invalid_key" // importar: chave vazia ou longa demais
+	// sincronizar: a origem ou o destino mudou desde a comparação (compare
+	// de novo); chave só no destino mantida (sem "excluir as que sobram")
+	ReasonSourceChanged = "source_changed"
+	ReasonTargetChanged = "target_changed"
+	ReasonKeptExtra     = "kept_extra"
 )
 
 // MaxKeys: teto de chaves de uma operação (a prévia inteira fica em memória
@@ -50,6 +55,8 @@ type Source struct {
 type Options struct {
 	Overwrite     bool `json:"overwrite"`     // destino existente: sobrescrever (senão, pular)
 	PreserveLease bool `json:"preserveLease"` // a cópia mantém o lease da origem
+	// DeleteExtra (sincronizar): excluir do destino as chaves que não existem na origem.
+	DeleteExtra bool `json:"deleteExtra"`
 }
 
 // Change é uma linha do Change Preview.
@@ -59,6 +66,9 @@ type Change struct {
 	Key    string `json:"key"`
 	FromID string `json:"fromId,omitempty"` // mover/renomear: origem (excluída na mesma transação)
 	From   string `json:"from,omitempty"`
+	// Source (sincronizar): chave de onde vem o valor, exibível. Diferente
+	// de From, a origem não é tocada.
+	Source string `json:"source,omitempty"`
 	Reason string `json:"reason,omitempty"`
 
 	rev    int64  // mod_revision vista da origem (ou da chave excluída)

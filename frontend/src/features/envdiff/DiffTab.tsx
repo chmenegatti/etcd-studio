@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useShallow } from "zustand/react/shallow";
-import { AlertTriangle, ArrowLeftRight, Download, EyeOff, FileArchive, GitCompare, Loader2, Plus, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Download, EyeOff, FileArchive, GitCompare, Loader2, Plus, Send, Square, Trash2, X } from "lucide-react";
 import type { Change, Rule } from "@bindings/envdiff/models";
 import type { DiffRow, DiffSideInfo, SideValue } from "@bindings/service/models";
 import { Button } from "@/components/ui/button";
@@ -40,8 +40,16 @@ export function DiffTab() {
       disabled: !st.diffId || st.state !== "done",
       run: () => void st.exportAs(k, only),
     }));
+  const targets = useSyncTargets();
   useContributeCommands("diff", true, () => [
     { id: "diff.start", title: t("diff.compare"), category: t("diff.title"), disabled: !canStart(st), run: () => void st.start() },
+    ...targets.map((tg) => ({
+      id: `diff.sync.${tg.index}`,
+      title: t("diff.syncFilteredCmd", { name: tg.name }),
+      category: t("diff.title"),
+      disabled: !st.diffId || st.state !== "done" || tg.readOnly,
+      run: () => useEnvDiff.getState().sync(tg.index, {}),
+    })),
     ...exportItems(true),
     ...exportItems(false),
   ]);
@@ -188,6 +196,8 @@ const STATUS_FILTERS: StatusFilter[] = ["changes", "different", "onlySource", "o
 function Results() {
   const t = useT();
   const { state, progress, filter, setFilter, rows, total, loadRows, loadingRows, info, selected, select, exportAs, diffId } = useEnvDiff(useShallow((s) => ({ state: s.state, progress: s.progress, filter: s.filter, setFilter: s.setFilter, rows: s.rows, total: s.total, loadRows: s.loadRows, loadingRows: s.loadingRows, info: s.info, selected: s.selected, select: s.select, exportAs: s.exportAs, diffId: s.diffId })));
+  const { checked, toggleCheck, setChecked, sync } = useEnvDiff(useShallow((s) => ({ checked: s.checked, toggleCheck: s.toggleCheck, setChecked: s.setChecked, sync: s.sync })));
+  const targets = useSyncTargets();
   const [onlyChanges, setOnlyChanges] = useState(true);
   const parent = useRef<HTMLDivElement>(null);
   const v = useVirtualizer({ count: rows.length, getScrollElement: () => parent.current, estimateSize: () => ROW, overscan: 12, initialRect: { width: 800, height: 600 } });
@@ -202,7 +212,9 @@ function Results() {
     identical: c.identical,
   };
   const n = info.length;
-  const grid = { gridTemplateColumns: `minmax(220px,2fr) 130px repeat(${n}, minmax(120px,1fr))` };
+  const grid = { gridTemplateColumns: `32px minmax(220px,2fr) 130px repeat(${n}, minmax(120px,1fr))` };
+  const checkedIds = Object.keys(checked);
+  const allLoaded = rows.length > 0 && rows.every((r) => checked[r.relId]);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -247,9 +259,35 @@ function Results() {
           }
           items={(["html", "json", "csv", "md"] as ExportKind[]).map((k) => ({ label: t(`diff.export.${k}` as MessageKey), onSelect: () => void exportAs(k, onlyChanges) }))}
         />
+        {targets.length > 0 && (
+          <DropdownMenu
+            trigger={
+              <Button size="sm" variant="ghost" disabled={!diffId}>
+                <Send className="h-3.5 w-3.5" />
+                {t("diff.sync")}
+              </Button>
+            }
+            items={targets.flatMap((tg) => [
+              {
+                label: t("diff.syncChecked", { n: fmtN(checkedIds.length), name: tg.name }),
+                disabled: checkedIds.length === 0 || tg.readOnly,
+                onSelect: () => sync(tg.index, { relIds: checkedIds }),
+              },
+              {
+                label: t("diff.syncFiltered", { n: fmtN(total), name: tg.name }),
+                disabled: total === 0 || tg.readOnly || filter.status === "identical",
+                onSelect: () => sync(tg.index, {}),
+              },
+            ])}
+            header={targets.some((tg) => tg.readOnly) ? <p className="px-2.5 py-1.5 text-xs text-warning">{t("diff.syncReadOnly", { name: targets.filter((tg) => tg.readOnly).map((tg) => tg.name).join(", ") })}</p> : undefined}
+          />
+        )}
       </div>
       <div className={cn("flex min-h-0 flex-col overflow-hidden rounded-xl border border-line", selected ? "basis-[42%]" : "flex-1")}>
         <div className="grid shrink-0 border-b border-line bg-surface text-xs font-medium text-muted" style={grid}>
+          <span className="flex items-center justify-center">
+            <input type="checkbox" aria-label={t("diff.checkAll")} title={t("diff.checkAll")} checked={allLoaded} onChange={(e) => setChecked(rows.map((r) => r.relId), e.target.checked)} />
+          </span>
           <span className="px-3 py-1.5">{t("diff.key")}</span>
           <span className="px-2 py-1.5">{t("diff.status")}</span>
           {info.map((s, i) => (
@@ -265,7 +303,17 @@ function Results() {
           <div ref={parent} className="min-h-0 flex-1 overflow-auto" role="grid" aria-label={t("diff.results")} aria-rowcount={total}>
             <div style={{ height: v.getTotalSize() + (rows.length < total ? 40 : 0), position: "relative" }}>
               {v.getVirtualItems().map((it) => (
-                <RowView key={it.key} row={rows[it.index]} top={it.start} grid={grid} info={info} active={selected === rows[it.index].relId} onSelect={() => void select(rows[it.index].relId)} />
+                <RowView
+                  key={it.key}
+                  row={rows[it.index]}
+                  top={it.start}
+                  grid={grid}
+                  info={info}
+                  active={selected === rows[it.index].relId}
+                  checked={!!checked[rows[it.index].relId]}
+                  onCheck={() => toggleCheck(rows[it.index].relId)}
+                  onSelect={() => void select(rows[it.index].relId)}
+                />
               ))}
               {rows.length < total && (
                 <div className="absolute inset-x-0 flex justify-center py-1.5" style={{ top: v.getTotalSize() }}>
@@ -297,7 +345,25 @@ const statusStyle: Record<string, string> = {
   onlyTarget: "text-accent",
 };
 
-function RowView({ row, top, grid, info, active, onSelect }: { row: DiffRow; top: number; grid: React.CSSProperties; info: DiffSideInfo[]; active: boolean; onSelect: () => void }) {
+function RowView({
+  row,
+  top,
+  grid,
+  info,
+  active,
+  checked,
+  onCheck,
+  onSelect,
+}: {
+  row: DiffRow;
+  top: number;
+  grid: React.CSSProperties;
+  info: DiffSideInfo[];
+  active: boolean;
+  checked: boolean;
+  onCheck: () => void;
+  onSelect: () => void;
+}) {
   const t = useT();
   const statusText = row.status === "onlySource" && info.length > 2 ? t("diff.status.missingSome") : t(`diff.status.${row.status}` as MessageKey);
   return (
@@ -311,6 +377,9 @@ function RowView({ row, top, grid, info, active, onSelect }: { row: DiffRow; top
       className={cn("absolute inset-x-0 grid cursor-default items-center border-b border-line/40 text-ui hover:bg-surface-hover", active && "bg-accent/12")}
       style={{ ...grid, top, height: ROW }}
     >
+      <span className="flex items-center justify-center" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <input type="checkbox" aria-label={t("diff.checkRow", { key: row.key || t("diff.rootKey") })} checked={checked} onChange={onCheck} />
+      </span>
       <span className="truncate px-3 font-mono" title={row.key}>
         {row.key || t("diff.rootKey")}
       </span>
@@ -335,6 +404,8 @@ function Detail({ onClose }: { onClose: () => void }) {
   const t = useT();
   const { compare, loadingValues, view, setView, target, setTarget, info, rows, selected, mode, ignoreField } = useEnvDiff(useShallow((s) => ({ compare: s.compare, loadingValues: s.loadingValues, view: s.view, setView: s.setView, target: s.target, setTarget: s.setTarget, info: s.info, rows: s.rows, selected: s.selected, mode: s.mode, ignoreField: s.ignoreField })));
   const row = rows.find((r) => r.relId === selected);
+  const sync = useEnvDiff((s) => s.sync);
+  const syncTarget = useSyncTargets().find((tg) => tg.index === target);
   const values = compare?.values ?? [];
   const a = values[0];
   const b = values[target];
@@ -359,6 +430,18 @@ function Detail({ onClose }: { onClose: () => void }) {
           </label>
         )}
         <div className="flex-1" />
+        {mode === "prefix" && row && syncTarget && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={syncTarget.readOnly}
+            title={syncTarget.readOnly ? t("diff.syncReadOnly", { name: syncTarget.name }) : undefined}
+            onClick={() => sync(target, { relIds: [row.relId] })}
+          >
+            <Send className="h-3.5 w-3.5" />
+            {t("diff.syncRow", { name: syncTarget.name })}
+          </Button>
+        )}
         <Segmented<DiffView>
           label={t("diff.view")}
           value={view}
@@ -401,6 +484,19 @@ function Detail({ onClose }: { onClose: () => void }) {
         </>
       )}
     </section>
+  );
+}
+
+/** Destinos que podem receber a sincronização (conexões; backup não recebe escrita). */
+function useSyncTargets(): { index: number; name: string; readOnly: boolean }[] {
+  const info = useEnvDiff((s) => s.info);
+  const connections = useConnections((s) => s.connections);
+  return useMemo(
+    () =>
+      info.flatMap((side, i) =>
+        i === 0 || !side.connId ? [] : [{ index: i, name: side.name, readOnly: !!connections.find((c) => c.id === side.connId)?.readOnly }],
+      ),
+    [info, connections],
   );
 }
 

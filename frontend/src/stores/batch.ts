@@ -16,6 +16,12 @@ export interface BatchRequest {
   build: (opts: Options) => Promise<Preview>;
   /** Mover/renomear mostra as opções (sobrescrever, preservar lease). */
   hasOptions?: boolean;
+  /** Sincronizar: opção "excluir do destino as chaves que não existem na origem". */
+  syncOptions?: boolean;
+  /** Aplicar exige digitar o nome da conexão mesmo fora de PROD (sincronizar). */
+  confirmName?: boolean;
+  /** Depois de aplicar (com o relatório): ex. comparar de novo. */
+  onApplied?: (report: BatchReport) => void;
 }
 
 type Phase = "loading" | "preview" | "applying" | "report" | "error";
@@ -34,6 +40,8 @@ interface BatchState {
   cancel: () => void;
   close: () => void;
 }
+
+const noOptions = (): Options => ({ overwrite: false, preserveLease: false, deleteExtra: false });
 
 let running: CancellablePromise<BatchReport> | null = null;
 /** Sobe a cada prévia pedida; respostas de pedidos anteriores são descartadas. */
@@ -66,14 +74,14 @@ export const useBatch = create<BatchState>((set, get) => {
   return {
     req: null,
     phase: "loading",
-    options: { overwrite: false, preserveLease: false },
+    options: noOptions(),
     preview: null,
     progress: { done: 0, total: 0 },
     report: null,
     error: "",
     open: async (req) => {
       discard();
-      set({ req, preview: null, report: null, options: { overwrite: false, preserveLease: false }, progress: { done: 0, total: 0 } });
+      set({ req, preview: null, report: null, options: noOptions(), progress: { done: 0, total: 0 } });
       await build();
     },
     setOptions: async (options) => {
@@ -89,6 +97,7 @@ export const useBatch = create<BatchState>((set, get) => {
       try {
         const report = await running;
         set({ report, phase: "report" });
+        req.onApplied?.(report);
       } catch (err) {
         // Cancelado: o backend para entre grupos e grava o relatório no
         // audit trail (a promessa cancelada não traz o resultado).
