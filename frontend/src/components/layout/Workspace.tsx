@@ -1,4 +1,4 @@
-import { Activity, Database, SquareTerminal, File, ServerCog, Folder, GitCompare, Home, PanelTopOpen, RotateCcw, Search, Settings, X, XCircle } from "lucide-react";
+import { Activity, Database, SquareTerminal, File, FileCheck2, ServerCog, Folder, GitCompare, Home, PanelTopOpen, RotateCcw, Search, Settings, X, XCircle } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/ui/menu";
 import { canDetach, detachTab } from "@/features/windows/detach";
 import { t as tr } from "@/stores/settings";
@@ -19,6 +19,7 @@ import { ConnectionOverview } from "@/features/connections/ConnectionOverview";
 import { ClusterAdmin } from "@/features/admin/ClusterAdmin";
 import { MonitorTab } from "@/features/monitor/MonitorTab";
 import { TerminalTab } from "@/features/terminal/TerminalTab";
+import { SchemasTab } from "@/features/schemas/SchemasTab";
 import { useConnections } from "@/stores/connections";
 import { EnvBadge } from "@/components/ui/env-badge";
 import type { MessageKey } from "@/lib/i18n";
@@ -34,6 +35,7 @@ const meta: Record<TabKind, { icon: typeof Home; title: MessageKey }> = {
   cluster: { icon: ServerCog, title: "tabs.cluster" },
   monitor: { icon: Activity, title: "tabs.monitor" },
   terminal: { icon: SquareTerminal, title: "tabs.terminal" },
+  schemas: { icon: FileCheck2, title: "tabs.schemas" },
 };
 
 /** Título da aba: conexão, último segmento da chave ou da pasta. */
@@ -155,6 +157,7 @@ export function TabBody({ tab }: { tab: Tab }) {
       {tab.kind === "cluster" && tab.connId && <ClusterAdmin connId={tab.connId} />}
       {tab.kind === "monitor" && tab.connId && <MonitorTab connId={tab.connId} />}
       {tab.kind === "terminal" && tab.connId && <TerminalTab connId={tab.connId} />}
+      {tab.kind === "schemas" && <SchemasTab />}
       {tab.kind === "key" && tab.connId && tab.ref !== undefined && <KeyEditor tabId={tab.id} connId={tab.connId} keyId={tab.ref} />}
       {tab.kind === "dir" && tab.connId && tab.ref !== undefined && <DirView tabId={tab.id} connId={tab.connId} prefixId={tab.ref} />}
     </ErrorBoundary>

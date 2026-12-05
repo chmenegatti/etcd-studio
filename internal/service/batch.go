@@ -56,6 +56,10 @@ type Preview struct {
 	Options   batch.Options  `json:"options"`
 	Revision  int64          `json:"revision"`
 	ExpiresAt int64          `json:"expiresAt"` // unix ms
+	// SchemaWarnings: linhas a gravar com problemas de schema (modo avisar);
+	// SchemaBlocked: linhas puladas por um schema em modo bloquear.
+	SchemaWarnings int `json:"schemaWarnings"`
+	SchemaBlocked  int `json:"schemaBlocked"`
 }
 
 // BatchReport é o relatório por chave devolvido ao frontend.
@@ -85,6 +89,15 @@ type BatchService struct {
 
 	mu    sync.Mutex
 	plans map[string]*storedPlan
+
+	// schemaCheck valida os valores do lote (E15); nil = sem schemas.
+	schemaCheck func(sess *etcd.Session, key string, value []byte) *batch.SchemaMark
+}
+
+// SetBatchSchemaCheck liga a validação por schema nas prévias com valores
+// (importar, restaurar, sincronizar). Função, não método: não vira binding.
+func SetBatchSchemaCheck(s *BatchService, fn func(sess *etcd.Session, key string, value []byte) *batch.SchemaMark) {
+	s.schemaCheck = fn
 }
 
 type storedPlan struct {
@@ -278,6 +291,11 @@ func (s *BatchService) Discard(ctx context.Context, planID string) {
 }
 
 func (s *BatchService) store(connID string, p *batch.Plan) Preview {
+	if s.schemaCheck != nil {
+		if sess, err := s.sessions.Session(connID); err == nil {
+			batch.Annotate(p, func(key string, value []byte) *batch.SchemaMark { return s.schemaCheck(sess, key, value) })
+		}
+	}
 	id := newPlanID()
 	now := s.now()
 	s.mu.Lock()
@@ -290,14 +308,28 @@ func (s *BatchService) store(connID string, p *batch.Plan) Preview {
 	s.mu.Unlock()
 
 	pv := Preview{PlanID: id, Kind: p.Kind, Summary: p.Summary, Counts: p.Counts, Options: p.Options, Revision: p.Revision, ExpiresAt: now.Add(planTTL).UnixMilli()}
-	// Pulos primeiro: são o que o usuário mais precisa ver antes de confirmar.
+	// Pulos primeiro, depois as linhas com aviso de schema: são o que o
+	// usuário mais precisa ver antes de confirmar.
+	for _, c := range p.Changes {
+		switch {
+		case c.Reason == batch.ReasonSchema:
+			pv.SchemaBlocked++
+		case c.Schema != nil && c.Action != batch.Skip:
+			pv.SchemaWarnings++
+		}
+	}
 	for _, c := range p.Changes {
 		if c.Action == batch.Skip && len(pv.Changes) < maxPreviewRows {
 			pv.Changes = append(pv.Changes, c)
 		}
 	}
 	for _, c := range p.Changes {
-		if c.Action != batch.Skip && len(pv.Changes) < maxPreviewRows {
+		if c.Action != batch.Skip && c.Schema != nil && len(pv.Changes) < maxPreviewRows {
+			pv.Changes = append(pv.Changes, c)
+		}
+	}
+	for _, c := range p.Changes {
+		if c.Action != batch.Skip && c.Schema == nil && len(pv.Changes) < maxPreviewRows {
 			pv.Changes = append(pv.Changes, c)
 		}
 	}

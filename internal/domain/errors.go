@@ -60,6 +60,10 @@ const (
 	// próprios checksums (adulterado, truncado ou corrompido).
 	CodeIntegrity Code = "integrity"
 
+	// CodeSchemaInvalid: o valor não passa num JSON Schema associado à chave
+	// em modo "bloquear" (E15). details: schema, issues, pointer, code.
+	CodeSchemaInvalid Code = "schema_invalid"
+
 	// Conexão: o teste de conexão e o connect usam estes códigos para o
 	// diagnóstico legível no frontend.
 	CodeConnDNS            Code = "conn_dns"

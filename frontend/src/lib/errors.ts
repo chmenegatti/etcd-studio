@@ -22,6 +22,7 @@ export const errorCodes = [
   "timeout",
   "unsupported",
   "integrity",
+  "schema_invalid",
   "quorum_risk",
   "learner_not_ready",
   "too_many_learners",
@@ -70,8 +71,17 @@ export function errorKey(err: unknown): MessageKey {
 }
 
 /** Detalhe técnico (para log/painel), sem traduzir. */
+/** Detalhe legível por código (ex.: schema_invalid), registrado pela feature. */
+const detailFormatters: Record<string, (d: Record<string, string>) => string> = {};
+export function setDetailFormatter(code: string, fn: (d: Record<string, string>) => string) {
+  detailFormatters[code] = fn;
+}
+
 export function errorDetail(err: unknown): string {
   if (err && typeof err === "object") {
+    const c = (err as { cause?: { code?: string; details?: Record<string, string> } }).cause;
+    const fmt = c?.code ? detailFormatters[c.code] : undefined;
+    if (fmt && c?.details) return fmt(c.details);
     const cause = (err as { cause?: { message?: string } }).cause;
     if (cause?.message) return cause.message;
     if (err instanceof Error) return err.message;

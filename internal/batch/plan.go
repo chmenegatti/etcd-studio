@@ -9,6 +9,7 @@ package batch
 import (
 	"bytes"
 	"context"
+	"etcdstudio/internal/schema"
 	"strconv"
 	"strings"
 
@@ -39,6 +40,8 @@ const (
 	ReasonSourceChanged = "source_changed"
 	ReasonTargetChanged = "target_changed"
 	ReasonKeptExtra     = "kept_extra"
+	// ReasonSchema: o valor não passa num JSON Schema em modo "bloquear" (E15).
+	ReasonSchema = "schema_invalid"
 )
 
 // MaxKeys: teto de chaves de uma operação (a prévia inteira fica em memória
@@ -70,10 +73,51 @@ type Change struct {
 	// de From, a origem não é tocada.
 	Source string `json:"source,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Schema: problemas do valor nos JSON Schemas da chave (nil = nenhum).
+	Schema *SchemaMark `json:"schema,omitempty"`
 
 	rev    int64  // mod_revision vista da origem (ou da chave excluída)
 	dstRev int64  // Update: mod_revision vista do destino; Create: 0 (não pode existir)
 	value  []byte // importar/restaurar: o valor a gravar
+}
+
+// SchemaMark resume a validação do valor de uma linha pelos schemas.
+type SchemaMark struct {
+	Issues int `json:"issues"`
+	// Block: um schema em modo bloquear recusa o valor (a linha vira pulo).
+	Block   bool          `json:"block"`
+	Schemas []string      `json:"schemas"`
+	First   *schema.Issue `json:"first,omitempty"`
+	// ParseError: o valor não é JSON nem YAML.
+	ParseError string `json:"parseError,omitempty"`
+}
+
+// Annotate valida os valores a gravar (criar/alterar com valor conhecido:
+// importar, restaurar, sincronizar) e marca as linhas; as recusadas por um
+// schema em modo bloquear viram pulo com motivo schema_invalid.
+func Annotate(p *Plan, check func(key string, value []byte) *SchemaMark) {
+	changed := false
+	for i := range p.Changes {
+		c := &p.Changes[i]
+		if (c.Action != Create && c.Action != Update) || c.value == nil {
+			continue
+		}
+		key, err := explorer.FromID(c.KeyID)
+		if err != nil {
+			continue
+		}
+		m := check(key, c.value)
+		if m == nil {
+			continue
+		}
+		c.Schema = m
+		if m.Block {
+			c.Action, c.Reason, changed = Skip, ReasonSchema, true
+		}
+	}
+	if changed {
+		p.count()
+	}
 }
 
 // Counts resume a prévia. Mover conta como criar (ou alterar) + excluir.

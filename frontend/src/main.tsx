@@ -4,6 +4,7 @@ import * as AppService from "@bindings/service/appservice";
 import { App } from "./App";
 import { DetachedApp } from "./DetachedApp";
 import "./index.css";
+import "./features/schemas/text"; // registra o detalhe legível de schema_invalid
 
 // Erros fora dos componentes também vão para o log do app.
 window.addEventListener("error", (e) => {

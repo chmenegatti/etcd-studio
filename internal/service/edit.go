@@ -28,6 +28,14 @@ type EditService struct {
 	history  History
 	audit    AuditRecorder
 	log      *slog.Logger
+	// schemaCheck recusa valores fora de um schema em modo bloquear (E15).
+	schemaCheck func(sess *etcd.Session, key string, value []byte) error
+}
+
+// SetEditSchemaCheck liga a verificação por schema antes de gravar (editor
+// e terminal). Função, não método: não vira binding.
+func SetEditSchemaCheck(s *EditService, fn func(sess *etcd.Session, key string, value []byte) error) {
+	s.schemaCheck = fn
 }
 
 func NewEditService(s SessionSource, h History, a AuditRecorder, log *slog.Logger) *EditService {
@@ -69,6 +77,11 @@ func (s *EditService) Save(ctx context.Context, connID, keyID, text string, expe
 	if err != nil {
 		return explorer.WriteResult{}, err
 	}
+	if s.schemaCheck != nil {
+		if err := s.schemaCheck(sess, key, []byte(text)); err != nil {
+			return explorer.WriteResult{}, err
+		}
+	}
 	res, err := explorer.Save(ctx, sess.KV, key, text, expectModRevision)
 	if err != nil {
 		return res, wrapRead(err)
@@ -89,6 +102,11 @@ func (s *EditService) Create(ctx context.Context, connID, path, text string) (ex
 	}
 	if err := explorer.ValidateNewKey(path, sep(sess)); err != nil {
 		return explorer.WriteResult{}, err
+	}
+	if s.schemaCheck != nil {
+		if err := s.schemaCheck(sess, path, []byte(text)); err != nil {
+			return explorer.WriteResult{}, err
+		}
 	}
 	res, err := explorer.Create(ctx, sess.KV, path, text)
 	if err != nil {

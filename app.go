@@ -150,12 +150,16 @@ func run() error {
 			app.Event.Emit(service.EventBatchProgress, p)
 		}
 	}, log)
+	schemaSvc := service.NewSchemaService(store.NewSchemas(paths.SchemasFile()), paths.SchemasFile(), sessions, log)
+	service.SetEditSchemaCheck(editSvc, service.SchemaWriteCheck(schemaSvc))
+	service.SetBatchSchemaCheck(batchSvc, service.SchemaPlanCheck(schemaSvc))
 	auditSvc := service.NewAuditService(auditLog)
 	transferSvc := service.NewTransferService(sessions, batchSvc, auditLog, version, map[string]string{
 		"settings.json":    paths.SettingsFile(),
 		"connections.json": paths.ConnectionsFile(),
 		"keyprefs.json":    paths.KeyPrefsFile(),
 		"searches.json":    paths.SearchesFile(),
+		"schemas.json":     paths.SchemasFile(),
 		"known_hosts":      paths.KnownHostsFile(),
 	}, func(p service.TransferProgress) {
 		if app != nil {
@@ -217,6 +221,7 @@ func run() error {
 			application.NewServiceWithOptions(adminSvc, serviceOpts),
 			application.NewServiceWithOptions(monitorSvc, serviceOpts),
 			application.NewServiceWithOptions(terminalSvc, serviceOpts),
+			application.NewServiceWithOptions(schemaSvc, serviceOpts),
 			application.NewServiceWithOptions(auditSvc, serviceOpts),
 			application.NewServiceWithOptions(searchSvc, serviceOpts),
 			application.NewServiceWithOptions(diffSvc, serviceOpts),

@@ -6,6 +6,7 @@ import {
   Copy,
   CopyPlus,
   Download,
+  FileCheck2,
   FileX,
   GitCommitVertical,
   History as HistoryIcon,
@@ -26,6 +27,8 @@ import {
 import type { KeyBinding } from "@codemirror/view";
 import * as KeysService from "@bindings/service/keysservice";
 import * as EditService from "@bindings/service/editservice";
+import * as SchemaService from "@bindings/service/schemaservice";
+import type { Result as SchemaResult } from "@bindings/schema/models";
 import type { Conflict, KeyValue } from "@bindings/explorer/models";
 import type { Issue } from "@bindings/format/models";
 import type { Entry } from "@bindings/history/models";
@@ -58,6 +61,10 @@ import { VersionsPanel } from "@/features/history/VersionsPanel";
 import { RevisionDialog, type RevisionRequest } from "@/features/history/RevisionDialog";
 import { exportVersions, useTimeline } from "@/stores/timeline";
 import { EDIT_FORMATS, backendFormat, editFormatOf, indentOf, type EditFormat } from "./codemirror";
+import { JsonVisual } from "./visual/JsonVisual";
+import type { TextChange } from "./visual/jsonast";
+import { issueText, pointerText } from "@/features/schemas/text";
+import { openSchemas } from "@/features/schemas/open";
 
 /** Validação ao digitar só abaixo disso (acima, só ao salvar/formatar). */
 const LIVE_VALIDATE_MAX = 512 << 10;
@@ -90,7 +97,12 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   const [fmtNonce, setFmtNonce] = useState(0);
   const [fmtOverride, setFmtOverride] = useState<EditFormat | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
-  const [view, setView] = useState<"raw" | "formatted">("raw");
+  const [view, setView] = useState<"raw" | "formatted" | "visual">("raw");
+  /** Texto mostrado no modo visual (o do editor bruto, a cada mudança). */
+  const [visualText, setVisualText] = useState("");
+  /** Validação pelos JSON Schemas da chave (null: ainda não validou). */
+  const [schemaRes, setSchemaRes] = useState<SchemaResult | null>(null);
+  const schemaRef = useRef<SchemaResult | null>(null);
   const [formatted, setFormatted] = useState<{ text: string } | { error: string } | null>(null);
   const [outside, setOutside] = useState<null | "changed" | "changedDirty" | "deletedDirty">(null);
   const [diff, setDiff] = useState<DiffRequest | null>(null);
@@ -193,15 +205,38 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   }, [online]);
 
   // Validação com atraso enquanto digita.
-  const validateNow = useCallback(async (text: string, f: EditFormat): Promise<Issue[]> => {
-    if (f === "text") {
-      setIssues([]);
-      return [];
-    }
-    const is = (await EditService.Validate(backendFormat(f), text)) ?? [];
-    setIssues(is);
-    return is;
-  }, []);
+  const validateSchema = useCallback(
+    async (text: string, f: EditFormat) => {
+      try {
+        const r = await SchemaService.Validate(connId, keyId, f === "text" ? "" : f, text);
+        schemaRef.current = r;
+        setSchemaRes(r);
+      } catch {
+        /* schema é ajuda; sem sessão, sem validação */
+      }
+    },
+    [connId, keyId],
+  );
+  const validateNow = useCallback(
+    async (text: string, f: EditFormat): Promise<Issue[]> => {
+      if (f === "text") {
+        setIssues([]);
+        await validateSchema(text, f);
+        return [];
+      }
+      const is = (await EditService.Validate(backendFormat(f), text)) ?? [];
+      setIssues(is);
+      if (!is.length) await validateSchema(text, f);
+      else if (schemaRef.current) {
+        // sintaxe inválida: os problemas de schema antigos já não valem
+        const r = { ...schemaRef.current, issues: [], blocked: false, parseError: "syntax" };
+        schemaRef.current = r;
+        setSchemaRes(r);
+      }
+      return is;
+    },
+    [validateSchema],
+  );
   const scheduleValidate = useCallback(() => {
     clearTimeout(validateTimer.current);
     validateTimer.current = setTimeout(() => {
@@ -245,12 +280,43 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
     setFmtDirty(false);
   };
 
-  const changeView = async (v: "raw" | "formatted") => {
-    if (v === "raw") {
+  const changeView = async (v: "raw" | "formatted" | "visual") => {
+    if (v !== "formatted") {
       await foldIntoRaw();
       if (fmtDirtyRef.current) return; // a dobra foi interrompida (edição no meio): fica no formatado
     }
+    if (v === "visual") setVisualText(editor.current?.getText() ?? "");
     setView(v);
+  };
+  // o modo visual é só de JSON
+  useEffect(() => {
+    if (view === "visual" && fmt !== "json") setView("raw");
+  }, [view, fmt]);
+  const onRawDocChange = useCallback(() => {
+    scheduleValidate();
+    if (viewRef.current === "visual") setVisualText(editor.current?.getText() ?? "");
+  }, [scheduleValidate]);
+  const applyVisual = useCallback((changes: TextChange[]) => editor.current?.apply(changes), []);
+
+  // problemas de schema como marcas no editor (vermelho: bloquear; amarelo: avisar)
+  const allIssues = useMemo(
+    () => [
+      ...issues,
+      ...(schemaRes?.issues ?? []).map((i) => ({ line: i.line, column: i.column, message: `${i.schema}: ${issueText(i)}`, severity: i.mode === "block" ? ("error" as const) : ("warning" as const) })),
+    ],
+    [issues, schemaRes],
+  );
+  const schemaWarning = (): ReactNode => {
+    const r = schemaRef.current;
+    if (!r || (!(r.issues ?? []).length && !r.parseError) || r.parseError === "syntax") return undefined;
+    return (
+      <p className={cn("flex items-center gap-2 text-xs", r.blocked ? "text-danger" : "text-warning")}>
+        <FileCheck2 className="h-3.5 w-3.5" />
+        {r.blocked
+          ? t("schema.saveBlocked", { n: (r.issues ?? []).length, schema: (r.issues ?? []).find((i) => i.mode === "block")?.schema ?? r.schemas?.[0]?.name ?? "" })
+          : t("schema.saveWarn", { n: (r.issues ?? []).length })}
+      </p>
+    );
   };
 
   // Visualização formatada: editável quando a chave é; salvar daqui grava o
@@ -348,7 +414,9 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           <AlertTriangle className="h-3.5 w-3.5" />
           {t("editor.saveInvalid", { format: formatLabel(fmt), line: is[0].line, message: is[0].message })}
         </p>
-      ) : undefined,
+      ) : (
+        schemaWarning()
+      ),
       actions: [{ label: t("editor.save"), run: async () => void (await doSave(text, kv.modRevision)) }],
     });
   };
@@ -388,7 +456,9 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           <AlertTriangle className="h-3.5 w-3.5" />
           {t("editor.saveInvalid", { format: formatLabel(fmt), line: is[0].line, message: is[0].message })}
         </p>
-      ) : undefined,
+      ) : (
+        schemaWarning()
+      ),
       actions:
         compact !== null
           ? [
@@ -508,6 +578,8 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
       item("discard", t("editor.discard"), discard, { disabled: !dirty }),
       item("viewRaw", `${t("editor.view")}: ${t("editor.viewRaw")}`, () => void changeView("raw"), { disabled: view === "raw" }),
       item("viewFormatted", `${t("editor.view")}: ${t("editor.viewFormatted")}`, () => void changeView("formatted"), { disabled: view === "formatted" }),
+      item("viewVisual", `${t("editor.view")}: ${t("editor.viewVisual")}`, () => void changeView("visual"), { disabled: view === "visual" || fmt !== "json" }),
+      item("schemas", t("schema.forKey"), () => openSchemas(schemaRes?.schemas?.length ? { schemaId: schemaRes.schemas[0].id } : { pattern: path })),
       item("format", t("editor.format"), () => void transform("pretty"), { disabled: !editable || fmt === "text" || view !== "raw" }),
       item("minify", t("editor.minify"), () => void transform("minify"), { disabled: !editable || fmt !== "json" || view !== "raw" }),
       item("undo", t("editor.undo"), () => activeEditor()?.undo(), { keys: "Ctrl+Z", disabled: !editable }),
@@ -561,6 +633,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           items={[
             { label: t("write.duplicate"), icon: <CopyPlus className="h-3.5 w-3.5" />, disabled: readOnlyConn || status !== "ok", onSelect: () => duplicateKey(connId, keyId) },
             { label: t("mvcc.export"), icon: <Download className="h-3.5 w-3.5" />, onSelect: () => void exportVersions(connId, keyId) },
+            { label: t("schema.forKey"), icon: <FileCheck2 className="h-3.5 w-3.5" />, onSelect: () => openSchemas(schemaRes?.schemas?.length ? { schemaId: schemaRes.schemas[0].id } : { pattern: path }) },
             {
               label: t("write.delete"),
               icon: <Trash2 className="h-3.5 w-3.5" />,
@@ -658,14 +731,16 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
                     </select>
                   </label>
                   <ValidationBadge fmt={fmt} issues={issues} label={formatLabel(fmt)} />
+                  <SchemaBadge res={schemaRes} onGoto={(l, c) => activeEditor()?.goto(l, c)} />
                   <div className="mx-1 h-4 w-px bg-line" />
-                  <Segmented<"raw" | "formatted">
+                  <Segmented<"raw" | "formatted" | "visual">
                     label={t("editor.view")}
                     value={view}
                     onChange={(v) => void changeView(v)}
                     options={[
                       { value: "raw", label: t("editor.viewRaw") },
                       { value: "formatted", label: t("editor.viewFormatted") },
+                      ...(fmt === "json" ? [{ value: "visual" as const, label: t("editor.viewVisual") }] : []),
                     ]}
                   />
                   <div className="flex-1" />
@@ -695,12 +770,25 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
                     format={fmt}
                     indent={indent}
                     readOnly={!editable}
-                    issues={issues}
+                    issues={allIssues}
                     keys={keys}
                     onDirtyChange={onDirtyChange}
-                    onDocChange={scheduleValidate}
+                    onDocChange={onRawDocChange}
                     className={cn("h-full", view !== "raw" && "hidden")}
                   />
+                  {view === "visual" && (
+                    <div className="absolute inset-0">
+                      <JsonVisual
+                        text={visualText}
+                        readOnly={!editable}
+                        issues={schemaRes?.issues ?? []}
+                        onChange={applyVisual}
+                        onUndo={() => editor.current?.undo()}
+                        onRedo={() => editor.current?.redo()}
+                        onSave={() => void save()}
+                      />
+                    </div>
+                  )}
                   {view === "formatted" && (
                     <div className="absolute inset-0">
                       {formatted && "text" in formatted ? (
@@ -712,7 +800,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
                           format={fmt}
                           indent={indent}
                           readOnly={!editable}
-                          issues={issues}
+                          issues={allIssues}
                           keys={keys}
                           onDirtyChange={setFmtDirty}
                           onDocChange={scheduleValidate}
@@ -789,6 +877,50 @@ function ValidationBadge({ fmt, issues, label }: { fmt: EditFormat; issues: Issu
       <XCircle className="h-3.5 w-3.5 shrink-0" />
       <span className="truncate">{t("editor.invalid", { line: is.line, message: is.message })}</span>
     </span>
+  );
+}
+
+/** Selo dos schemas da chave: nome, problemas (clicar leva à linha). */
+function SchemaBadge({ res, onGoto }: { res: SchemaResult | null; onGoto: (line: number, column: number) => void }) {
+  const t = useT();
+  const schemas = res?.schemas ?? [];
+  if (!res || !schemas.length) return null;
+  const issues = res.issues ?? [];
+  const names = schemas.map((s) => s.name).join(", ");
+  const broken = schemas.filter((s) => s.error);
+  const label =
+    res.parseError === "syntax"
+      ? t("schema.badgeSyntax", { names })
+      : res.parseError
+        ? t("schema.badgeParse", { names })
+        : issues.length
+          ? t("schema.badgeIssues", { n: issues.length, names })
+          : t("schema.badgeOk", { names });
+  const tone = res.parseError === "syntax" ? "text-muted" : res.blocked ? "text-danger" : issues.length || res.parseError ? "text-warning" : "text-success";
+  return (
+    <DropdownMenu
+      trigger={
+        <button type="button" className={cn("flex max-w-[min(360px,35%)] min-w-0 items-center gap-1 rounded px-1 text-xs hover:bg-surface-hover", tone)} data-schema-badge>
+          <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{label}</span>
+        </button>
+      }
+      items={[
+        ...issues.slice(0, 30).map((i) => ({
+          label: `${pointerText(i.pointer)} — ${issueText(i)}`,
+          icon: i.mode === "block" ? <XCircle className="h-3.5 w-3.5 text-danger" /> : <AlertTriangle className="h-3.5 w-3.5 text-warning" />,
+          onSelect: () => onGoto(i.line, i.column),
+        })),
+        ...(res.parseError && res.parseError !== "syntax" ? [{ label: res.parseError, icon: <AlertTriangle className="h-3.5 w-3.5 text-warning" />, disabled: true, onSelect: () => {} }] : []),
+        ...broken.map((s) => ({ label: t("schema.broken", { name: s.name }), icon: <XCircle className="h-3.5 w-3.5 text-danger" />, onSelect: () => openSchemas({ schemaId: s.id }) })),
+        ...schemas.map((s, i) => ({
+          label: t("schema.openOne", { name: s.name, mode: t(s.mode === "block" ? "schema.mode.block" : "schema.mode.warn") }),
+          icon: <FileCheck2 className="h-3.5 w-3.5" />,
+          separatorBefore: i === 0 && (issues.length > 0 || broken.length > 0 || !!res.parseError),
+          onSelect: () => openSchemas({ schemaId: s.id }),
+        })),
+      ]}
+    />
   );
 }
 

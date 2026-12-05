@@ -17,6 +17,13 @@ export interface CodeEditorHandle {
   openSearch: () => void;
   undo: () => void;
   redo: () => void;
+  /**
+   * Aplica trocas com posições no texto de getText() (modo visual), como
+   * uma edição só (desfazível).
+   */
+  apply: (changes: { from: number; to: number; insert: string }[]) => void;
+  /** Leva o cursor para a linha/coluna (1 em diante; coluna em UTF-16). */
+  goto: (line: number, column: number) => void;
 }
 
 interface Props {
@@ -28,7 +35,7 @@ interface Props {
   format: EditFormat;
   indent: string;
   readOnly?: boolean;
-  issues?: Issue[];
+  issues?: (Issue & { severity?: "error" | "warning" })[];
   /** Atalhos extras (salvar, formatar…), com precedência sobre os padrões. */
   keys?: KeyBinding[];
   onDirtyChange?: (dirty: boolean) => void;
@@ -136,6 +143,27 @@ export function CodeEditor({ ref, initial, original, format, indent, readOnly, i
     },
     redo: () => {
       if (view.current) redo(view.current);
+    },
+    apply: (changes) => {
+      const v = view.current;
+      if (!v || !changes.length) return;
+      const sep = lineSep.current;
+      // Com CRLF, o texto de getText() tem 2 caracteres por quebra e o
+      // documento do CodeMirror tem 1: converte as posições e as quebras.
+      const text = sep === "\r\n" ? v.state.sliceDoc() : "";
+      const pos = (off: number) => (sep === "\r\n" ? off - (text.slice(0, off).match(/\r\n/g)?.length ?? 0) : off);
+      v.dispatch({
+        changes: changes.map((c) => ({ from: pos(c.from), to: pos(c.to), insert: sep ? c.insert.replace(/\r?\n/g, sep) : c.insert })),
+        userEvent: "input",
+      });
+    },
+    goto: (line, column) => {
+      const v = view.current;
+      if (!v) return;
+      const l = v.state.doc.line(Math.min(Math.max(line, 1), v.state.doc.lines));
+      const at = Math.min(l.from + Math.max(column - 1, 0), l.to);
+      v.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+      v.focus();
     },
   }));
 

@@ -324,8 +324,8 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 ## 15. Diferenciais adicionais
 
 > Recursos que não estavam no escopo original, mas elevam bastante o produto.
-- [ ] **15.1** **JSON Visual Editor** — editor visual para navegar e modificar estruturas JSON sem editar o texto; alternar entre modo visual e modo código. `E15`
-- [ ] **15.2** **Validação por Schema** — cadastrar JSON Schemas para validar configurações armazenadas no etcd; identificar campos obrigatórios, tipos incorretos e propriedades inválidas. `E15`
+- [x] **15.1** **JSON Visual Editor** — editor visual para navegar e modificar estruturas JSON sem editar o texto; alternar entre modo visual e modo código. `E15`
+- [x] **15.2** **Validação por Schema** — cadastrar JSON Schemas para validar configurações armazenadas no etcd; identificar campos obrigatórios, tipos incorretos e propriedades inválidas. `E15`
 - [ ] **15.3** **Dependency Viewer** — visualização gráfica de dependências entre configurações; relacionamentos entre serviços, aplicações e componentes. `E17`
 - [x] **15.4** **Audit Trail** — registro local de operações do usuário: criação, alteração, exclusão, importação, exportação e sincronização. `E5`
 - [ ] **15.5** **Automação de operações** — rotinas reutilizáveis para operações recorrentes, como exportação, comparação de ambientes e sincronização de prefixos. `E17`

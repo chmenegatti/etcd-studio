@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Archive, ArchiveRestore } from "lucide-react";
+import { Archive, ArchiveRestore, FileCheck2 } from "lucide-react";
+import { openSchemas } from "@/features/schemas/open";
 import { backupConfig, restoreConfig } from "@/features/transfer/transfer-actions";
 import { FolderOpen, LayoutTemplate } from "lucide-react";
 import * as AppService from "@bindings/service/appservice";
@@ -161,6 +162,15 @@ export function SettingsTab() {
       </Section>
 
       <ShortcutsSection Section={Section} />
+
+      <Section title={t("tabs.schemas")}>
+        <Row label={t("tabs.schemas")} hint={t("settings.schemas.hint")}>
+          <Button onClick={() => openSchemas()}>
+            <FileCheck2 className="h-4 w-4" />
+            {t("settings.schemas.open")}
+          </Button>
+        </Row>
+      </Section>
 
       <Section title={t("settings.backup")}>
         <Row label={t("settings.backup")} hint={t("settings.backup.hint")}>

@@ -177,12 +177,12 @@ export function tabExtensions(pref: string): Extension[] {
 }
 
 /** Erros do backend (linha/coluna 1-based) → diagnósticos do CodeMirror. */
-export function diagnosticsOf(state: EditorState, issues: Issue[]): Diagnostic[] {
+export function diagnosticsOf(state: EditorState, issues: (Issue & { severity?: "error" | "warning" })[]): Diagnostic[] {
   const doc = state.doc;
   return issues.map((is) => {
     const line = doc.line(Math.min(Math.max(is.line || doc.lines, 1), doc.lines));
     const from = Math.min(line.from + Math.max((is.column || 1) - 1, 0), line.to);
     const to = Math.min(from + 1, line.to);
-    return { from, to: Math.max(to, from), severity: "error", message: is.message };
+    return { from, to: Math.max(to, from), severity: is.severity ?? "error", message: is.message };
   });
 }

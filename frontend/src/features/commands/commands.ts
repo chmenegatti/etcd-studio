@@ -22,6 +22,7 @@ import { createKey } from "@/features/explorer/write-actions";
 import { nodeOfRow, selectedSources } from "@/features/batch/batch-actions";
 import { backupConfig, restoreConfig, useImportDialog } from "@/features/transfer/transfer-actions";
 import { canDetach, detachTab, isDetachedWindow } from "@/features/windows/detach";
+import { openSchemas } from "@/features/schemas/open";
 
 /**
  * Comando global: aparece na palette e pode ter atalho (personalizável).
@@ -91,6 +92,7 @@ export const commandDefs: CommandDef[] = [
     },
   },
   { id: "search.open", title: "shortcut.search", category: "cmd.cat.search", keys: "Ctrl+Shift+F", welcome: true, run: () => openSearch() },
+  { id: "schemas.open", title: "cmd.schemas", category: "cmd.cat.general", mainOnly: true, run: () => openSchemas() },
   {
     id: "terminal.open",
     title: "cmd.terminal",

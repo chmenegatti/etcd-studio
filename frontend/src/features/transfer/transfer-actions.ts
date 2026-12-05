@@ -1,3 +1,4 @@
+import { useSchemas } from "@/stores/schemas";
 import { create } from "zustand";
 import { Dialogs, Events, type CancellablePromise } from "@wailsio/runtime";
 import * as TransferService from "@bindings/service/transferservice";
@@ -156,7 +157,7 @@ export async function restoreConfig() {
     danger: true,
     onConfirm: async () => {
       const n = await TransferService.RestoreConfig(path);
-      await Promise.all([useSettings.getState().load(), useConnections.getState().load()]);
+      await Promise.all([useSettings.getState().load(), useConnections.getState().load(), useSchemas.getState().load().catch(() => {})]);
       useExplorer.setState({ trees: {} }); // favoritos e fixadas recarregam ao abrir
       useActivity.getState().notify("success", t("settings.backup.restored", { n }), path);
     },

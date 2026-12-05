@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, ArrowRight, CheckCircle2, CircleSlash, Loader2, MinusCircle, PlusCircle, RefreshCw, XCircle } from "lucide-react";
-import type { Change, Result } from "@bindings/batch/models";
+import { AlertTriangle, ArrowRight, CheckCircle2, CircleSlash, FileCheck2, Loader2, MinusCircle, PlusCircle, RefreshCw, XCircle } from "lucide-react";
+import type { Change, Result, SchemaMark } from "@bindings/batch/models";
+import { issueText, pointerText } from "@/features/schemas/text";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -128,6 +129,17 @@ function Body() {
               </div>
             )}
             {preview.kind === "sync" && <p className="text-xs text-muted">{t("batch.syncNote")}</p>}
+            {(preview.schemaBlocked > 0 || preview.schemaWarnings > 0) && (
+              <p className={cn("flex items-center gap-2 text-xs", preview.schemaBlocked ? "text-danger" : "text-warning")} data-schema-summary>
+                <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
+                {[
+                  preview.schemaBlocked ? t("batch.schemaBlocked", { n: preview.schemaBlocked }) : "",
+                  preview.schemaWarnings ? t("batch.schemaWarnings", { n: preview.schemaWarnings }) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
             <ChangeList rows={preview.changes ?? []} />
             {preview.truncated && <p className="text-xs text-faint">{t("batch.truncated", { shown: preview.changes?.length ?? 0, total: preview.counts.total })}</p>}
             {nothing && <p className="text-xs text-warning">{t("batch.nothing")}</p>}
@@ -232,11 +244,27 @@ function ChangeList({ rows }: { rows: Change[] }) {
             <div key={it.key} className="absolute inset-x-0 flex items-center gap-3 px-3 text-xs" style={{ top: it.start, height: ROW }}>
               <span className={cn("w-32 shrink-0 font-medium", actionStyle[c.action])}>{label}</span>
               <Path c={c} />
+              {c.schema && <SchemaMarkView m={c.schema} />}
             </div>
           );
         })}
       </div>
     </div>
+  );
+}
+
+function SchemaMarkView({ m }: { m: SchemaMark }) {
+  const t = useT();
+  const first = m.first ? `${pointerText(m.first.pointer)} — ${issueText(m.first)}` : (m.parseError ?? "");
+  return (
+    <span
+      className={cn("flex max-w-[45%] shrink-0 items-center gap-1 truncate", m.block ? "text-danger" : "text-warning")}
+      title={`${(m.schemas ?? []).join(", ")}\n${first}${m.issues > 1 ? `\n${t("batch.schemaMore", { n: m.issues - 1 })}` : ""}`}
+      data-schema-mark
+    >
+      <FileCheck2 className="h-3 w-3 shrink-0" />
+      <span className="truncate">{first}</span>
+    </span>
   );
 }
 

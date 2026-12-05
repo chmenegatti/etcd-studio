@@ -46,6 +46,9 @@ func (p Paths) SearchesFile() string { return filepath.Join(p.ConfigDir, "search
 // TerminalFile guarda o histórico (sem valores de put) e os favoritos do terminal.
 func (p Paths) TerminalFile() string { return filepath.Join(p.ConfigDir, "terminal.json") }
 
+// SchemasFile guarda os JSON Schemas cadastrados e as regras de associação.
+func (p Paths) SchemasFile() string { return filepath.Join(p.ConfigDir, "schemas.json") }
+
 // KnownHostsFile guarda as chaves de host SSH confirmadas no app.
 func (p Paths) KnownHostsFile() string { return filepath.Join(p.ConfigDir, "known_hosts") }
 
