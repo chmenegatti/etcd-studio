@@ -398,7 +398,7 @@ func (s *TransferService) PlanImport(ctx context.Context, connID string, req Imp
 	} else if req.Parse.Prefix != "" && kind != transfer.KindStudio {
 		p.Summary += " → " + req.Parse.Prefix
 	}
-	return s.batch.store(connID, p), nil
+	return s.batch.store(ctx, connID, p)
 }
 
 // ---- backup das configurações do app ---------------------------------------

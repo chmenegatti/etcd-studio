@@ -102,6 +102,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   const [visualText, setVisualText] = useState("");
   /** Validação pelos JSON Schemas da chave (null: ainda não validou). */
   const [schemaRes, setSchemaRes] = useState<SchemaResult | null>(null);
+  const schemaSeq = useRef(0);
   const schemaRef = useRef<SchemaResult | null>(null);
   const [formatted, setFormatted] = useState<{ text: string } | { error: string } | null>(null);
   const [outside, setOutside] = useState<null | "changed" | "changedDirty" | "deletedDirty">(null);
@@ -207,8 +208,12 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   // Validação com atraso enquanto digita.
   const validateSchema = useCallback(
     async (text: string, f: EditFormat) => {
+      const seq = ++schemaSeq.current;
       try {
         const r = await SchemaService.Validate(connId, keyId, f === "text" ? "" : f, text);
+        // uma validação mais nova já foi pedida: esta resposta (lenta) tem
+        // posições de um texto antigo
+        if (seq !== schemaSeq.current) return;
         schemaRef.current = r;
         setSchemaRes(r);
       } catch {
@@ -228,6 +233,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
       setIssues(is);
       if (!is.length) await validateSchema(text, f);
       else if (schemaRef.current) {
+        schemaSeq.current++; // descarta uma validação de schema ainda em voo
         // sintaxe inválida: os problemas de schema antigos já não valem
         const r = { ...schemaRef.current, issues: [], blocked: false, parseError: "syntax" };
         schemaRef.current = r;

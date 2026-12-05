@@ -141,7 +141,11 @@ func (s *EditService) Duplicate(ctx context.Context, connID, keyID, dstPath stri
 	if err := explorer.ValidateNewKey(dstPath, sep(sess)); err != nil {
 		return explorer.WriteResult{}, err
 	}
-	res, err := explorer.Duplicate(ctx, sess.KV, key, dstPath)
+	var check func([]byte) error
+	if s.schemaCheck != nil {
+		check = func(v []byte) error { return s.schemaCheck(sess, dstPath, v) }
+	}
+	res, err := explorer.DuplicateChecked(ctx, sess.KV, key, dstPath, check)
 	if err != nil {
 		return res, wrapRead(err)
 	}

@@ -20,48 +20,67 @@ func ValidPattern(p string) bool {
 }
 
 // Match diz se a chave casa com o padrão (sep: separador da conexão).
+// Programação dinâmica sobre (posição no padrão, posição na chave): cada par
+// é resolvido uma vez, então vários `*`/`**` não explodem em combinações.
 func Match(pattern, key string, sep byte) bool {
-	return match(pattern, key, sep)
+	m := matcher{p: pattern, s: key, sep: sep, memo: map[[2]int]bool{}}
+	return m.match(0, 0)
 }
 
-func match(p, s string, sep byte) bool {
-	for len(p) > 0 {
+type matcher struct {
+	p, s string
+	sep  byte
+	memo map[[2]int]bool
+}
+
+func (m *matcher) match(pi, si int) bool {
+	k := [2]int{pi, si}
+	if v, ok := m.memo[k]; ok {
+		return v
+	}
+	v := m.step(pi, si)
+	m.memo[k] = v
+	return v
+}
+
+func (m *matcher) step(pi, si int) bool {
+	p, s := m.p, m.s
+	for pi < len(p) {
 		switch {
-		case strings.HasPrefix(p, "**"):
-			rest := p[2:]
+		case strings.HasPrefix(p[pi:], "**"):
+			rest := pi + 2
 			// "**/" também casa com zero segmentos ("/a/**/b" casa "/a/b")
-			if len(rest) > 0 && rest[0] == sep && match(rest[1:], s, sep) {
+			if rest < len(p) && p[rest] == m.sep && m.match(rest+1, si) {
 				return true
 			}
-			for i := 0; i <= len(s); i++ {
-				if match(rest, s[i:], sep) {
+			for i := si; i <= len(s); i++ {
+				if m.match(rest, i) {
 					return true
 				}
 			}
 			return false
-		case p[0] == '*':
-			rest := p[1:]
-			for i := 0; i <= len(s); i++ {
-				if match(rest, s[i:], sep) {
+		case p[pi] == '*':
+			for i := si; i <= len(s); i++ {
+				if m.match(pi+1, i) {
 					return true
 				}
-				if i < len(s) && s[i] == sep {
+				if i < len(s) && s[i] == m.sep {
 					return false
 				}
 			}
 			return false
-		case p[0] == '?':
-			if len(s) == 0 || s[0] == sep {
+		case p[pi] == '?':
+			if si >= len(s) || s[si] == m.sep {
 				return false
 			}
-			_, n := utf8.DecodeRuneInString(s)
-			p, s = p[1:], s[n:]
+			_, n := utf8.DecodeRuneInString(s[si:])
+			pi, si = pi+1, si+n
 		default:
-			if len(s) == 0 || p[0] != s[0] {
+			if si >= len(s) || p[pi] != s[si] {
 				return false
 			}
-			p, s = p[1:], s[1:]
+			pi, si = pi+1, si+1
 		}
 	}
-	return len(s) == 0
+	return si == len(s)
 }

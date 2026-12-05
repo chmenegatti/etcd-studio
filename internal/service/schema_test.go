@@ -110,8 +110,8 @@ func TestSchemaService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pv := b.store("prod", p)
-	if pv.SchemaBlocked != 1 || pv.SchemaWarnings != 1 || pv.Counts.Skip != 1 || pv.Counts.Create != 2 {
+	pv, err := b.store(ctx, "prod", p)
+	if err != nil || pv.SchemaBlocked != 1 || pv.SchemaWarnings != 1 || pv.Counts.Skip != 1 || pv.Counts.Create != 2 {
 		t.Fatalf("prévia %+v", pv)
 	}
 	if c := pv.Changes[0]; c.Key != "/svc/c" || c.Reason != batch.ReasonSchema || c.Schema == nil || !c.Schema.Block || c.Schema.First.Code != "type" {
@@ -119,6 +119,34 @@ func TestSchemaService(t *testing.T) {
 	}
 	if c := pv.Changes[1]; c.Key != "/svc/d" || c.Schema == nil || c.Schema.Block || c.Schema.Issues != 1 {
 		t.Fatalf("aviso %+v", c)
+	}
+
+	// duplicar para dentro do schema: o valor da origem é validado
+	if _, err := edit.Duplicate(ctx, "dev", explorer.ID("/outra"), "/svc/copia"); domain.CodeOf(err) != domain.CodeSchemaInvalid {
+		t.Fatalf("duplicar bloqueado %v", err)
+	}
+	if _, err := edit.Duplicate(ctx, "dev", explorer.ID("/svc/a"), "/svc/a2"); err != nil {
+		t.Fatalf("duplicar válido %v", err)
+	}
+
+	// mover/renomear para dentro do schema: lê a origem e pula a inválida
+	sess = m.Get("dev")
+	p, err = batch.PlanMove(ctx, sess.KV, []batch.Source{{ID: explorer.ID("/outra")}, {ID: explorer.ID("/svc/a2")}},
+		func(k string) string {
+			if k == "/outra" {
+				return "/svc/outra"
+			}
+			return "/svc/a3"
+		}, batch.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pv, err = b.store(ctx, "dev", p)
+	if err != nil || pv.SchemaBlocked != 1 || pv.Counts.Create != 1 {
+		t.Fatalf("mover %+v %v", pv, err)
+	}
+	if c := pv.Changes[0]; c.Key != "/svc/outra" || c.Reason != batch.ReasonSchema || c.Schema.ParseError == "" && c.Schema.Issues == 0 {
+		t.Fatalf("mover pulada %+v", c)
 	}
 
 	// arquivo trocado por fora (restauração de backup): recarrega

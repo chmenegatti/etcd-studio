@@ -144,13 +144,36 @@ func addAll(c *jsonschema.Compiler, list []Schema, skip string) {
 	}
 }
 
-// Set troca a lista de schemas e recompila todos.
+// Set troca a lista de schemas e recompila todos, num compilador só (cada
+// documento é lido e processado uma vez, e os $ref entre eles são resolvidos
+// do cache do compilador).
 func (r *Registry) Set(list []Schema) {
 	compiled, errs := map[string]*jsonschema.Schema{}, map[string]string{}
+	c := newCompiler()
+	ok := map[string]bool{}
 	for _, s := range list {
-		sch, err := compile(list, s)
+		if len(s.Text) > MaxSchemaSize {
+			errs[s.ID] = fmt.Sprintf("schema maior que %d bytes", MaxSchemaSize)
+			continue
+		}
+		doc, err := jsonschema.UnmarshalJSON(strings.NewReader(s.Text))
 		if err != nil {
-			errs[s.ID] = err.Error()
+			errs[s.ID] = fmt.Errorf("o schema não é JSON válido: %w", err).Error()
+			continue
+		}
+		if err := c.AddResource(urlOf(s.ID), doc); err != nil {
+			errs[s.ID] = cleanErr(err).Error()
+			continue
+		}
+		ok[s.ID] = true
+	}
+	for _, s := range list {
+		if !ok[s.ID] {
+			continue
+		}
+		sch, err := c.Compile(urlOf(s.ID))
+		if err != nil {
+			errs[s.ID] = cleanErr(err).Error()
 			continue
 		}
 		compiled[s.ID] = sch
@@ -158,6 +181,17 @@ func (r *Registry) Set(list []Schema) {
 	r.mu.Lock()
 	r.schemas, r.compiled, r.errs = append([]Schema(nil), list...), compiled, errs
 	r.mu.Unlock()
+}
+
+// Errors devolve o erro de compilação de cada schema que não compila.
+func (r *Registry) Errors() map[string]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make(map[string]string, len(r.errs))
+	for k, v := range r.errs {
+		out[k] = v
+	}
+	return out
 }
 
 // compile compila s no contexto dos outros schemas (para os $ref).
@@ -281,7 +315,8 @@ func validateWith(res Result, compiled map[string]*jsonschema.Schema, value []by
 		res.ParseError = fmt.Sprintf("valor maior que %d MB: não validado", MaxValueSize>>20)
 		return res
 	}
-	inst, pos, err := parseInstance(value, hint)
+	inst, locate, err := parseInstance(value, hint)
+	var pos map[string]position // calculadas só se houver problema
 	if err != nil {
 		res.ParseError = err.Error()
 		// um valor que nem é JSON/YAML não passa num schema em modo bloquear
@@ -302,17 +337,22 @@ func validateWith(res Result, compiled map[string]*jsonschema.Schema, value []by
 		if err == nil || !errors.As(err, &ve) {
 			continue
 		}
+		// um schema em modo bloquear recusa mesmo se os problemas dele
+		// passarem do teto (os de outro schema podem ter enchido a lista)
+		if ref.Mode == ModeBlock {
+			res.Blocked = true
+		}
 		for _, leaf := range leaves(ve) {
 			if len(res.Issues) >= MaxIssues {
 				res.Truncated = true
 				break
 			}
+			if pos == nil {
+				pos = locate()
+			}
 			is := issueOf(leaf, pos)
 			is.SchemaID, is.Schema, is.Mode = ref.ID, ref.Name, ref.Mode
 			res.Issues = append(res.Issues, is)
-			if ref.Mode == ModeBlock {
-				res.Blocked = true
-			}
 		}
 	}
 	sort.SliceStable(res.Issues, func(i, j int) bool {
@@ -326,15 +366,16 @@ func validateWith(res Result, compiled map[string]*jsonschema.Schema, value []by
 }
 
 // parseInstance lê o valor como JSON ou YAML (com as posições de cada
-// ponteiro). Números ficam como json.Number (sem perder precisão).
-func parseInstance(value []byte, hint string) (any, map[string]position, error) {
+// ponteiro, calculadas sob demanda). Números ficam como json.Number (sem
+// perder precisão).
+func parseInstance(value []byte, hint string) (any, func() map[string]position, error) {
 	text := string(value)
-	asJSON := func() (any, map[string]position, error) {
+	asJSON := func() (any, func() map[string]position, error) {
 		v, err := jsonschema.UnmarshalJSON(bytes.NewReader(value))
 		if err != nil {
 			return nil, nil, fmt.Errorf("JSON inválido: %w", err)
 		}
-		return v, locateJSON(text), nil
+		return v, func() map[string]position { return locateJSON(text) }, nil
 	}
 	switch {
 	case hint == FormatJSON:
@@ -361,7 +402,7 @@ func parseInstance(value []byte, hint string) (any, map[string]position, error) 
 		if err != nil {
 			return nil, nil, err
 		}
-		return inst, locateYAML(text, &doc), nil
+		return inst, func() map[string]position { return locateYAML(text, &doc) }, nil
 	}
 	return nil, nil, fmt.Errorf("formato %q não é validado por schema (só JSON e YAML)", hint)
 }

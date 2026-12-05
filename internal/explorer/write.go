@@ -169,6 +169,13 @@ func Delete(ctx context.Context, w Writer, key string, expect int64) (WriteResul
 // Duplicate copia o valor de src para dst (nova chave, sem lease). Os
 // bytes vão como estão: binário também se duplica.
 func Duplicate(ctx context.Context, w Writer, src, dst string) (WriteResult, error) {
+	return DuplicateChecked(ctx, w, src, dst, nil)
+}
+
+// DuplicateChecked é Duplicate com uma verificação do valor lido antes de
+// gravar (schema do destino). A transação compara a mod_revision lida, então
+// o valor verificado é o que é gravado.
+func DuplicateChecked(ctx context.Context, w Writer, src, dst string, check func(value []byte) error) (WriteResult, error) {
 	if src == dst {
 		return WriteResult{}, domain.NewError(domain.CodeInvalidArgument, "origem e destino iguais")
 	}
@@ -182,6 +189,11 @@ func Duplicate(ctx context.Context, w Writer, src, dst string) (WriteResult, err
 			return WriteResult{}, domain.NewError(domain.CodeNotFound, "chave de origem não encontrada").WithDetail("key", disp)
 		}
 		kv := cur.Kvs[0]
+		if check != nil {
+			if err := check(kv.Value); err != nil {
+				return WriteResult{}, err
+			}
+		}
 		resp, err := w.Txn(ctx).
 			If(clientv3.Compare(clientv3.ModRevision(src), "=", kv.ModRevision),
 				clientv3.Compare(clientv3.CreateRevision(dst), "=", 0)).

@@ -87,12 +87,12 @@ func (s *SchemaService) List(ctx context.Context) ([]SchemaView, error) {
 }
 
 func (s *SchemaService) views(list []schema.Schema) []SchemaView {
+	// os erros vêm da última compilação do registro (recompilar cada um
+	// aqui custaria n compilações com n documentos cada)
+	errs := s.reg.Errors()
 	out := make([]SchemaView, len(list))
 	for i, sc := range list {
-		out[i] = SchemaView{Schema: sc}
-		if err := s.reg.Check(sc); err != nil {
-			out[i].Error = err.Error()
-		}
+		out[i] = SchemaView{Schema: sc, Error: errs[sc.ID]}
 	}
 	return out
 }
@@ -330,21 +330,28 @@ func SchemaWriteCheck(s *SchemaService) func(sess *etcd.Session, key string, val
 }
 
 // SchemaPlanCheck devolve a verificação dos valores de um lote (importar,
-// restaurar, sincronizar) para o Change Preview.
-func SchemaPlanCheck(s *SchemaService) func(sess *etcd.Session, key string, value []byte) *batch.SchemaMark {
-	return func(sess *etcd.Session, key string, value []byte) *batch.SchemaMark {
-		res := s.check(sess, key, value)
-		if len(res.Issues) == 0 && res.ParseError == "" || len(res.Schemas) == 0 {
-			return nil
+// restaurar, sincronizar, mover/renomear) para o Change Preview.
+func SchemaPlanCheck(s *SchemaService) func(sess *etcd.Session) batch.SchemaCheck {
+	return func(sess *etcd.Session) batch.SchemaCheck {
+		s.fresh() // uma vez por prévia, não por linha
+		env, sp := string(sess.Conn.Environment), sep(sess)
+		return batch.SchemaCheck{
+			Applies: func(key string) bool { return len(s.reg.Match(sess.Conn.ID, env, key, sp)) > 0 },
+			Check: func(key string, value []byte) *batch.SchemaMark {
+				res := s.reg.Validate(sess.Conn.ID, env, key, sp, value, "")
+				if len(res.Issues) == 0 && res.ParseError == "" && !res.Blocked || len(res.Schemas) == 0 {
+					return nil
+				}
+				m := &batch.SchemaMark{Issues: len(res.Issues), Block: res.Blocked, ParseError: res.ParseError}
+				for _, r := range res.Schemas {
+					m.Schemas = append(m.Schemas, r.Name)
+				}
+				if len(res.Issues) > 0 {
+					f := res.Issues[0]
+					m.First = &f
+				}
+				return m
+			},
 		}
-		m := &batch.SchemaMark{Issues: len(res.Issues), Block: res.Blocked, ParseError: res.ParseError}
-		for _, r := range res.Schemas {
-			m.Schemas = append(m.Schemas, r.Name)
-		}
-		if len(res.Issues) > 0 {
-			f := res.Issues[0]
-			m.First = &f
-		}
-		return m
 	}
 }

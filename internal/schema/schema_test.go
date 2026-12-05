@@ -1,8 +1,10 @@
 package schema
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMatch(t *testing.T) {
@@ -147,5 +149,70 @@ func TestRulesAndCompile(t *testing.T) {
 	res, err := r.Test(Schema{Name: "rascunho", Text: `{"type":"string"}`}, []byte(`1`), "")
 	if err != nil || len(res.Issues) != 1 || res.Issues[0].Code != "type" {
 		t.Fatalf("test %+v %v", res, err)
+	}
+}
+
+func TestMatchNoBlowup(t *testing.T) {
+	key := "/" + strings.Repeat("a/", 300) + "y"
+	start := time.Now()
+	if Match("/**/**/**/**/**/x", key, '/') {
+		t.Fatal("não devia casar")
+	}
+	if !Match("/**/**/**/**/**/y", key, '/') {
+		t.Fatal("devia casar")
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("lento demais: %v", d)
+	}
+}
+
+func TestBlockPastIssueCap(t *testing.T) {
+	r := NewRegistry()
+	// "a" (avisar) gera mais que MaxIssues problemas antes do "b" (bloquear)
+	r.Set([]Schema{
+		{ID: "a", Name: "Avisa", Text: `{"type":"array","items":{"type":"string"}}`, Mode: ModeWarn, Rules: []Rule{{Pattern: "/k"}}},
+		{ID: "b", Name: "Bloqueia", Text: `{"type":"array","maxItems":1}`, Mode: ModeBlock, Rules: []Rule{{Pattern: "/k"}}},
+		{ID: "c", Name: "Usa b", Text: `{"$ref":"b.json"}`, Mode: ModeWarn, Rules: []Rule{{Pattern: "/z"}}},
+	})
+	big := "[" + strings.TrimSuffix(strings.Repeat("1,", MaxIssues+50), ",") + "]"
+	res := r.Validate("c", "dev", "/k", '/', []byte(big), "json")
+	if !res.Truncated || len(res.Issues) != MaxIssues || !res.Blocked {
+		t.Fatalf("teto %v %d %v", res.Truncated, len(res.Issues), res.Blocked)
+	}
+	if e := r.Errors(); len(e) != 0 {
+		t.Fatalf("erros %+v", e)
+	}
+	if res := r.Validate("c", "dev", "/z", '/', []byte(`[1,2]`), ""); len(res.Issues) != 1 || res.Issues[0].Code != "max_items" {
+		t.Fatalf("ref %+v", res)
+	}
+}
+
+func TestLocateLinear(t *testing.T) {
+	// JSON compacto grande numa linha só: as posições saem em tempo linear
+	var b strings.Builder
+	b.WriteString(`{"items":[`)
+	n := 200000
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(`{"é":1}`)
+	}
+	b.WriteString(`]}`)
+	text := b.String()
+	start := time.Now()
+	pos := locateJSON(text)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("lento: %v", d)
+	}
+	last := pos[Pointer([]string{"items", strconv.Itoa(n - 1), "é"})]
+	// coluna em UTF-16: "é" conta 1, igual ao byte count menos os bytes extras
+	want := 1 + strings.LastIndex(text, `1}]}`) - (strings.Count(text, "é") - 0)
+	if last.line != 1 || last.col != want {
+		t.Fatalf("posição %+v want col %d", last, want)
+	}
+	ml := locateJSON("{\n  \"a\": [\n    \"😀x\", 2\n  ]\n}")
+	if p := ml["/a/1"]; p.line != 3 || p.col != 12 {
+		t.Fatalf("multilinha %+v", p)
 	}
 }

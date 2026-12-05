@@ -20,6 +20,8 @@ type position struct {
 	keyLine, keyCol int // 0 quando não é membro de objeto
 }
 
+var pointerEsc = strings.NewReplacer("~", "~0", "/", "~1")
+
 // Pointer monta o JSON Pointer (RFC 6901) de um caminho.
 func Pointer(path []string) string {
 	if len(path) == 0 {
@@ -28,27 +30,12 @@ func Pointer(path []string) string {
 	var b strings.Builder
 	for _, p := range path {
 		b.WriteByte('/')
-		b.WriteString(strings.NewReplacer("~", "~0", "/", "~1").Replace(p))
+		if strings.ContainsAny(p, "~/") {
+			p = pointerEsc.Replace(p)
+		}
+		b.WriteString(p)
 	}
 	return b.String()
-}
-
-// lineCol converte um deslocamento em bytes em linha e coluna (UTF-16).
-func lineCol(text string, off int) (int, int) {
-	if off > len(text) {
-		off = len(text)
-	}
-	line := 1 + strings.Count(text[:off], "\n")
-	start := strings.LastIndexByte(text[:off], '\n') + 1
-	return line, 1 + utf16Len(text[start:off])
-}
-
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		n += len(utf16.Encode([]rune{r}))
-	}
-	return n
 }
 
 // locateJSON mapeia cada ponteiro para a posição do valor (texto JSON já
@@ -64,6 +51,31 @@ type jsonLocator struct {
 	s   string
 	i   int
 	out map[string]position
+	// cursor de linha/coluna: as posições pedidas só avançam, então cada
+	// byte é contado uma vez (recontar do início seria quadrático)
+	at, line, col int
+}
+
+// lineCol devolve linha e coluna (UTF-16) do deslocamento off >= o último pedido.
+func (l *jsonLocator) lineCol(off int) (int, int) {
+	if off > len(l.s) {
+		off = len(l.s)
+	}
+	if l.line == 0 {
+		l.line = 1
+	}
+	for l.at < off {
+		r, n := utf8.DecodeRuneInString(l.s[l.at:])
+		if r == '\n' {
+			l.line, l.col = l.line+1, 0
+		} else if r >= 0x10000 {
+			l.col += 2
+		} else {
+			l.col++
+		}
+		l.at += n
+	}
+	return l.line, l.col + 1
 }
 
 func (l *jsonLocator) ws() {
@@ -77,10 +89,10 @@ func (l *jsonLocator) value(path []string, keyOff int) {
 		return
 	}
 	p := position{}
-	p.line, p.col = lineCol(l.s, l.i)
 	if keyOff >= 0 {
-		p.keyLine, p.keyCol = lineCol(l.s, keyOff)
+		p.keyLine, p.keyCol = l.lineCol(keyOff)
 	}
+	p.line, p.col = l.lineCol(l.i)
 	l.out[Pointer(path)] = p
 	switch l.s[l.i] {
 	case '{':

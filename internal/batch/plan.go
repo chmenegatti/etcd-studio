@@ -9,7 +9,6 @@ package batch
 import (
 	"bytes"
 	"context"
-	"etcdstudio/internal/schema"
 	"strconv"
 	"strings"
 
@@ -17,6 +16,7 @@ import (
 
 	"etcdstudio/internal/domain"
 	"etcdstudio/internal/explorer"
+	"etcdstudio/internal/schema"
 )
 
 // Ações de uma mudança.
@@ -92,32 +92,73 @@ type SchemaMark struct {
 	ParseError string `json:"parseError,omitempty"`
 }
 
-// Annotate valida os valores a gravar (criar/alterar com valor conhecido:
-// importar, restaurar, sincronizar) e marca as linhas; as recusadas por um
+// SchemaCheck é a validação por schema usada nas prévias: Applies diz se a
+// chave tem schema (para só ler valores que serão validados) e Check valida.
+type SchemaCheck struct {
+	Applies func(key string) bool
+	Check   func(key string, value []byte) *SchemaMark
+}
+
+// Annotate valida os valores a gravar e marca as linhas; as recusadas por um
 // schema em modo bloquear viram pulo com motivo schema_invalid.
-func Annotate(p *Plan, check func(key string, value []byte) *SchemaMark) {
+//
+//   - criar/alterar com valor conhecido (importar, restaurar, sincronizar):
+//     valida o valor da linha;
+//   - mover/renomear: lê o valor da origem das linhas cujo destino tem
+//     schema. A aplicação compara a mod_revision da origem com a da prévia,
+//     então o valor validado é o que será gravado; se a origem já mudou, a
+//     linha dará conflito ao aplicar e não é validada aqui.
+func Annotate(ctx context.Context, p *Plan, r explorer.Writer, sc SchemaCheck) error {
 	changed := false
-	for i := range p.Changes {
-		c := &p.Changes[i]
-		if (c.Action != Create && c.Action != Update) || c.value == nil {
-			continue
-		}
-		key, err := explorer.FromID(c.KeyID)
-		if err != nil {
-			continue
-		}
-		m := check(key, c.value)
+	mark := func(c *Change, key string, value []byte) {
+		m := sc.Check(key, value)
 		if m == nil {
-			continue
+			return
 		}
 		c.Schema = m
 		if m.Block {
 			c.Action, c.Reason, changed = Skip, ReasonSchema, true
 		}
 	}
+	var moves []int
+	var srcs []string
+	for i := range p.Changes {
+		c := &p.Changes[i]
+		if c.Action != Create && c.Action != Update {
+			continue
+		}
+		key, err := explorer.FromID(c.KeyID)
+		if err != nil || !sc.Applies(key) {
+			continue
+		}
+		switch {
+		case c.value != nil:
+			mark(c, key, c.value)
+		case c.FromID != "":
+			if src, err := explorer.FromID(c.FromID); err == nil {
+				moves, srcs = append(moves, i), append(srcs, src)
+			}
+		}
+	}
+	if len(moves) > 0 {
+		cur, _, err := current(ctx, r, srcs, 0)
+		if err != nil {
+			return err
+		}
+		for j, i := range moves {
+			c := &p.Changes[i]
+			kv, ok := cur[srcs[j]]
+			if !ok || kv.rev != c.rev {
+				continue
+			}
+			key, _ := explorer.FromID(c.KeyID)
+			mark(c, key, kv.value)
+		}
+	}
 	if changed {
 		p.count()
 	}
+	return nil
 }
 
 // Counts resume a prévia. Mover conta como criar (ou alterar) + excluir.

@@ -1023,7 +1023,7 @@ func (s *EnvDiffService) PlanSync(ctx context.Context, req SyncRequest) (Preview
 	p.Kind = audit.KindSync
 	p.Options = batch.Options{DeleteExtra: req.Options.DeleteExtra}
 	p.Summary = sideTitle(d.sides[0]) + " → " + sideTitle(tgt)
-	return s.batch.store(tgt.ConnID, p), nil
+	return s.batch.store(ctx, tgt.ConnID, p)
 }
 
 // fileValueFrom: valor de um lado arquivo para a sincronização. Sem o mapa

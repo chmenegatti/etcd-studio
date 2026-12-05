@@ -91,12 +91,12 @@ type BatchService struct {
 	plans map[string]*storedPlan
 
 	// schemaCheck valida os valores do lote (E15); nil = sem schemas.
-	schemaCheck func(sess *etcd.Session, key string, value []byte) *batch.SchemaMark
+	schemaCheck func(sess *etcd.Session) batch.SchemaCheck
 }
 
 // SetBatchSchemaCheck liga a validação por schema nas prévias com valores
 // (importar, restaurar, sincronizar). Função, não método: não vira binding.
-func SetBatchSchemaCheck(s *BatchService, fn func(sess *etcd.Session, key string, value []byte) *batch.SchemaMark) {
+func SetBatchSchemaCheck(s *BatchService, fn func(sess *etcd.Session) batch.SchemaCheck) {
 	s.schemaCheck = fn
 }
 
@@ -143,7 +143,7 @@ func (s *BatchService) PlanDelete(ctx context.Context, connID string, items []ba
 		return Preview{}, wrapRead(err)
 	}
 	p.Kind, p.Summary = audit.KindBatchDelete, sourcesSummary(items)
-	return s.store(connID, p), nil
+	return s.store(ctx, connID, p)
 }
 
 // PlanMove monta mover as chaves e pastas selecionadas para dentro de outra
@@ -176,7 +176,7 @@ func (s *BatchService) PlanMove(ctx context.Context, connID string, items []batc
 		dd = string(sep(sess))
 	}
 	p.Kind, p.Summary = audit.KindMove, sourcesSummary(items)+" → "+dd
-	return s.store(connID, p), nil
+	return s.store(ctx, connID, p)
 }
 
 // PlanRename monta renomear uma chave (novo caminho completo) ou uma pasta
@@ -195,7 +195,7 @@ func (s *BatchService) PlanRename(ctx context.Context, connID string, item batch
 		return Preview{}, wrapRead(err)
 	}
 	p.Kind, p.Summary = audit.KindRename, sourcesSummary([]batch.Source{item})+" → "+newPath
-	return s.store(connID, p), nil
+	return s.store(ctx, connID, p)
 }
 
 // Apply executa a prévia (uso único). Cancelar a chamada no frontend
@@ -290,10 +290,14 @@ func (s *BatchService) Discard(ctx context.Context, planID string) {
 	s.mu.Unlock()
 }
 
-func (s *BatchService) store(connID string, p *batch.Plan) Preview {
+func (s *BatchService) store(ctx context.Context, connID string, p *batch.Plan) (Preview, error) {
 	if s.schemaCheck != nil {
-		if sess, err := s.sessions.Session(connID); err == nil {
-			batch.Annotate(p, func(key string, value []byte) *batch.SchemaMark { return s.schemaCheck(sess, key, value) })
+		sess, err := s.sessions.Session(connID)
+		if err != nil {
+			return Preview{}, err
+		}
+		if err := batch.Annotate(ctx, p, sess.KV, s.schemaCheck(sess)); err != nil {
+			return Preview{}, wrapRead(err)
 		}
 	}
 	id := newPlanID()
@@ -338,7 +342,7 @@ func (s *BatchService) store(connID string, p *batch.Plan) Preview {
 	if pv.Changes == nil {
 		pv.Changes = []batch.Change{}
 	}
-	return pv
+	return pv, nil
 }
 
 // needsConfirm: operações que só se aplicam com o nome do destino digitado.
