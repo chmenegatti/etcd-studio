@@ -61,23 +61,23 @@ func TestParse(t *testing.T) {
 	}
 
 	cases := map[string]string{
-		"":                           ErrEmpty,
-		`get "aberto`:                ErrUnterminated,
-		"rm-rf /":                    ErrUnknownCommand,
-		"snapshot save x.db":         ErrUnsupportedCmd,
-		"lease grant 60":             ErrUnsupportedCmd,
-		"member":                     ErrIncomplete,
-		"member foo":                 ErrUnknownCommand,
-		"get /a --bogus":             ErrUnknownFlag,
-		"get /a --endpoints=x:2379":  ErrContextFlag,
-		"get /a --limit=abc":         ErrFlagValue,
-		"get /a -w xml":              ErrFlagValue,
-		"get /a --limit":             ErrFlagValue,
-		"put /a":                     ErrMissingArg,
-		"del /a /b":                  ErrExtraArg,
-		"compaction zero":            ErrBadArg,
-		"member remove xyz":          ErrBadArg,
-		"get /a --prefix=talvez":     ErrFlagValue,
+		"":                          ErrEmpty,
+		`get "aberto`:               ErrUnterminated,
+		"rm-rf /":                   ErrUnknownCommand,
+		"snapshot save x.db":        ErrUnsupportedCmd,
+		"lease grant 60":            ErrUnsupportedCmd,
+		"member":                    ErrIncomplete,
+		"member foo":                ErrUnknownCommand,
+		"get /a --bogus":            ErrUnknownFlag,
+		"get /a --endpoints=x:2379": ErrContextFlag,
+		"get /a --limit=abc":        ErrFlagValue,
+		"get /a -w xml":             ErrFlagValue,
+		"get /a --limit":            ErrFlagValue,
+		"put /a":                    ErrMissingArg,
+		"del /a /b":                 ErrExtraArg,
+		"compaction zero":           ErrBadArg,
+		"member remove xyz":         ErrBadArg,
+		"get /a --prefix=talvez":    ErrFlagValue,
 	}
 	for line, reason := range cases {
 		_, err := Parse(line)
@@ -96,10 +96,10 @@ func TestParse(t *testing.T) {
 
 func TestRedact(t *testing.T) {
 	cases := map[string]string{
-		`put /db/senha s3cr3t`:          "put /db/senha ",
+		`put /db/senha s3cr3t`:           "put /db/senha ",
 		`etcdctl put /a 'x y' --prev-kv`: "etcdctl put /a --prev-kv ",
-		`put --prev-kv /a v`:            "put --prev-kv /a ",
-		`put /a -- -v`:                  "put /a -- ",
+		`put --prev-kv /a v`:             "put --prev-kv /a ",
+		`put /a -- -v`:                   "put /a -- ",
 	}
 	for in, want := range cases {
 		got, red := Redact(in)

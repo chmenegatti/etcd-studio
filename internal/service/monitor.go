@@ -463,17 +463,17 @@ type EndpointHealth struct {
 type MonitorDashboard struct {
 	ConnID string `json:"connId"`
 	// Connected: sessão aberta; Collecting: e a coleta está ligada.
-	Connected  bool               `json:"connected"`
-	Collecting bool               `json:"collecting"`
-	Config     settings.Monitor   `json:"config"`
-	RangeSec   int64              `json:"rangeSec"`
-	From       int64              `json:"from"`
-	StepMs     int64              `json:"stepMs"`
-	Endpoints  []EndpointHealth   `json:"endpoints"`
-	Series     []monitor.Series   `json:"series"`
-	Outages    []monitor.Outage   `json:"outages"`
-	Events     []monitor.Event    `json:"events"`
-	Alerts     []monitor.Alert    `json:"alerts"`
+	Connected  bool             `json:"connected"`
+	Collecting bool             `json:"collecting"`
+	Config     settings.Monitor `json:"config"`
+	RangeSec   int64            `json:"rangeSec"`
+	From       int64            `json:"from"`
+	StepMs     int64            `json:"stepMs"`
+	Endpoints  []EndpointHealth `json:"endpoints"`
+	Series     []monitor.Series `json:"series"`
+	Outages    []monitor.Outage `json:"outages"`
+	Events     []monitor.Event  `json:"events"`
+	Alerts     []monitor.Alert  `json:"alerts"`
 	// AlertsAt: coleta de onde vêm os alertas (0: não há alertas atuais —
 	// coleta parada ou a primeira ainda não terminou).
 	AlertsAt   int64              `json:"alertsAt"`

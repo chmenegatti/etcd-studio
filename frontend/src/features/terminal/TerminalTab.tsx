@@ -36,6 +36,8 @@ export function TerminalTab({ connId }: { connId: string }) {
   const [open, setOpen] = useState(false);
   const [side, setSide] = useState<"" | "favorites" | "history">("");
   const histPos = useRef<number | null>(null);
+  /** Linha veio do histórico (↑/↓): não abre sugestões sozinha, para ↑/↓ continuarem no histórico. */
+  const recalled = useRef(false);
   const draft = useRef("");
   const input = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -75,7 +77,7 @@ export function TerminalTab({ connId }: { connId: string }) {
   // dica de parâmetros e sugestões enquanto digita (com pausa)
   useEffect(() => {
     const cursor = input.current?.selectionStart ?? line.length;
-    const h = setTimeout(() => void complete(line, cursor, line.trim().length > 0 && !line.endsWith("  ")), 120);
+    const h = setTimeout(() => void complete(line, cursor, !recalled.current && line.trim().length > 0 && !line.endsWith("  ")), 120);
     return () => clearTimeout(h);
   }, [line, complete]);
 
@@ -84,6 +86,7 @@ export function TerminalTab({ connId }: { connId: string }) {
     const it = items[i];
     if (!it || !comp) return;
     const next = line.slice(0, comp.from) + it.insert + line.slice(comp.to);
+    recalled.current = false;
     setLine(next);
     setOpen(false);
     const pos = comp.from + it.insert.length;
@@ -112,10 +115,13 @@ export function TerminalTab({ connId }: { connId: string }) {
     const next = histPos.current + dir;
     if (next >= session.length) {
       histPos.current = null;
+      recalled.current = false;
       setLine(draft.current);
       return;
     }
     histPos.current = Math.max(0, next);
+    recalled.current = true;
+    setOpen(false);
     setLine(session[histPos.current]);
   };
 
@@ -275,6 +281,7 @@ export function TerminalTab({ connId }: { connId: string }) {
               onChange={(e) => {
                 setLine(e.target.value);
                 histPos.current = null;
+                recalled.current = false;
               }}
               onKeyDown={onKeyDown}
               onBlur={() => setOpen(false)}

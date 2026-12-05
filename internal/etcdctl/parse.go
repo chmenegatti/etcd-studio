@@ -233,7 +233,11 @@ func checkArg(a Arg, v string) error {
 		if n, err := strconv.ParseInt(v, 10, 64); err != nil || n <= 0 {
 			return perr(ErrBadArg, "arg", a.Name, "value", v)
 		}
-	case ArgMember, ArgLease:
+	case ArgLease: // lease é int64 positivo
+		if n, err := strconv.ParseInt(v, 16, 64); err != nil || n <= 0 {
+			return perr(ErrBadArg, "arg", a.Name, "value", v)
+		}
+	case ArgMember:
 		if n, err := strconv.ParseUint(v, 16, 64); err != nil || n == 0 {
 			return perr(ErrBadArg, "arg", a.Name, "value", v)
 		}

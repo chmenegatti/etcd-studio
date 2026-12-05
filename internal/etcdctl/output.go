@@ -80,7 +80,7 @@ func (o *Output) Notify(code string, kv ...string) {
 
 // RawKV é uma chave como o etcd devolve.
 type RawKV struct {
-	Key, Value                                []byte
+	Key, Value                                  []byte
 	CreateRevision, ModRevision, Version, Lease int64
 }
 

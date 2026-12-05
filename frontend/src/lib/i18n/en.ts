@@ -1349,6 +1349,8 @@ export const en: Record<MessageKey, string> = {
   "term.err.bad_arg": "Invalid value for {arg}: {value}",
   "term.err.flag_conflict": "Use only one of: {flags}",
   "term.err.unsupported_flag": "Flag not supported here: {flag}",
+  "term.err.too_many_watches": "{max} watches are open in the terminal. Stop one before starting another.",
+  "term.err.targets_changed": "The targets changed since confirmation (new alarm or member change). Nothing was done; run again to see the current list.",
   "term.notice.output_cut": "Showing {shown} of {total} (display limit). For everything, use export.",
   "term.notice.default_limit": "Showing the first {limit} of {count}. Use --limit for another cap.",
   "term.notice.more": "Showing {shown} of {count}.",

@@ -20,6 +20,9 @@ export function termErrorText(err: unknown): { title: string; detail: string } {
   if (errorCode(err) === "invalid_argument" && d.reason) {
     return { title: t(`term.err.${d.reason}` as MessageKey, d), detail: "" };
   }
+  if (errorCode(err) === "conflict" && d.reason === "targets_changed") {
+    return { title: t("term.err.targets_changed"), detail: "" };
+  }
   if (errorCode(err) === "confirmation_required") {
     return { title: t("error.confirmation_required"), detail: d.expected ? t("term.expected", { text: d.expected }) : "" };
   }
@@ -78,7 +81,7 @@ export async function runLine(connId: string, raw: string) {
   void useTerminal.getState().loadLists().catch(() => {});
 }
 
-async function execute(connId: string, id: number, line: string, opts = { confirmed: false, confirm: "", expectRev: 0 }) {
+async function execute(connId: string, id: number, line: string, opts = { confirmed: false, confirm: "", expectRev: 0, targets: [] as string[] }) {
   const st = useTerminal.getState();
   try {
     const r = await TerminalService.Run(connId, line, opts);
@@ -96,7 +99,7 @@ async function execute(connId: string, id: number, line: string, opts = { confir
         return;
       default:
         st.patch(connId, id, { status: "done", result: r });
-        afterWrite(connId, line, r);
+        afterWrite(connId, r);
     }
   } catch (err) {
     st.patch(connId, id, { status: "error", error: err });
@@ -104,12 +107,9 @@ async function execute(connId: string, id: number, line: string, opts = { confir
 }
 
 /** Escritas: a árvore e o audit trail atualizam (o watch da árvore também avisaria). */
-function afterWrite(connId: string, line: string, r: TermResult) {
+function afterWrite(connId: string, r: TermResult) {
   if (r.class === "admin") useOperations.getState().bump();
-  if (r.command === "put") {
-    const key = line.match(/put\s+(?:--\S+\s+)*("[^"]*"|'[^']*'|\S+)/)?.[1]?.replace(/^['"]|['"]$/g, "");
-    if (key) void useExplorer.getState().refresh(connId, [parentPrefix(textToId(key), sepOf(connId))]);
-  }
+  if (r.command === "put" && r.key) void useExplorer.getState().refresh(connId, [parentPrefix(textToId(r.key), sepOf(connId))]);
 }
 
 /** O que a confirmação mostra: comando, alvos e o impacto no quorum. */
@@ -142,7 +142,7 @@ function askConfirm(connId: string, id: number, line: string, r: TermResult) {
       confirmed = true;
       useTerminal.getState().patch(connId, id, { status: "running" });
       // fecha o diálogo na hora; o resultado (ou o erro) vai para a linha
-      void execute(connId, id, line, { confirmed: true, confirm: c.expected, expectRev: c.expectRev });
+      void execute(connId, id, line, { confirmed: true, confirm: c.expected, expectRev: c.expectRev, targets: c.targets ?? [] });
     },
     onCancel: () => {
       if (!confirmed) useTerminal.getState().patch(connId, id, { status: "canceled" });

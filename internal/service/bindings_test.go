@@ -27,7 +27,7 @@ func TestServiceBindingSurface(t *testing.T) {
 		"MVCCService":     {"Changes", "CompareRevisions", "ExportVersions", "Revert", "ValueAt", "Versions"},
 		"AdminService": {"AddMember", "Compact", "Defragment", "DisarmAlarm", "MemberImpact", "Metrics", "Overview",
 			"PromoteMember", "RemoveMember", "UpdateMember"},
-		"MonitorService": {"Alerts", "ClearHistory", "CollectNow", "Dashboard"},
+		"MonitorService":  {"Alerts", "ClearHistory", "CollectNow", "Dashboard"},
 		"TerminalService": {"ClearHistory", "Complete", "DeleteFavorite", "Favorites", "History", "Run", "SaveFavorite", "Spec", "StopWatch"},
 	}
 	for name, typ := range map[string]reflect.Type{

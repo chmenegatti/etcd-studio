@@ -1349,6 +1349,8 @@ export const ptBR = {
   "term.err.bad_arg": "Valor inválido para {arg}: {value}",
   "term.err.flag_conflict": "Use só um destes: {flags}",
   "term.err.unsupported_flag": "Flag não suportada aqui: {flag}",
+  "term.err.too_many_watches": "Há {max} watches abertos no terminal. Pare algum antes de abrir outro.",
+  "term.err.targets_changed": "Os alvos mudaram desde a confirmação (alarme novo ou membro trocado). Nada foi feito; execute de novo para ver a lista atual.",
   "term.notice.output_cut": "Mostrando {shown} de {total} (limite de exibição). Para tudo, use a exportação.",
   "term.notice.default_limit": "Mostrando as primeiras {limit} de {count}. Use --limit para outro teto.",
   "term.notice.more": "Mostrando {shown} de {count}.",

@@ -3,6 +3,7 @@ import { Events } from "@wailsio/runtime";
 import * as TerminalService from "@bindings/service/terminalservice";
 import type { TermResult, TermSpec, TerminalWatchEvent, TermWatchEntry } from "@bindings/service/models";
 import type { TermFavorite, TermHistoryEntry } from "@bindings/store/models";
+import { useTabs } from "./tabs";
 
 /** Estado de uma linha executada no terminal. */
 export type EntryStatus = "running" | "done" | "error" | "confirm" | "canceled" | "batch" | "watch" | "help";
@@ -56,6 +57,20 @@ interface TerminalState {
 }
 
 let nextId = 1;
+/** Watches cuja linha saiu da tela: eventos atrasados são ignorados. */
+const dropped = new Set<string>();
+
+function dropWatches(watches: Record<string, WatchState>, gone: Entry[]): Record<string, WatchState> {
+  const ids = gone.map((e) => e.result?.watchId).filter((w): w is string => !!w);
+  if (!ids.length) return watches;
+  const next = { ...watches };
+  for (const w of ids) {
+    if (!next[w]?.done) void TerminalService.StopWatch(w);
+    delete next[w];
+    dropped.add(w);
+  }
+  return next;
+}
 
 export const useTerminal = create<TerminalState>((set, get) => ({
   entries: {},
@@ -69,7 +84,10 @@ export const useTerminal = create<TerminalState>((set, get) => ({
     const id = nextId++;
     set((s) => {
       const list = [...(s.entries[connId] ?? []), { ...e, id, at: Date.now() }];
-      return { entries: { ...s.entries, [connId]: list.slice(-MAX_ENTRIES) } };
+      const kept = list.slice(-MAX_ENTRIES);
+      // linhas que saem da tela levam junto os eventos do watch delas
+      const gone = list.slice(0, list.length - kept.length);
+      return { entries: { ...s.entries, [connId]: kept }, watches: dropWatches(s.watches, gone) };
     });
     return id;
   },
@@ -77,11 +95,12 @@ export const useTerminal = create<TerminalState>((set, get) => ({
     set((s) => ({ entries: { ...s.entries, [connId]: (s.entries[connId] ?? []).map((e) => (e.id === id ? { ...e, ...p } : e)) } })),
   clear: (connId) => {
     // watches em andamento param junto com a tela
-    for (const e of get().entries[connId] ?? []) {
+    const list = get().entries[connId] ?? [];
+    for (const e of list) {
       const w = e.result?.watchId;
       if (w && !get().watches[w]?.done) void TerminalService.StopWatch(w);
     }
-    set((s) => ({ entries: { ...s.entries, [connId]: [] } }));
+    set((s) => ({ entries: { ...s.entries, [connId]: [] }, watches: dropWatches(s.watches, list) }));
   },
   remember: (line) =>
     set((s) => {
@@ -109,6 +128,7 @@ export const useTerminal = create<TerminalState>((set, get) => ({
 
 Events.On("terminal:watch", (ev: { data: TerminalWatchEvent }) => {
   const e = ev.data;
+  if (dropped.has(e.id)) return;
   useTerminal.setState((s) => {
     const cur = s.watches[e.id] ?? { events: [], total: 0, done: false };
     const events = [...cur.events, ...(e.events ?? [])].slice(-MAX_WATCH_SHOWN);
@@ -119,4 +139,12 @@ Events.On("terminal:watch", (ev: { data: TerminalWatchEvent }) => {
       },
     };
   });
+});
+
+// fechar a aba do Terminal de uma conexão para os watches e limpa a tela dela
+useTabs.subscribe((s, prev) => {
+  const open = new Set(s.tabs.filter((t) => t.kind === "terminal").map((t) => t.connId));
+  for (const t of prev.tabs) {
+    if (t.kind === "terminal" && t.connId && !open.has(t.connId)) useTerminal.getState().clear(t.connId);
+  }
 });

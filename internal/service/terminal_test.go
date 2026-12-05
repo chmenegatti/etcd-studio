@@ -154,6 +154,25 @@ func TestTerminalService(t *testing.T) {
 		t.Fatalf("audit %+v", ops)
 	}
 
+	// defrag: executa só nos alvos que o diálogo mostrou
+	r = run("dev", "defrag")
+	if r.Status != TermNeedsConfirm || len(r.Confirm.Targets) != 1 {
+		t.Fatalf("defrag %+v", r.Confirm)
+	}
+	shown := r.Confirm.Targets
+	if _, err := term.Run(ctx, "dev", "defrag", TermRunOptions{Confirmed: true, Confirm: "Dev", Targets: []string{"http://outro:2379"}}); domain.CodeOf(err) != domain.CodeConflict || detail(err, "reason") != "targets_changed" {
+		t.Fatalf("defrag alvos trocados %v", err)
+	}
+	if r := run("dev", "defrag", TermRunOptions{Confirmed: true, Confirm: "Dev", Targets: shown}); r.Output.Kind != etcdctl.KindTable || r.Output.Table.Rows[0][1] != "ok" {
+		t.Fatalf("defrag %+v", r.Output)
+	}
+	if _, err := term.Run(ctx, "dev", "lease timetolive ffffffffffffffff", TermRunOptions{}); detail(err, "reason") != "bad_arg" {
+		t.Fatalf("lease fora de int64 %v", err)
+	}
+	if r := run("dev", "put -w json /app/k 1"); r.Key != "/app/k" {
+		t.Fatalf("put key %+v", r)
+	}
+
 	// leituras de cluster
 	if r := run("dev", "member list"); r.Output.Kind != etcdctl.KindTable || len(r.Output.Table.Rows) != 1 || r.Output.Table.Rows[0][1] != "started" {
 		t.Fatalf("member list %+v", r.Output)
@@ -217,6 +236,17 @@ func TestTerminalService(t *testing.T) {
 		defer mu.Unlock()
 		return len(events) > 0 && events[len(events)-1].Done && events[len(events)-1].Reason == "stopped"
 	})
+	// teto de watches abertos
+	var ids []string
+	for i := 0; i < maxWatches; i++ {
+		ids = append(ids, run("dev", "watch /teto").WatchID)
+	}
+	if _, err := term.Run(ctx, "dev", "watch /teto", TermRunOptions{}); detail(err, "reason") != "too_many_watches" {
+		t.Fatalf("teto de watches %v", err)
+	}
+	for _, id := range ids {
+		term.StopWatch(ctx, id)
+	}
 	mu.Lock()
 	if events[0].Events[0].Type != "PUT" || events[0].Events[0].Key != "/w/a" {
 		t.Fatalf("eventos %+v", events)

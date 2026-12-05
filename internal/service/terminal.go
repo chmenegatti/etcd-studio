@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,6 +79,7 @@ type TermWatchEntry struct {
 // Limites do watch: o terminal mostra, não grava.
 const (
 	maxWatchEvents     = 10000
+	maxWatches         = 20
 	maxWatchValueBytes = 4 << 10
 	watchFlushEvery    = 150 * time.Millisecond
 )
@@ -123,6 +125,7 @@ func (t *TerminalService) Spec() TermSpec {
 	for n := range etcdctl.Unsupported {
 		sp.Unsupported = append(sp.Unsupported, n)
 	}
+	slices.Sort(sp.Unsupported)
 	return sp
 }
 
@@ -254,10 +257,10 @@ func leaseSuggestions(ctx context.Context, sess *etcd.Session, partial string) (
 
 // Estados do resultado.
 const (
-	TermDone    = "done"    // terminou; Output traz a saída
+	TermDone         = "done"    // terminou; Output traz a saída
 	TermNeedsConfirm = "confirm" // precisa de confirmação; repetir com Confirmed
-	TermBatch   = "batch"   // exclusão: o frontend abre o Change Preview
-	TermWatch   = "watch"   // watch iniciado; eventos por EventTerminalWatch
+	TermBatch        = "batch"   // exclusão: o frontend abre o Change Preview
+	TermWatch        = "watch"   // watch iniciado; eventos por EventTerminalWatch
 )
 
 // TermConfirm é o que o diálogo de confirmação mostra.
@@ -277,14 +280,16 @@ type TermConfirm struct {
 
 // TermResult é o resultado de Run.
 type TermResult struct {
-	Status     string          `json:"status"`
-	Command    string          `json:"command"`
-	Class      string          `json:"class"`
-	Output     *etcdctl.Output `json:"output,omitempty"`
-	Confirm    *TermConfirm    `json:"confirm,omitempty"`
-	Batch      []batch.Source  `json:"batch,omitempty"`
-	WatchID    string          `json:"watchId,omitempty"`
-	DurationMs int64           `json:"durationMs"`
+	Status  string          `json:"status"`
+	Command string          `json:"command"`
+	Class   string          `json:"class"`
+	Output  *etcdctl.Output `json:"output,omitempty"`
+	Confirm *TermConfirm    `json:"confirm,omitempty"`
+	Batch   []batch.Source  `json:"batch,omitempty"`
+	WatchID string          `json:"watchId,omitempty"`
+	// Key: chave gravada pelo put (o frontend atualiza a árvore).
+	Key        string `json:"key,omitempty"`
+	DurationMs int64  `json:"durationMs"`
 }
 
 // TermRunOptions: segunda chamada, depois do diálogo de confirmação.
@@ -292,6 +297,9 @@ type TermRunOptions struct {
 	Confirmed bool   `json:"confirmed"`
 	Confirm   string `json:"confirm"` // texto digitado
 	ExpectRev int64  `json:"expectRev"`
+	// Targets: os alvos mostrados no diálogo (defrag, alarm disarm). Se
+	// mudaram até a execução, a operação é recusada com conflito.
+	Targets []string `json:"targets"`
 }
 
 // Run interpreta e executa uma linha na conexão connID.
@@ -322,7 +330,7 @@ func (t *TerminalService) Run(ctx context.Context, connID, line string, opts Ter
 	case "put":
 		var conf *TermConfirm
 		out, conf, err = t.put(ctx, sess, p, opts)
-		res.Confirm = conf
+		res.Confirm, res.Key = conf, p.Args[0]
 	case "del":
 		if len(p.Args) == 1 && p.Bool("prefix") && p.Args[0] == "" {
 			return TermResult{}, parseError(&etcdctl.Error{Reason: etcdctl.ErrBadArg, Params: map[string]string{"arg": "KEY", "value": `""`}})
@@ -528,6 +536,12 @@ func (t *TerminalService) watch(sess *etcd.Session, p etcdctl.Parsed) (string, e
 	id := hex.EncodeToString(b[:])
 	wctx, cancel := context.WithCancel(context.Background())
 	t.mu.Lock()
+	if len(t.watches) >= maxWatches {
+		t.mu.Unlock()
+		cancel()
+		return "", domain.NewError(domain.CodeInvalidArgument, "watches demais abertos no terminal").
+			WithDetail("reason", "too_many_watches").WithDetail("max", strconv.Itoa(maxWatches))
+	}
 	t.watches[id] = &termWatch{connID: sess.Conn.ID, cancel: cancel}
 	t.mu.Unlock()
 	ch := sess.Watch(clientv3.WithRequireLeader(wctx), p.Args[0], ops...)
@@ -850,6 +864,9 @@ func (t *TerminalService) adminCmd(ctx context.Context, connID string, sess *etc
 			conf.Targets = eps
 			return etcdctl.Output{}, conf, nil
 		}
+		if err := sameTargets(eps, opts.Targets); err != nil {
+			return etcdctl.Output{}, nil, err
+		}
 		rs, err := t.admin.Defragment(ctx, connID, eps, opts.Confirm)
 		if err != nil {
 			return etcdctl.Output{}, nil, err
@@ -885,11 +902,14 @@ func (t *TerminalService) adminCmd(ctx context.Context, connID string, sess *etc
 			out.Notify("no_alarms")
 			return out, nil, nil
 		}
+		for _, a := range as {
+			conf.Targets = append(conf.Targets, a.Type+" @ "+a.MemberID)
+		}
 		if !opts.Confirmed {
-			for _, a := range as {
-				conf.Targets = append(conf.Targets, a.Type+" @ "+a.MemberID)
-			}
 			return etcdctl.Output{}, conf, nil
+		}
+		if err := sameTargets(conf.Targets, opts.Targets); err != nil {
+			return etcdctl.Output{}, nil, err
 		}
 		var lines []string
 		for _, a := range as {
@@ -966,6 +986,19 @@ func (t *TerminalService) adminCmd(ctx context.Context, connID string, sess *etc
 		return etcdctl.TextOutput("Member "+m.ID+" promoted", p.Output, map[string]string{"promoted": m.ID}), nil, nil
 	}
 	return etcdctl.Output{}, nil, domain.NewError(domain.CodeUnsupported, "comando sem implementação").WithDetail("command", p.Cmd.Name)
+}
+
+// sameTargets confere que os alvos de agora são os que o diálogo mostrou
+// (um alarme novo ou membro trocado entre a confirmação e a execução não
+// entra sem ser visto).
+func sameTargets(now, shown []string) error {
+	a, b := slices.Clone(now), slices.Clone(shown)
+	slices.Sort(a)
+	slices.Sort(b)
+	if !slices.Equal(a, b) {
+		return domain.NewError(domain.CodeConflict, "os alvos mudaram desde a confirmação; confirme de novo").WithDetail("reason", "targets_changed")
+	}
+	return nil
 }
 
 func findMember(ctx context.Context, sess *etcd.Session, id string) (etcd.MemberInfo, error) {

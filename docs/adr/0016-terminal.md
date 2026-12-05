@@ -37,6 +37,7 @@ O risco do terminal é virar uma porta lateral, onde um `put` em PROD, um `del -
   - A confirmação traz o impacto no quorum (`admin.MemberImpact`).
   - A segunda chamada vai aos métodos do `AdminService`. Eles validam o texto digitado e as recusas (tirar o quorum, membro inexistente) e gravam o audit trail, inclusive das falhas.
   - A confirmação é digitada em qualquer ambiente, como na E12.
+  - Em `defrag` e `alarm disarm`, a segunda chamada recebe os alvos mostrados no diálogo e recalcula os atuais. Se diferirem (um alarme novo, um membro trocado), recusa com `conflict` (`targets_changed`) sem fazer nada: nada é atingido sem ter sido visto.
 - **Somente leitura:** `write` e `admin` são recusados no serviço com `read_only` antes de qualquer chamada. Os serviços chamados recusam de novo.
 
 ### Leitura e saída
@@ -49,8 +50,9 @@ O risco do terminal é virar uma porta lateral, onde um `put` em PROD, um `del -
 ### Watch
 
 - Começa com `WithRequireLeader` e um contexto próprio, e emite `terminal:watch` em lotes a cada 150 ms. Cada valor no evento tem teto de 4 KB.
-- Para com o botão Parar, com `clear`, quando a sessão cai, por erro ou no teto de 10 000 eventos (cada caso tem um motivo), e quando o app fecha (`StopTerminal`).
-- A tela guarda os 2 000 eventos mais recentes por watch. O total continua contado.
+- Para com o botão Parar, com `clear`, ao fechar a aba do Terminal da conexão (que também limpa a tela), quando a sessão cai, por erro ou no teto de 10 000 eventos (cada caso tem um motivo), e quando o app fecha (`StopTerminal`).
+- No máximo 20 watches abertos ao mesmo tempo (`too_many_watches`).
+- A tela guarda os 2 000 eventos mais recentes por watch. O total continua contado. Quando a linha do watch sai da tela (`clear` ou o limite de 300 linhas), os eventos saem junto e o watch para.
 
 ### Histórico e favoritos
 
@@ -63,7 +65,7 @@ O risco do terminal é virar uma porta lateral, onde um `put` em PROD, um `del -
 - `Analyze(line, cursor)` diz o que está sob o cursor: comando, flag, valor de flag ou argumento. O cursor chega em UTF-16, como no `<input>`, e é convertido para bytes.
 - Comandos, flags e valores vêm da especificação.
 - Chaves vêm de `ListChildren` da pasta digitada (1 000 por página). Membros vêm para `member *` e leases para `lease timetolive`.
-- O frontend espera 120 ms antes de pedir. Tab aceita a sugestão, e Enter só aceita depois de navegar nas sugestões.
+- O frontend espera 120 ms antes de pedir. Tab aceita a sugestão, e Enter só aceita depois de navegar nas sugestões. Uma linha trazida do histórico com ↑/↓ não abre a lista sozinha, senão ↑/↓ passariam a navegar nas sugestões em vez do histórico.
 
 ### Aba
 

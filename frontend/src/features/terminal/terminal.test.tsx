@@ -19,6 +19,9 @@ vi.mock("@bindings/service/terminalservice", () => ({
   },
   Complete: async (connId: string, line: string, cursor: number) => {
     calls.push(["Complete", connId, line, cursor]);
+    if (line === "get /app --prefix") {
+      return { from: 9, to: 17, items: [{ label: "--prefix", insert: "--prefix ", kind: "flag" }], context: "flag", command: "get", usage: "", argIndex: -1, argName: "", flag: "" };
+    }
     if (line === "get /ap") {
       return { from: 4, to: 7, items: [{ label: "/app/", insert: "/app/", kind: "dir" }], context: "arg", command: "get", usage: "get KEY [RANGE_END] [flags]", argIndex: 0, argName: "KEY", flag: "" };
     }
@@ -128,7 +131,7 @@ describe("TerminalTab", () => {
     rtl.fireEvent.click(run);
     await rtl.waitFor(() => expect(document.querySelector('[data-entry="done"] [data-output="text"]')?.textContent).toContain("OK"));
     const confirmed = calls.filter((c) => c[0] === "Run").at(-1)!;
-    expect(confirmed[3]).toEqual({ confirmed: true, confirm: "/app/a", expectRev: 7 });
+    expect(confirmed[3]).toEqual({ confirmed: true, confirm: "/app/a", expectRev: 7, targets: ["/app/a"] });
 
     await type("put /app/a 4");
     await rtl.screen.findByText(/Sobrescreve/);
@@ -168,9 +171,30 @@ describe("TerminalTab", () => {
     expect(document.querySelector("[data-hint]")!.textContent).toContain("get KEY [RANGE_END] [flags]");
     rtl.fireEvent.keyDown(input, { key: "Tab" });
     expect(input.value).toBe("get /app/");
+    await type("get /app --prefix");
     await type("get /app/x");
     rtl.fireEvent.keyDown(input, { key: "ArrowUp" });
     expect(input.value).toBe("get /app/x");
+    rtl.fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input.value).toBe("get /app --prefix");
+    // linha do histórico com sugestão não abre a lista: ↑ continua no histórico
+    await new Promise((r) => setTimeout(r, 250));
+    expect(document.querySelector("[data-suggestions]")).toBeNull();
+    rtl.fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input.value).not.toBe("get /app --prefix");
+  });
+
+  it("fechar a aba do terminal para o watch e limpa a tela", async () => {
+    next = () => ({ status: "watch", command: "watch", class: "stream", watchId: "w9" });
+    const { type } = await mount();
+    await type("watch /z");
+    const { useTabs } = await import("@/stores/tabs");
+    const { useTerminal } = await import("@/stores/terminal");
+    useTabs.getState().open("terminal", "c1");
+    const id = useTabs.getState().tabs.find((t) => t.kind === "terminal")!.id;
+    useTabs.getState().close(id);
+    expect(calls.some((c) => c[0] === "StopWatch" && c[1] === "w9")).toBe(true);
+    expect(useTerminal.getState().entries.c1).toEqual([]);
   });
 
   it("histórico guardado mostra o put sem o valor", async () => {
