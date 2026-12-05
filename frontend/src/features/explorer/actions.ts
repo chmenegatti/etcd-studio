@@ -17,6 +17,8 @@ import { exportItems, useImportDialog } from "@/features/transfer/transfer-actio
 import { t } from "@/stores/settings";
 import { useTimeline } from "@/stores/timeline";
 import { openTerminal, quoteArg } from "@/features/terminal/open";
+import { applyTemplateHere, templateFromFolder } from "@/features/templates/open";
+import { useKeyDocs } from "@/stores/keydocs";
 
 export const openKey = (connId: string, id: string) => useTabs.getState().open("key", connId, id);
 export const openDir = (connId: string, prefixId: string) => useTabs.getState().open("dir", connId, prefixId);
@@ -126,11 +128,21 @@ export function nodeMenu(connId: string, n: Node, icons: Record<string, React.Re
   if (!readOnly && n.isDir) {
     items.push({ label: t("transfer.importHere"), icon: icons.import, onSelect: () => useImportDialog.getState().open(connId, displayOf(n.prefixId)) });
   }
+  // templates (E16): rascunho com as chaves da pasta; aplicar com base = a pasta
+  if (n.isDir) {
+    items.push({ label: t("tpl.fromFolder"), icon: icons.template, separatorBefore: true, onSelect: () => void templateFromFolder(connId, n.prefixId) });
+    if (!readOnly) items.push({ label: t("tpl.applyHere"), icon: icons.template, onSelect: () => applyTemplateHere(connId, displayOf(n.prefixId)) });
+  }
   items.push(
+    {
+      label: t("doc.menu"),
+      icon: icons.doc,
+      separatorBefore: true,
+      onSelect: () => useKeyDocs.getState().openDialog({ connId, keyId: n.isDir ? n.prefixId : n.id }),
+    },
     {
       label: isMarked(prefs.favorites, n) ? t("tree.unfavorite") : t("tree.favorite"),
       icon: icons.star,
-      separatorBefore: true,
       onSelect: () => void ex.toggleBookmark(connId, "favorite", bookmarkOf(n, path)),
     },
     {

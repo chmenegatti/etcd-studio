@@ -40,16 +40,21 @@ const (
 
 // SearchesStore guarda searches.json (texto das pesquisas; nada de valores).
 type SearchesStore struct {
-	path string
+	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
 	mu   sync.Mutex
 	now  func() time.Time
 }
 
-func NewSearches(path string) *SearchesStore { return &SearchesStore{path: path, now: time.Now} }
+func NewSearches(path string) *SearchesStore { return NewSearchesAt(func() string { return path }) }
+
+// NewSearchesAt lê o caminho a cada operação (muda com o workspace ativo).
+func NewSearchesAt(path func() string) *SearchesStore {
+	return &SearchesStore{path: path, now: time.Now}
+}
 
 func (s *SearchesStore) load() (Searches, error) {
 	var f Searches
-	b, err := os.ReadFile(s.path)
+	b, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -68,7 +73,7 @@ func (s *SearchesStore) save(f Searches) error {
 	if err != nil {
 		return err
 	}
-	if err := fsutil.WriteFileAtomic(s.path, b, 0o600); err != nil {
+	if err := fsutil.WriteFileAtomic(s.path(), b, 0o600); err != nil {
 		return fmt.Errorf("gravar pesquisas: %w", err)
 	}
 	return nil

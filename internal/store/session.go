@@ -42,21 +42,24 @@ const (
 	maxSessionConnID   = 128
 )
 
-var sessionKinds = map[string]bool{"welcome": true, "settings": true, "connection": true, "key": true, "dir": true, "search": true, "diff": true, "cluster": true, "schemas": true}
+var sessionKinds = map[string]bool{"welcome": true, "settings": true, "connection": true, "key": true, "dir": true, "search": true, "diff": true, "cluster": true, "schemas": true, "templates": true, "docs": true}
 
 // SessionStore lê e grava session.json.
 type SessionStore struct {
-	path string
+	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
 	mu   sync.Mutex
 }
 
-func NewSession(path string) *SessionStore { return &SessionStore{path: path} }
+func NewSession(path string) *SessionStore { return NewSessionAt(func() string { return path }) }
+
+// NewSessionAt lê o caminho a cada operação (muda com o workspace ativo).
+func NewSessionAt(path func() string) *SessionStore { return &SessionStore{path: path} }
 
 // Load devolve a última sessão; ausente ou corrompida vira sessão vazia.
 func (s *SessionStore) Load() (Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := os.ReadFile(s.path)
+	b, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return NormalizeSession(Session{}), nil
 	}
@@ -79,7 +82,7 @@ func (s *SessionStore) Save(ss Session) (Session, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := fsutil.WriteFileAtomic(s.path, b, 0o600); err != nil {
+	if err := fsutil.WriteFileAtomic(s.path(), b, 0o600); err != nil {
 		return ss, fmt.Errorf("gravar sessão: %w", err)
 	}
 	return ss, nil

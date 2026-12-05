@@ -223,18 +223,21 @@ func contains(list []string, v string) bool {
 
 // Store lê e grava settings.json.
 type Store struct {
-	path string
+	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
 	mu   sync.Mutex
 }
 
-func NewStore(path string) *Store { return &Store{path: path} }
+func NewStore(path string) *Store { return NewStoreAt(func() string { return path }) }
+
+// NewStoreAt lê o caminho a cada operação (muda com o workspace ativo).
+func NewStoreAt(path func() string) *Store { return &Store{path: path} }
 
 // Load devolve as preferências. Arquivo ausente: padrões. Arquivo
 // corrompido: padrões, o arquivo vai para .bak e o erro é devolvido para log.
 func (s *Store) Load() (Settings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := os.ReadFile(s.path)
+	b, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return Defaults(), nil
 	}
@@ -243,7 +246,7 @@ func (s *Store) Load() (Settings, error) {
 	}
 	st := Defaults()
 	if err := json.Unmarshal(b, &st); err != nil {
-		_ = os.Rename(s.path, s.path+".bak")
+		_ = os.Rename(s.path(), s.path()+".bak")
 		return Defaults(), fmt.Errorf("preferências corrompidas (salvas em .bak): %w", err)
 	}
 	return st.Normalize(), nil
@@ -258,5 +261,5 @@ func (s *Store) Save(st Settings) (Settings, error) {
 	if err != nil {
 		return st, err
 	}
-	return st, fsutil.WriteFileAtomic(s.path, b, 0o600)
+	return st, fsutil.WriteFileAtomic(s.path(), b, 0o600)
 }

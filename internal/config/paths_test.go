@@ -16,8 +16,8 @@ func TestResolveHomeOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.SettingsFile() != filepath.Join(home, "config", "settings.json") {
-		t.Fatalf("settings em %s", p.SettingsFile())
+	if p.KnownHostsFile() != filepath.Join(home, "config", "known_hosts") {
+		t.Fatalf("known_hosts em %s", p.KnownHostsFile())
 	}
 	if err := p.Ensure(); err != nil {
 		t.Fatal(err)

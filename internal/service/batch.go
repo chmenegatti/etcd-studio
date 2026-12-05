@@ -353,7 +353,7 @@ func needsConfirm(kind string, env domain.Environment) bool {
 // keepsValues: operações que apagam ou sobrescrevem valores guardam o
 // anterior no histórico local (dentro do teto por operação).
 func keepsValues(kind string) bool {
-	return kind == audit.KindBatchDelete || kind == audit.KindImport || kind == audit.KindRestore || kind == audit.KindSync
+	return kind == audit.KindBatchDelete || kind == audit.KindImport || kind == audit.KindRestore || kind == audit.KindSync || kind == audit.KindTemplate
 }
 
 func newPlanID() string {

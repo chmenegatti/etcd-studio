@@ -23,6 +23,7 @@ import (
 	"etcdstudio/internal/settings"
 	"etcdstudio/internal/sshtunnel"
 	"etcdstudio/internal/store"
+	"etcdstudio/internal/workspace"
 )
 
 func init() {
@@ -40,6 +41,7 @@ func init() {
 	application.RegisterEvent[service.DetachedWindow](service.EventWindowTabChanged)
 	application.RegisterEvent[service.CloseRequest](service.EventWindowConfirmClose)
 	application.RegisterEvent[settings.Settings](service.EventSettingsChanged)
+	application.RegisterEvent[string](service.EventWorkspaceChanged)
 	// emitido pelo frontend da janela destacada: abrir aba na principal (descrição em JSON)
 	application.RegisterEvent[string](service.EventWindowOpenTab)
 }
@@ -68,7 +70,18 @@ func run() error {
 	defer func() { _ = closeLog.Close() }()
 	log.Info("iniciando", "version", version)
 
-	settingsSvc := service.NewSettingsService(settings.NewStore(paths.SettingsFile()), log)
+	// Workspaces (E16): os arquivos de configuração abaixo são do workspace
+	// ativo e o caminho é lido a cada operação (trocar de workspace troca a
+	// pasta). known_hosts, bancos locais e cofre são por máquina.
+	wsMgr, err := workspace.Open(paths.ConfigDir)
+	if err != nil {
+		return err
+	}
+	wf := wsMgr.File
+	var wsSvc *service.WorkspaceService
+	log.Info("workspace", "id", wsMgr.Active().ID)
+
+	settingsSvc := service.NewSettingsService(settings.NewStoreAt(wf(service.FileSettings)), log)
 
 	var app *application.App
 	var monitorSvc *service.MonitorService
@@ -90,11 +103,12 @@ func run() error {
 	}, healthInterval)
 	hostKeys := sshtunnel.NewHostKeys(paths.KnownHostsFile(), sshtunnel.DefaultUserKnownHosts()...)
 	sessions.SetHostKeys(hostKeys)
-	conns := store.NewConnections(paths.ConnectionsFile())
+	conns := store.NewConnectionsAt(wf(service.FileConnections))
 	connSvc := service.NewConnectionService(conns, vault, sessions,
 		discovery.Sockets(os.Getenv), log)
 	service.ConfigureSSH(connSvc, hostKeys, sshtunnel.DefaultConfigPath())
-	keyPrefs := store.NewKeyPrefs(paths.KeyPrefsFile())
+	keyPrefs := store.NewKeyPrefsAt(wf(service.FileKeyPrefs))
+	keyDocs := store.NewKeyDocsAt(wf(service.FileKeyDocs))
 	keysSvc := service.NewKeysService(sessions, keyPrefs, func(ev service.KeysChanged) {
 		if app != nil {
 			app.Event.Emit(service.EventKeysChanged, ev)
@@ -140,7 +154,7 @@ func run() error {
 		return eps
 	})
 	stopMonitor := service.StartMonitor(monitorSvc)
-	terminalSvc := service.NewTerminalService(sessions, adminSvc, editSvc, store.NewTerminal(paths.TerminalFile()), func(e service.TerminalWatchEvent) {
+	terminalSvc := service.NewTerminalService(sessions, adminSvc, editSvc, store.NewTerminalAt(wf(service.FileTerminal)), func(e service.TerminalWatchEvent) {
 		if app != nil {
 			app.Event.Emit(service.EventTerminalWatch, e)
 		}
@@ -150,35 +164,61 @@ func run() error {
 			app.Event.Emit(service.EventBatchProgress, p)
 		}
 	}, log)
-	schemaSvc := service.NewSchemaService(store.NewSchemas(paths.SchemasFile()), paths.SchemasFile(), sessions, log)
+	schemaSvc := service.NewSchemaService(store.NewSchemasAt(wf(service.FileSchemas)), wf(service.FileSchemas), sessions, log)
+	templateSvc := service.NewTemplateService(store.NewTemplatesAt(wf(service.FileTemplates)), sessions, batchSvc, log)
+	keyDocsSvc := service.NewKeyDocsService(keyDocs, log)
 	service.SetEditSchemaCheck(editSvc, service.SchemaWriteCheck(schemaSvc))
 	service.SetBatchSchemaCheck(batchSvc, service.SchemaPlanCheck(schemaSvc))
 	auditSvc := service.NewAuditService(auditLog)
-	transferSvc := service.NewTransferService(sessions, batchSvc, auditLog, version, map[string]string{
-		"settings.json":    paths.SettingsFile(),
-		"connections.json": paths.ConnectionsFile(),
-		"keyprefs.json":    paths.KeyPrefsFile(),
-		"searches.json":    paths.SearchesFile(),
-		"schemas.json":     paths.SchemasFile(),
-		"known_hosts":      paths.KnownHostsFile(),
+	// backup de configurações = o workspace ativo (e o known_hosts do app)
+	transferSvc := service.NewTransferService(sessions, batchSvc, auditLog, version, map[string]func() string{
+		service.FileSettings:    wf(service.FileSettings),
+		service.FileConnections: wf(service.FileConnections),
+		service.FileKeyPrefs:    wf(service.FileKeyPrefs),
+		service.FileSearches:    wf(service.FileSearches),
+		service.FileSchemas:     wf(service.FileSchemas),
+		service.FileTemplates:   wf(service.FileTemplates),
+		service.FileKeyDocs:     wf(service.FileKeyDocs),
+		"known_hosts":           paths.KnownHostsFile,
 	}, func(p service.TransferProgress) {
 		if app != nil {
 			app.Event.Emit(service.EventTransferProgress, p)
 		}
 	}, log)
-	searchSvc := service.NewSearchService(sessions, store.NewSearches(paths.SearchesFile()), func(u service.SearchUpdate) {
+	searchSvc := service.NewSearchService(sessions, store.NewSearchesAt(wf(service.FileSearches)), func(u service.SearchUpdate) {
 		if app != nil {
 			app.Event.Emit(service.EventSearchUpdate, u)
 		}
 	}, log)
-	diffSvc := service.NewEnvDiffService(sessions, store.NewDiffIgnores(paths.DiffIgnoresFile()), batchSvc, func(u service.DiffUpdate) {
+	diffSvc := service.NewEnvDiffService(sessions, store.NewDiffIgnoresAt(wf(service.FileDiffIgnores)), batchSvc, func(u service.DiffUpdate) {
 		if app != nil {
 			app.Event.Emit(service.EventEnvDiffUpdate, u)
 		}
 	}, log)
+	// dados por máquina (por ID de conexão): só saem se nenhum outro
+	// workspace usa a conexão (o mesmo backup restaurado em dois repete IDs)
+	purge := func(id string) {
+		if err := vault.DeleteAll(id); err != nil {
+			log.Warn("apagar segredos", "conn", id, "err", err)
+		}
+		if err := hist.DeleteConnection(context.Background(), id); err != nil {
+			log.Warn("apagar histórico local", "conn", id, "err", err)
+		}
+		if err := service.ForgetMonitor(monitorSvc, id); err != nil {
+			log.Warn("apagar monitoramento", "conn", id, "err", err)
+		}
+	}
+	shared := func(id string) bool { return wsSvc != nil && service.ConnectionElsewhere(wsSvc, id) }
+	service.ConfigureSharedConnections(connSvc, shared)
 	service.ConfigureOnDelete(connSvc, func(id string) {
 		if err := keyPrefs.DeleteConnection(id); err != nil {
 			log.Warn("apagar marcações", "conn", id, "err", err)
+		}
+		if err := keyDocs.DeleteConnection(id); err != nil {
+			log.Warn("apagar documentação de chaves", "conn", id, "err", err)
+		}
+		if shared(id) {
+			return
 		}
 		if err := hist.DeleteConnection(context.Background(), id); err != nil {
 			log.Warn("apagar histórico local", "conn", id, "err", err)
@@ -193,12 +233,31 @@ func run() error {
 			app.Event.Emit(service.EventSettingsChanged, st)
 		}
 	})
-	sessionSvc := service.NewSessionService(store.NewSession(paths.SessionFile()), log)
+	sessionSvc := service.NewSessionService(store.NewSessionAt(wf(service.FileSession)), log)
 	windowSvc := service.NewWindowService(windowHost{func() *application.App { return app }}, func(name string, d any) {
 		if app != nil {
 			app.Event.Emit(name, d)
 		}
 	})
+	wsSvc = service.NewWorkspaceService(wsMgr, service.WorkspaceHooks{
+		Leave: func() {
+			service.CloseDetachedWindows(windowSvc)
+			service.StopTerminal(terminalSvc)
+			sessions.CloseAll()
+		},
+		Entered: func() {
+			if st, err := settingsSvc.Get(context.Background()); err == nil {
+				service.ConfigureMonitor(monitorSvc, st.Monitor)
+			}
+		},
+		Unsaved:    func() int { return service.UnsavedWindows(windowSvc) },
+		Purge:      purge,
+		Disconnect: sessions.Disconnect,
+	}, func(name string, d any) {
+		if app != nil {
+			app.Event.Emit(name, d)
+		}
+	}, log)
 	appSvc := service.NewAppService(service.AppInfo{
 		Name:      "ETCD Studio",
 		Version:   version,
@@ -222,6 +281,9 @@ func run() error {
 			application.NewServiceWithOptions(monitorSvc, serviceOpts),
 			application.NewServiceWithOptions(terminalSvc, serviceOpts),
 			application.NewServiceWithOptions(schemaSvc, serviceOpts),
+			application.NewServiceWithOptions(templateSvc, serviceOpts),
+			application.NewServiceWithOptions(keyDocsSvc, serviceOpts),
+			application.NewServiceWithOptions(wsSvc, serviceOpts),
 			application.NewServiceWithOptions(auditSvc, serviceOpts),
 			application.NewServiceWithOptions(searchSvc, serviceOpts),
 			application.NewServiceWithOptions(diffSvc, serviceOpts),

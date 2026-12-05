@@ -147,6 +147,14 @@ func (s *WindowService) SetDirty(ctx context.Context, name string, dirty bool) {
 // e não método: métodos do serviço viram bindings do frontend).
 func ShouldCloseWindow(s *WindowService, name string) bool { return s.shouldClose(name) }
 
+// UnsavedWindows conta as janelas (principal inclusive) com edições não
+// salvas — trocar de workspace pergunta antes (E16).
+func UnsavedWindows(s *WindowService) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.dirty)
+}
+
 // CloseDetachedWindows fecha as destacadas quando a principal fecha.
 func CloseDetachedWindows(s *WindowService) { s.closeAll() }
 

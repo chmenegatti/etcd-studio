@@ -47,16 +47,21 @@ type terminalFile struct {
 
 // TerminalStore guarda o histórico e os favoritos do terminal (terminal.json).
 type TerminalStore struct {
-	path string
+	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
 	mu   sync.Mutex
 	now  func() time.Time
 }
 
-func NewTerminal(path string) *TerminalStore { return &TerminalStore{path: path, now: time.Now} }
+func NewTerminal(path string) *TerminalStore { return NewTerminalAt(func() string { return path }) }
+
+// NewTerminalAt lê o caminho a cada operação (muda com o workspace ativo).
+func NewTerminalAt(path func() string) *TerminalStore {
+	return &TerminalStore{path: path, now: time.Now}
+}
 
 func (s *TerminalStore) load() (terminalFile, error) {
 	f := terminalFile{Version: 1, History: []TermHistoryEntry{}, Favorites: []TermFavorite{}}
-	b, err := os.ReadFile(s.path)
+	b, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -64,7 +69,7 @@ func (s *TerminalStore) load() (terminalFile, error) {
 		return f, err
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
-		return f, fmt.Errorf("terminal corrompido em %s: %w", s.path, err)
+		return f, fmt.Errorf("terminal corrompido em %s: %w", s.path(), err)
 	}
 	if f.History == nil {
 		f.History = []TermHistoryEntry{}
@@ -80,7 +85,7 @@ func (s *TerminalStore) save(f terminalFile) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(s.path, b, 0o600)
+	return fsutil.WriteFileAtomic(s.path(), b, 0o600)
 }
 
 func (s *TerminalStore) update(fn func(*terminalFile) error) (terminalFile, error) {

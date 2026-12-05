@@ -23,6 +23,8 @@ import {
   Wand2,
   Minimize2,
   XCircle,
+  X,
+  BookText,
 } from "lucide-react";
 import type { KeyBinding } from "@codemirror/view";
 import * as KeysService from "@bindings/service/keysservice";
@@ -59,7 +61,9 @@ import { ConflictDialog } from "./ConflictDialog";
 import { HistoryPanel } from "./HistoryPanel";
 import { VersionsPanel } from "@/features/history/VersionsPanel";
 import { RevisionDialog, type RevisionRequest } from "@/features/history/RevisionDialog";
-import { exportVersions, useTimeline } from "@/stores/timeline";
+import { exportVersions, useTimeline, type KeyPanel } from "@/stores/timeline";
+import { useKeyDocs } from "@/stores/keydocs";
+import { KeyDocPanel } from "@/features/keydocs/KeyDocPanel";
 import { EDIT_FORMATS, backendFormat, editFormatOf, indentOf, type EditFormat } from "./codemirror";
 import { JsonVisual } from "./visual/JsonVisual";
 import type { TextChange } from "./visual/jsonast";
@@ -111,7 +115,9 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
   const panel = useTimeline((s) => s.panels[tabId]);
   const historyOpen = panel === "local";
   const mvccOpen = panel === "mvcc";
-  const togglePanel = (p: "local" | "mvcc") => useTimeline.getState().togglePanel(tabId, p);
+  const docsOpen = panel === "docs";
+  const hasDoc = useKeyDocs((s) => !!s.byConn[connId]?.[keyId]);
+  const togglePanel = (p: KeyPanel) => useTimeline.getState().togglePanel(tabId, p);
   const closePanel = () => useTimeline.getState().setPanel(tabId, null);
   const [revision, setRevision] = useState<RevisionRequest | null>(null);
   const [writes, setWrites] = useState(0);
@@ -593,6 +599,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
       item("search", t("editor.search"), () => activeEditor()?.openSearch(), { keys: "Ctrl+F" }),
       item("history", t("history.title"), () => togglePanel("local")),
       item("timeline", t("mvcc.title"), () => togglePanel("mvcc")),
+      item("docs", t("doc.title"), () => togglePanel("docs")),
       item("exportVersions", t("mvcc.export"), () => void exportVersions(connId, keyId)),
       item("refresh", t("tree.refresh"), () => void load("manual")),
     ];
@@ -625,6 +632,9 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
         </Button>
         <Button size="icon" variant="ghost" aria-label={t("mvcc.title")} title={t("mvcc.title")} onClick={() => togglePanel("mvcc")}>
           <GitCommitVertical className={cn("h-3.5 w-3.5", mvccOpen && "text-accent")} />
+        </Button>
+        <Button size="icon" variant="ghost" aria-label={t("doc.title")} title={t("doc.title")} onClick={() => togglePanel("docs")} data-doc-toggle>
+          <BookText className={cn("h-3.5 w-3.5", (docsOpen || hasDoc) && "text-accent")} />
         </Button>
         <Button size="icon" variant="ghost" aria-label={t("tree.refresh")} title={dirty ? t("editor.reloadDiscards") : t("tree.refresh")}
           onClick={() => void load("manual")}>
@@ -679,6 +689,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           {mvccOpen && (
             <VersionsPanel connId={connId} keyId={keyId} version={`${extVersion}:${writes}`} missing={status === "missing"} onCompare={openRevision} onClose={closePanel} />
           )}
+          {docsOpen && <DocsSidePanel connId={connId} keyId={keyId} onClose={closePanel} />}
         </div>
       )}
       {status === "error" && <Empty icon={<AlertTriangle className="h-6 w-6 text-danger" />} text={err} />}
@@ -825,6 +836,7 @@ export function KeyEditor({ tabId, connId, keyId }: { tabId: string; connId: str
           {mvccOpen && (
             <VersionsPanel connId={connId} keyId={keyId} version={`${extVersion}:${writes}`} missing={false} onCompare={openRevision} onClose={closePanel} />
           )}
+          {docsOpen && <DocsSidePanel connId={connId} keyId={keyId} onClose={closePanel} />}
         </div>
       )}
 
@@ -953,5 +965,22 @@ function Empty({ icon, text }: { icon: ReactNode; text: string }) {
       {icon}
       <p className="max-w-lg text-sm break-words select-text">{text}</p>
     </div>
+  );
+}
+
+/** Painel lateral da documentação local da chave. */
+function DocsSidePanel({ connId, keyId, onClose }: { connId: string; keyId: string; onClose: () => void }) {
+  const t = useT();
+  return (
+    <aside className="flex w-80 shrink-0 flex-col border-l border-line" aria-label={t("doc.title")}>
+      <div className="flex items-center justify-end border-b border-line px-2 py-1">
+        <Button size="icon" variant="ghost" aria-label={t("common.close")} title={t("common.close")} onClick={onClose}>
+          <X className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto p-3">
+        <KeyDocPanel connId={connId} keyId={keyId} compact />
+      </div>
+    </aside>
   );
 }

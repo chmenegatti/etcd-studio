@@ -72,8 +72,11 @@ type ConnectionService struct {
 	hostKeys HostKeyTrust
 	sshCfg   string // caminho do ~/.ssh/config
 	onDelete []func(connID string)
-	log      *slog.Logger
-	now      func() time.Time
+	// shared: a conexão (mesmo ID) também está em outro workspace — excluir
+	// aqui não apaga os segredos, que são por ID (E16)
+	shared func(connID string) bool
+	log    *slog.Logger
+	now    func() time.Time
 }
 
 func NewConnectionService(st ConnectionStore, v Vault, s Sessions, sockets []string, log *slog.Logger) *ConnectionService {
@@ -246,8 +249,10 @@ func (s *ConnectionService) Save(ctx context.Context, c domain.Connection, sec S
 // Delete fecha a sessão, apaga segredos e remove a conexão.
 func (s *ConnectionService) Delete(ctx context.Context, id string) error {
 	s.sessions.Disconnect(id)
-	if err := s.vault.DeleteAll(id); err != nil {
-		return domain.Wrap(domain.CodeSecretsUnavailable, "apagar segredos da conexão", err)
+	if s.shared == nil || !s.shared(id) {
+		if err := s.vault.DeleteAll(id); err != nil {
+			return domain.Wrap(domain.CodeSecretsUnavailable, "apagar segredos da conexão", err)
+		}
 	}
 	if err := s.store.Delete(id); err != nil {
 		return err
@@ -258,6 +263,10 @@ func (s *ConnectionService) Delete(ctx context.Context, id string) error {
 	s.log.Info("conexão excluída", "conn", id)
 	return nil
 }
+
+// ConfigureSharedConnections diz como saber se uma conexão também está em
+// outro workspace (função, e não método: métodos do serviço viram bindings).
+func ConfigureSharedConnections(s *ConnectionService, fn func(connID string) bool) { s.shared = fn }
 
 // Duplicate copia a conexão (inclusive segredos) com outro nome.
 func (s *ConnectionService) Duplicate(ctx context.Context, id, name string) (domain.Connection, error) {

@@ -43,7 +43,7 @@ func TestNormalizeMonitor(t *testing.T) {
 	}
 	// arquivo antigo, sem "monitor": padrões ligados
 	st := NewStore(filepath.Join(t.TempDir(), "s.json"))
-	_ = os.WriteFile(st.path, []byte(`{"language":"en"}`), 0o600)
+	_ = os.WriteFile(st.path(), []byte(`{"language":"en"}`), 0o600)
 	if s, _ := st.Load(); s.Monitor != DefaultMonitor() {
 		t.Fatalf("antigo: %+v", s.Monitor)
 	}

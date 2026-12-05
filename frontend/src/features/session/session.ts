@@ -61,6 +61,16 @@ function schedule() {
   }, SAVE_DEBOUNCE_MS);
 }
 
+/** Grava agora (antes de trocar de workspace: a página vai recarregar). */
+export async function flushSession() {
+  if (!started || restoring) return;
+  clearTimeout(timer);
+  timer = undefined;
+  const s = snapshot();
+  last = JSON.stringify(s);
+  await SessionService.Save(s).catch(() => {});
+}
+
 /** Reabre a última sessão (se ligado nas preferências) e passa a gravar as mudanças. */
 let started = false;
 

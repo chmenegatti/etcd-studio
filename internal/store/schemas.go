@@ -20,11 +20,14 @@ type schemasFile struct {
 // SchemaStore guarda os JSON Schemas (schemas.json). A validação dos campos
 // fica no serviço; aqui só ler e gravar a lista inteira.
 type SchemaStore struct {
-	path string
+	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
 	mu   sync.Mutex
 }
 
-func NewSchemas(path string) *SchemaStore { return &SchemaStore{path: path} }
+func NewSchemas(path string) *SchemaStore { return NewSchemasAt(func() string { return path }) }
+
+// NewSchemasAt lê o caminho a cada operação (muda com o workspace ativo).
+func NewSchemasAt(path func() string) *SchemaStore { return &SchemaStore{path: path} }
 
 // List devolve os schemas na ordem em que foram cadastrados.
 func (s *SchemaStore) List() ([]schema.Schema, error) {
@@ -34,7 +37,7 @@ func (s *SchemaStore) List() ([]schema.Schema, error) {
 }
 
 func (s *SchemaStore) load() ([]schema.Schema, error) {
-	b, err := os.ReadFile(s.path)
+	b, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return []schema.Schema{}, nil
 	}
@@ -43,7 +46,7 @@ func (s *SchemaStore) load() ([]schema.Schema, error) {
 	}
 	var f schemasFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, fmt.Errorf("schemas corrompido em %s: %w", s.path, err)
+		return nil, fmt.Errorf("schemas corrompido em %s: %w", s.path(), err)
 	}
 	if f.Schemas == nil {
 		f.Schemas = []schema.Schema{}
@@ -66,5 +69,5 @@ func (s *SchemaStore) Update(fn func([]schema.Schema) ([]schema.Schema, error)) 
 	if err != nil {
 		return nil, err
 	}
-	return list, fsutil.WriteFileAtomic(s.path, b, 0o600)
+	return list, fsutil.WriteFileAtomic(s.path(), b, 0o600)
 }

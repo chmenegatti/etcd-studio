@@ -8,6 +8,7 @@ import { connState, useConnections } from "@/stores/connections";
 import { useDialogs } from "@/stores/dialogs";
 import { useActivity } from "@/stores/activity";
 import { useTabs } from "@/stores/tabs";
+import { useWorkspaces } from "@/stores/workspaces";
 import { t } from "@/stores/settings";
 
 /** Ações de uma conexão (menu de contexto da barra lateral e seletor). */
@@ -23,11 +24,13 @@ export function connectionMenu(c: Connection, icons: Record<string, React.ReactN
     { label: t("monitor.open"), icon: icons.monitor, onSelect: () => useTabs.getState().open("monitor", c.id) },
     { label: t("term.open"), icon: icons.terminal, onSelect: () => useTabs.getState().open("terminal", c.id) },
     { label: t("diff.compareConn"), icon: icons.compare, disabled: !connected, onSelect: () => openDiff(c.id, "", "prefix") },
+    { label: t("doc.openTab"), icon: icons.docs, onSelect: () => useTabs.getState().open("docs", c.id) },
     { label: t("conn.edit"), icon: icons.edit, separatorBefore: true, onSelect: () => useDialogs.getState().openEditor(c) },
     { label: t("conn.duplicate"), icon: icons.duplicate, onSelect: () => void st.duplicate(c.id) },
     { label: c.favorite ? t("conn.unfavorite") : t("conn.favorite"), icon: icons.favorite, onSelect: () => void st.toggleFavorite(c.id) },
     { label: t("conn.copyEndpoint"), icon: icons.copy, onSelect: () => void copy((c.endpoints ?? []).join(",")) },
     { label: t("conn.exportOne"), icon: icons.export, onSelect: () => void exportProfiles([c.id]) },
+    { label: t("ws.moveConn"), icon: icons.workspace, onSelect: () => useWorkspaces.getState().setMoveConn(c.id) },
     { label: t("conn.delete"), icon: icons.delete, danger: true, separatorBefore: true, onSelect: () => confirmDelete(c) },
   ];
 }

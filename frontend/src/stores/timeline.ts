@@ -7,7 +7,7 @@ import { useActivity } from "./activity";
 import { t } from "./settings";
 
 /** Painel lateral aberto numa aba de chave: histórico local ou linha do tempo do etcd. */
-export type KeyPanel = "local" | "mvcc";
+export type KeyPanel = "local" | "mvcc" | "docs";
 
 interface TimelineState {
   /** Painel aberto por aba de chave (tabId). */

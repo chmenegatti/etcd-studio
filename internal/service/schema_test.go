@@ -32,7 +32,7 @@ func TestSchemaService(t *testing.T) {
 		}
 	}
 	path := filepath.Join(t.TempDir(), "schemas.json")
-	svc := NewSchemaService(store.NewSchemas(path), path, m, quietLog())
+	svc := NewSchemaService(store.NewSchemas(path), func() string { return path }, m, quietLog())
 
 	// cadastro: campos e documento conferidos
 	if _, err := svc.Save(ctx, schema.Schema{Name: "", Text: `{}`}); detail(err, "reason") != "schema_name" {

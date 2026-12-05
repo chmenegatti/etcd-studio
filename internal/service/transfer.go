@@ -34,8 +34,9 @@ type TransferService struct {
 	batch    *BatchService
 	audit    AuditRecorder
 	version  string
-	// configFiles: arquivos do backup de configurações (nome → caminho).
-	configFiles map[string]string
+	// configFiles: arquivos do backup de configurações (nome → caminho,
+	// calculado na hora: o workspace ativo muda).
+	configFiles map[string]func() string
 	log         *slog.Logger
 	now         func() time.Time
 	progress    func(TransferProgress) // pode ser nil
@@ -54,7 +55,7 @@ type TransferProgress struct {
 // progressEvery: intervalo mínimo entre avisos de andamento.
 var progressEvery = 200 * time.Millisecond
 
-func NewTransferService(s SessionSource, b *BatchService, a AuditRecorder, appVersion string, configFiles map[string]string, progress func(TransferProgress), log *slog.Logger) *TransferService {
+func NewTransferService(s SessionSource, b *BatchService, a AuditRecorder, appVersion string, configFiles map[string]func() string, progress func(TransferProgress), log *slog.Logger) *TransferService {
 	return &TransferService{sessions: s, batch: b, audit: a, version: appVersion, configFiles: configFiles, progress: progress, log: log, now: time.Now}
 }
 
@@ -430,12 +431,21 @@ func configHash(files map[string]string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// files resolve os caminhos do backup no workspace ativo.
+func (s *TransferService) files() map[string]string {
+	out := make(map[string]string, len(s.configFiles))
+	for name, f := range s.configFiles {
+		out[name] = f()
+	}
+	return out
+}
+
 // BackupConfig grava as configurações do app (preferências, conexões sem
 // segredos, marcações, pesquisas, known_hosts do app) num arquivo com SHA-256.
 // Senhas e chaves privadas nunca entram: ficam no chaveiro do sistema.
 func (s *TransferService) BackupConfig(ctx context.Context, path string) (int, error) {
 	b := configBackup{Format: configFormat, Version: 1, App: s.version, CreatedAt: s.now().UnixMilli(), Files: map[string]string{}}
-	for name, p := range s.configFiles {
+	for name, p := range s.files() {
 		data, err := os.ReadFile(p)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -471,9 +481,10 @@ func (s *TransferService) RestoreConfig(ctx context.Context, path string) (int, 
 	if b.SHA256 == "" || configHash(b.Files) != b.SHA256 {
 		return 0, domain.NewError(domain.CodeIntegrity, "SHA-256 do backup não confere (arquivo alterado ou corrompido)")
 	}
+	files := s.files()
 	decoded := map[string][]byte{}
 	for name, enc := range b.Files {
-		if _, ok := s.configFiles[name]; !ok {
+		if _, ok := files[name]; !ok {
 			return 0, domain.NewError(domain.CodeInvalidArgument, "backup com arquivo desconhecido").WithDetail("file", name)
 		}
 		v, err := base64.StdEncoding.DecodeString(enc)
@@ -488,7 +499,7 @@ func (s *TransferService) RestoreConfig(ctx context.Context, path string) (int, 
 	// Cópia dos atuais antes de trocar qualquer um: se a cópia falhar, nada é
 	// substituído (restaurar sem poder voltar atrás perderia as configurações).
 	for name := range decoded {
-		p := s.configFiles[name]
+		p := files[name]
 		cur, err := os.ReadFile(p)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -501,7 +512,7 @@ func (s *TransferService) RestoreConfig(ctx context.Context, path string) (int, 
 		}
 	}
 	for name, v := range decoded {
-		p := s.configFiles[name]
+		p := files[name]
 		if err := fsutil.WriteFileAtomic(p, v, 0o600); err != nil {
 			return 0, domain.Wrap(domain.CodeInternal, "gravar configuração", err).WithDetail("file", p)
 		}

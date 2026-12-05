@@ -23,15 +23,18 @@ type connectionsFile struct {
 
 // Connections lê e grava connections.json.
 type Connections struct {
-	path string
+	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
 	mu   sync.Mutex
 }
 
-func NewConnections(path string) *Connections { return &Connections{path: path} }
+func NewConnections(path string) *Connections { return NewConnectionsAt(func() string { return path }) }
+
+// NewConnectionsAt lê o caminho a cada operação (muda com o workspace ativo).
+func NewConnectionsAt(path func() string) *Connections { return &Connections{path: path} }
 
 func (s *Connections) load() (connectionsFile, error) {
 	var f connectionsFile
-	b, err := os.ReadFile(s.path)
+	b, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return connectionsFile{Version: 1}, nil
 	}
@@ -39,7 +42,7 @@ func (s *Connections) load() (connectionsFile, error) {
 		return f, fmt.Errorf("ler conexões: %w", err)
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
-		return f, fmt.Errorf("conexões corrompidas em %s: %w", s.path, err)
+		return f, fmt.Errorf("conexões corrompidas em %s: %w", s.path(), err)
 	}
 	return f, nil
 }
@@ -51,7 +54,7 @@ func (s *Connections) save(f connectionsFile) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(s.path, b, 0o600)
+	return fsutil.WriteFileAtomic(s.path(), b, 0o600)
 }
 
 // List devolve conexões (ordenadas) e grupos.

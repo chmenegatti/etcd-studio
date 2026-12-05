@@ -23,6 +23,8 @@ import { nodeOfRow, selectedSources } from "@/features/batch/batch-actions";
 import { backupConfig, restoreConfig, useImportDialog } from "@/features/transfer/transfer-actions";
 import { canDetach, detachTab, isDetachedWindow } from "@/features/windows/detach";
 import { openSchemas } from "@/features/schemas/open";
+import { openTemplates } from "@/features/templates/open";
+import { useWorkspaces } from "@/stores/workspaces";
 
 /**
  * Comando global: aparece na palette e pode ter atalho (personalizável).
@@ -93,6 +95,20 @@ export const commandDefs: CommandDef[] = [
   },
   { id: "search.open", title: "shortcut.search", category: "cmd.cat.search", keys: "Ctrl+Shift+F", welcome: true, run: () => openSearch() },
   { id: "schemas.open", title: "cmd.schemas", category: "cmd.cat.general", mainOnly: true, run: () => openSchemas() },
+  { id: "templates.open", title: "cmd.templates", category: "cmd.cat.general", mainOnly: true, run: () => openTemplates() },
+  { id: "workspaces.manage", title: "cmd.workspaces", category: "cmd.cat.general", mainOnly: true, run: () => useWorkspaces.getState().setManage(true) },
+  {
+    id: "docs.open",
+    title: "cmd.docs",
+    category: "cmd.cat.connection",
+    mainOnly: true,
+    enabled: () => !!useConnections.getState().activeId,
+    run: () => {
+      const id = useConnections.getState().activeId;
+      if (!id) return false;
+      useTabs.getState().open("docs", id);
+    },
+  },
   {
     id: "terminal.open",
     title: "cmd.terminal",

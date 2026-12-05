@@ -41,6 +41,7 @@ const (
 	KindAlarmDisarm   = "alarm-disarm"
 	KindConfigBackup  = "config-backup"
 	KindConfigRestore = "config-restore"
+	KindTemplate      = "template" // criar chaves por um template (E16)
 )
 
 // Situação de uma operação ou item.

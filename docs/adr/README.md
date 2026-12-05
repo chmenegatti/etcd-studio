@@ -9,6 +9,7 @@ Uma decisão por arquivo, numerada. Decisões novas ou revistas entram aqui; o r
 | [0003](0003-conexoes-e-segredos.md) | Conexões: cofre de segredos, diagnóstico por sondagem, somente leitura no backend | aceita |
 | [0005](0005-explorador.md) | Explorador: skip-scan, cursor com revisão fixa, IDs opacos, watch único agrupado | aceita |
 | [0004](0004-tunel-ssh.md) | Túnel SSH embutido: sem porta local, verificação de host obrigatória, reconexão | aceita |
+| [0018](0018-workspaces-templates-documentacao.md) | Workspaces, templates e documentação: padrão no diretório de sempre, stores com caminho resolvido por operação, troca que fecha tudo e recarrega, templates pelo Change Preview, documentação local | aceita |
 | [0017](0017-json-visual-e-schemas.md) | Editor visual e schemas: árvore que edita trocando só o trecho do nó no texto (undo do editor, sem reformatar), JSON Schema sem rede com regras por glob/ambiente/conexão, modo bloquear recusado no backend (editor e terminal) e como chave pulada nos lotes | aceita |
 | [0016](0016-terminal.md) | Terminal: subconjunto do etcdctl interpretado (nunca shell), contexto e credenciais só da conexão, put pelo editor com revisão (PROD digitado), del pelo Change Preview, administração pelas confirmações da E12, histórico sem o valor do put | aceita |
 | [0015](0015-monitoramento.md) | Monitoramento: coleta só com o app aberto, latência do Status medida pelo app, taxas por diferença de contadores Prometheus, séries e transições em SQLite local com retenção, alertas na transição | aceita |

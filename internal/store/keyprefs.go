@@ -41,15 +41,18 @@ type keyPrefsFile struct {
 
 // KeyPrefsStore lê e grava keyprefs.json (nada do etcd é alterado).
 type KeyPrefsStore struct {
-	path string
+	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
 	mu   sync.Mutex
 }
 
-func NewKeyPrefs(path string) *KeyPrefsStore { return &KeyPrefsStore{path: path} }
+func NewKeyPrefs(path string) *KeyPrefsStore { return NewKeyPrefsAt(func() string { return path }) }
+
+// NewKeyPrefsAt lê o caminho a cada operação (muda com o workspace ativo).
+func NewKeyPrefsAt(path func() string) *KeyPrefsStore { return &KeyPrefsStore{path: path} }
 
 func (s *KeyPrefsStore) load() (keyPrefsFile, error) {
 	f := keyPrefsFile{Version: 1, Connections: map[string]KeyPrefs{}}
-	b, err := os.ReadFile(s.path)
+	b, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -57,7 +60,7 @@ func (s *KeyPrefsStore) load() (keyPrefsFile, error) {
 		return f, err
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
-		return f, fmt.Errorf("marcações corrompidas em %s: %w", s.path, err)
+		return f, fmt.Errorf("marcações corrompidas em %s: %w", s.path(), err)
 	}
 	if f.Connections == nil {
 		f.Connections = map[string]KeyPrefs{}
@@ -70,7 +73,7 @@ func (s *KeyPrefsStore) save(f keyPrefsFile) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(s.path, b, 0o600)
+	return fsutil.WriteFileAtomic(s.path(), b, 0o600)
 }
 
 // Get devolve as marcações da conexão (listas vazias se não houver).
@@ -136,6 +139,36 @@ func (s *KeyPrefsStore) DeleteConnection(connID string) error {
 	}
 	if _, ok := f.Connections[connID]; !ok {
 		return nil
+	}
+	delete(f.Connections, connID)
+	return s.save(f)
+}
+
+// MoveConnection leva as marcações da conexão para outro arquivo (mover a
+// conexão para outro workspace): grava no destino antes de tirar daqui.
+func (s *KeyPrefsStore) MoveConnection(connID string, dst *KeyPrefsStore) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load()
+	if err != nil {
+		return err
+	}
+	p, ok := f.Connections[connID]
+	if !ok {
+		return nil
+	}
+	dst.mu.Lock()
+	df, err := dst.load()
+	if err == nil {
+		if df.Connections == nil {
+			df.Connections = map[string]KeyPrefs{}
+		}
+		df.Connections[connID] = p
+		err = dst.save(df)
+	}
+	dst.mu.Unlock()
+	if err != nil {
+		return err
 	}
 	delete(f.Connections, connID)
 	return s.save(f)

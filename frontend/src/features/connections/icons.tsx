@@ -1,4 +1,4 @@
-import { Activity, SquareTerminal, Copy, CopyPlus, Download, GitCompare, Info, Pencil, Plug, ServerCog, Star, Trash2, Unplug } from "lucide-react";
+import { Activity, SquareTerminal, Copy, CopyPlus, Download, BookText, GitCompare, Info, Layers, Pencil, Plug, ServerCog, Star, Trash2, Unplug } from "lucide-react";
 
 const cls = "h-3.5 w-3.5";
 export const menuIcons = {
@@ -15,4 +15,6 @@ export const menuIcons = {
   copy: <Copy className={cls} />,
   export: <Download className={cls} />,
   delete: <Trash2 className={cls} />,
+  workspace: <Layers className={cls} />,
+  docs: <BookText className={cls} />,
 };

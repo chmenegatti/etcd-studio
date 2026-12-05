@@ -5,6 +5,7 @@ import { useLayout } from "@/stores/layout";
 import { useTabs } from "@/stores/tabs";
 import { useT } from "@/stores/settings";
 import { ConnectionSwitcher } from "@/features/connections/ConnectionSwitcher";
+import { WorkspaceSwitcher } from "@/features/workspaces/WorkspaceSwitcher";
 
 export function TopBar() {
   const t = useT();
@@ -19,6 +20,7 @@ export function TopBar() {
         <Logo />
         <span className="text-sm font-semibold tracking-tight">{t("app.name")}</span>
       </div>
+      <WorkspaceSwitcher />
       <div className="flex flex-1 justify-center">
         <ConnectionSwitcher />
       </div>

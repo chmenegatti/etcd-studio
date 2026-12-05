@@ -12,18 +12,13 @@ const AppDirName = "etcd-studio"
 
 // Paths são os diretórios usados pelo app.
 type Paths struct {
-	ConfigDir string // preferências, conexões
+	ConfigDir string // workspaces (o padrão usa a raiz), known_hosts do app
 	DataDir   string // bancos locais (histórico, audit trail)
 	LogDir    string
 }
 
-func (p Paths) SettingsFile() string    { return filepath.Join(p.ConfigDir, "settings.json") }
-func (p Paths) LogFile() string         { return filepath.Join(p.LogDir, "etcd-studio.log") }
-func (p Paths) ConnectionsFile() string { return filepath.Join(p.ConfigDir, "connections.json") }
-func (p Paths) KeysDir() string         { return filepath.Join(p.DataDir, "keys") }
-
-// KeyPrefsFile guarda favoritos e fixadas por conexão.
-func (p Paths) KeyPrefsFile() string { return filepath.Join(p.ConfigDir, "keyprefs.json") }
+func (p Paths) LogFile() string { return filepath.Join(p.LogDir, "etcd-studio.log") }
+func (p Paths) KeysDir() string { return filepath.Join(p.DataDir, "keys") }
 
 // HistoryFile é o banco do histórico local de edições (valores cifrados).
 func (p Paths) HistoryFile() string { return filepath.Join(p.DataDir, "history.db") }
@@ -33,21 +28,6 @@ func (p Paths) AuditFile() string { return filepath.Join(p.DataDir, "audit.db") 
 
 // MonitorFile é o banco das séries do monitoramento (só métricas, sem valores).
 func (p Paths) MonitorFile() string { return filepath.Join(p.DataDir, "monitor.db") }
-
-// SessionFile guarda as abas e conexões da última sessão.
-func (p Paths) SessionFile() string { return filepath.Join(p.ConfigDir, "session.json") }
-
-// DiffIgnoresFile guarda os campos ignorados do Environment Diff.
-func (p Paths) DiffIgnoresFile() string { return filepath.Join(p.ConfigDir, "diff-ignores.json") }
-
-// SearchesFile guarda histórico e favoritos de pesquisa.
-func (p Paths) SearchesFile() string { return filepath.Join(p.ConfigDir, "searches.json") }
-
-// TerminalFile guarda o histórico (sem valores de put) e os favoritos do terminal.
-func (p Paths) TerminalFile() string { return filepath.Join(p.ConfigDir, "terminal.json") }
-
-// SchemasFile guarda os JSON Schemas cadastrados e as regras de associação.
-func (p Paths) SchemasFile() string { return filepath.Join(p.ConfigDir, "schemas.json") }
 
 // KnownHostsFile guarda as chaves de host SSH confirmadas no app.
 func (p Paths) KnownHostsFile() string { return filepath.Join(p.ConfigDir, "known_hosts") }

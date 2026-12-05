@@ -176,7 +176,7 @@ func TestConfigBackupRestore(t *testing.T) {
 	files := map[string]string{"settings.json": filepath.Join(dir, "settings.json"), "connections.json": filepath.Join(dir, "connections.json"), "known_hosts": filepath.Join(dir, "known_hosts")}
 	_ = os.WriteFile(files["settings.json"], []byte(`{"language":"pt-BR"}`), 0o600)
 	_ = os.WriteFile(files["connections.json"], []byte(`{"version":1,"connections":[]}`), 0o600)
-	tsvc := NewTransferService(nil, nil, nil, "test", files, nil, quietLog())
+	tsvc := NewTransferService(nil, nil, nil, "test", fixedFiles(files), nil, quietLog())
 	ctx := context.Background()
 	backup := filepath.Join(dir, "config.etcdstudio-config")
 	if n, err := tsvc.BackupConfig(ctx, backup); err != nil || n != 2 { // known_hosts não existe: fica de fora
@@ -235,7 +235,7 @@ func TestConfigRestoreAbortsWhenCopyFails(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{"settings.json": filepath.Join(dir, "settings.json")}
 	_ = os.WriteFile(files["settings.json"], []byte(`{"language":"pt-BR"}`), 0o600)
-	tsvc := NewTransferService(nil, nil, nil, "test", files, nil, quietLog())
+	tsvc := NewTransferService(nil, nil, nil, "test", fixedFiles(files), nil, quietLog())
 	ctx := context.Background()
 	backup := filepath.Join(dir, "b.etcdstudio-config")
 	if _, err := tsvc.BackupConfig(ctx, backup); err != nil {
@@ -293,4 +293,13 @@ func TestExportProgressAndCancel(t *testing.T) {
 	if last.Keys != 450 || last.Bytes != res.Bytes {
 		t.Fatalf("último aviso: %+v (arquivo %d bytes)", last, res.Bytes)
 	}
+}
+
+// fixedFiles: caminhos fixos (sem workspace) para os testes do backup.
+func fixedFiles(files map[string]string) map[string]func() string {
+	out := map[string]func() string{}
+	for k, v := range files {
+		out[k] = func() string { return v }
+	}
+	return out
 }

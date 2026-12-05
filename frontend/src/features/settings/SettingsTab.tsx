@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Archive, ArchiveRestore, FileCheck2 } from "lucide-react";
+import { Archive, ArchiveRestore, FileCheck2, Layers } from "lucide-react";
 import { openSchemas } from "@/features/schemas/open";
+import { openTemplates } from "@/features/templates/open";
+import { useWorkspaces } from "@/stores/workspaces";
 import { backupConfig, restoreConfig } from "@/features/transfer/transfer-actions";
 import { FolderOpen, LayoutTemplate } from "lucide-react";
 import * as AppService from "@bindings/service/appservice";
@@ -168,6 +170,21 @@ export function SettingsTab() {
           <Button onClick={() => openSchemas()}>
             <FileCheck2 className="h-4 w-4" />
             {t("settings.schemas.open")}
+          </Button>
+        </Row>
+      </Section>
+
+      <Section title={t("settings.workspace")}>
+        <Row label={t("ws.label")} hint={t("settings.workspace.hint")}>
+          <Button onClick={() => useWorkspaces.getState().setManage(true)}>
+            <Layers className="h-4 w-4" />
+            {t("ws.manage")}
+          </Button>
+        </Row>
+        <Row label={t("tabs.templates")} hint={t("settings.templates.hint")}>
+          <Button onClick={() => openTemplates()}>
+            <LayoutTemplate className="h-4 w-4" />
+            {t("settings.templates.open")}
           </Button>
         </Row>
       </Section>

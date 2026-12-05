@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-  ArrowDownAZ, ChevronRight, Copy, File, FilePlus2, FileWarning, Folder, FolderOpen, FolderTree, ListCollapse, Pin, Plug,
+  ArrowDownAZ, BookText, ChevronRight, Copy, File, FilePlus2, FileWarning, Folder, FolderOpen, FolderTree, ListCollapse, Pin, Plug,
   FolderInput, RefreshCw, Search, Star, Timer, TimerOff, Trash2, Upload,
 } from "lucide-react";
 import * as KeysService from "@bindings/service/keysservice";
 import { Button } from "@/components/ui/button";
 import { ContextMenu } from "@/components/ui/menu";
+import { useKeyDocs } from "@/stores/keydocs";
+import type { KeyDocSummary } from "@bindings/service/models";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { ROOT_ID, ancestorPrefixes, displayOf, idToBytes, parentPrefix, startsWith } from "@/lib/keys";
@@ -90,6 +92,11 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
   }, [connId, autoRefresh]);
 
   const pinned = useMemo(() => new Set((tree?.prefs.pinned ?? []).map(bookmarkKey)), [tree?.prefs.pinned]);
+  // documentação local (E16): marcador na linha com o resumo
+  const docs = useKeyDocs((s) => s.byConn[connId]);
+  useEffect(() => {
+    void useKeyDocs.getState().load(connId).catch(() => {});
+  }, [connId]);
   const favorites = useMemo(() => new Set((tree?.prefs.favorites ?? []).map(bookmarkKey)), [tree?.prefs.favorites]);
   // Só pastas, expansão, ordenação e fixadas mudam as linhas — seleção e
   // versões de chave não remontam a árvore.
@@ -430,6 +437,7 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
                       selected={selected.has(r.key)}
                       pinned={pinned.has(nodeKey(r.node))}
                       favorite={favorites.has(nodeKey(r.node))}
+                      doc={docs?.[r.node.id] ?? (r.node.isDir ? docs?.[r.node.prefixId] : undefined)}
                       onClick={onRowClick}
                       menu={() => menuFor(r)}
                       dnd={readOnly ? undefined : dnd}
@@ -471,13 +479,14 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
   );
 }
 
-function NodeRow({ connId, row, expanded, selected, pinned, favorite, onClick, menu, dnd, dropTarget }: {
+function NodeRow({ connId, row, expanded, selected, pinned, favorite, doc, onClick, menu, dnd, dropTarget }: {
   connId: string;
   row: Extract<Row, { kind: "node" }>;
   expanded: boolean;
   selected: boolean;
   pinned: boolean;
   favorite: boolean;
+  doc?: KeyDocSummary;
   onClick: (e: React.MouseEvent, r: Extract<Row, { kind: "node" }>) => void;
   menu: () => MenuItem[];
   dnd?: DnD;
@@ -514,6 +523,11 @@ function NodeRow({ connId, row, expanded, selected, pinned, favorite, onClick, m
         {n.isDir && n.hasValue && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title={t("tree.dirHasValue")} />}
         {pinned && <Pin className="h-3 w-3 shrink-0 text-accent" aria-label={t("tree.pinned")} />}
         {favorite && <Star className="h-3 w-3 shrink-0 fill-warning text-warning" aria-label={t("tree.favorite")} />}
+        {doc && (
+          <span title={[doc.summary, doc.owner && `${t("doc.owner")}: ${doc.owner}`, (doc.tags ?? []).join(", ")].filter(Boolean).join("\n") || t("doc.title")} data-doc-marker>
+            <BookText className="h-3 w-3 shrink-0 text-accent-2-light" aria-label={t("doc.title")} />
+          </span>
+        )}
       </div>
     </ContextMenu>
   );

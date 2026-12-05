@@ -23,6 +23,10 @@ import { HostKeyDialog } from "@/features/connections/HostKeyDialog";
 import { CommandPalette } from "@/features/commands/CommandPalette";
 import { listenCloseRequests, listenDetachedWindows, trackUnsaved } from "@/features/windows/detach";
 import { startSession } from "@/features/session/session";
+import { MoveConnectionDialog, WorkspacesDialog } from "@/features/workspaces/WorkspacesDialog";
+import { listenWorkspaceChanges } from "@/features/workspaces/switch";
+import { ApplyTemplateDialog } from "@/features/templates/ApplyTemplateDialog";
+import { KeyDocDialog } from "@/features/keydocs/KeyDocPanel";
 
 export function App() {
   const loaded = useSettings((s) => s.settings !== null);
@@ -44,7 +48,7 @@ export function App() {
     // a sessão precisa das preferências (reabrir ou não) e das conexões (as que ainda existem)
     void Promise.all([settings, conns]).then(() => startSession());
     void useMonitor.getState().load().catch(() => {});
-    const offs = [listenDetachedWindows(), listenSettingsChanges(), trackUnsaved("main"), listenCloseRequests("main"), listenMonitorAlerts()];
+    const offs = [listenDetachedWindows(), listenSettingsChanges(), trackUnsaved("main"), listenCloseRequests("main"), listenMonitorAlerts(), listenWorkspaceChanges()];
     return () => offs.forEach((off) => off());
   }, [load, loadConnections]);
 
@@ -68,6 +72,10 @@ export function App() {
       <ExportProgress />
       <HostKeyDialog />
       <CommandPalette />
+      <WorkspacesDialog />
+      <MoveConnectionDialog />
+      <ApplyTemplateDialog />
+      <KeyDocDialog />
     </>
   );
 }

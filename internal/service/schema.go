@@ -26,7 +26,7 @@ import (
 // restaurar, sincronizar): ver SchemaWriteCheck e SchemaPlanCheck.
 type SchemaService struct {
 	store    *store.SchemaStore
-	path     string
+	path     func() string // schemas.json do workspace ativo
 	sessions SessionSource
 	reg      *schema.Registry
 	log      *slog.Logger
@@ -43,22 +43,19 @@ const (
 	maxSchemaName  = 100
 )
 
-func NewSchemaService(st *store.SchemaStore, path string, s SessionSource, log *slog.Logger) *SchemaService {
+func NewSchemaService(st *store.SchemaStore, path func() string, s SessionSource, log *slog.Logger) *SchemaService {
 	svc := &SchemaService{store: st, path: path, sessions: s, reg: schema.NewRegistry(), log: log, now: time.Now}
 	svc.fresh()
 	return svc
 }
 
 // fresh recarrega os schemas se o arquivo mudou (restauração de backup
-// troca o arquivo por fora do serviço).
+// troca o arquivo por fora do serviço; trocar de workspace troca o caminho).
 func (s *SchemaService) fresh() {
-	st := ""
-	if fi, err := os.Stat(s.path); err == nil {
-		st = fmt.Sprint(fi.Size(), fi.ModTime().UnixNano())
-	}
+	st := s.stampOf()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if st == s.stamp && st != "" {
+	if st == s.stamp {
 		return
 	}
 	list, err := s.store.List()
@@ -216,10 +213,18 @@ func (s *SchemaService) Delete(ctx context.Context, id string) ([]SchemaView, er
 func (s *SchemaService) reload(list []schema.Schema) {
 	s.reg.Set(list)
 	s.mu.Lock()
-	if fi, err := os.Stat(s.path); err == nil {
-		s.stamp = fmt.Sprint(fi.Size(), fi.ModTime().UnixNano())
-	}
+	s.stamp = s.stampOf()
 	s.mu.Unlock()
+}
+
+// stampOf identifica o arquivo lido: caminho, tamanho e mtime (ausente
+// também é um estado, para trocar de workspace para um sem schemas).
+func (s *SchemaService) stampOf() string {
+	p := s.path()
+	if fi, err := os.Stat(p); err == nil {
+		return fmt.Sprint(p, "|", fi.Size(), "|", fi.ModTime().UnixNano())
+	}
+	return p + "|ausente"
 }
 
 // Test valida um valor com um schema ainda não salvo (editor de schemas).

@@ -330,9 +330,9 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [x] **15.4** **Audit Trail** — registro local de operações do usuário: criação, alteração, exclusão, importação, exportação e sincronização. `E5`
 - [ ] **15.5** **Automação de operações** — rotinas reutilizáveis para operações recorrentes, como exportação, comparação de ambientes e sincronização de prefixos. `E17`
 - [x] **15.6** **Change Preview** — antes de qualquer operação em lote, apresentar exatamente o que será criado, alterado ou excluído. `E5`
-- [ ] **15.7** **Workspace por projeto** — agrupar conexões, favoritos, layouts e configurações em workspaces independentes. `E16`
-- [ ] **15.8** **Templates de configuração** — modelos reutilizáveis de configurações para novos serviços e ambientes. `E16`
-- [ ] **15.9** **Documentação de chaves** — descrições, comentários e metadados auxiliares às chaves, armazenados localmente, sem alterar os valores no etcd. `E16`
+- [x] **15.7** **Workspace por projeto** — agrupar conexões, favoritos, layouts e configurações em workspaces independentes. `E16`
+- [x] **15.8** **Templates de configuração** — modelos reutilizáveis de configurações para novos serviços e ambientes. `E16`
+- [x] **15.9** **Documentação de chaves** — descrições, comentários e metadados auxiliares às chaves, armazenados localmente, sem alterar os valores no etcd. `E16`
 
 ## 16. Roadmap sugerido
 
