@@ -41,8 +41,17 @@ const (
 // SearchesStore guarda searches.json (texto das pesquisas; nada de valores).
 type SearchesStore struct {
 	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
+	pin  string        // caminho fixado do Lock ao fim da operação: uma troca de workspace no meio não mistura arquivos
 	mu   sync.Mutex
 	now  func() time.Time
+}
+
+// file é o caminho da operação em curso (fixado com mu) ou o do workspace ativo.
+func (s *SearchesStore) file() string {
+	if s.pin != "" {
+		return s.pin
+	}
+	return s.path()
 }
 
 func NewSearches(path string) *SearchesStore { return NewSearchesAt(func() string { return path }) }
@@ -54,7 +63,7 @@ func NewSearchesAt(path func() string) *SearchesStore {
 
 func (s *SearchesStore) load() (Searches, error) {
 	var f Searches
-	b, err := os.ReadFile(s.path())
+	b, err := os.ReadFile(s.file())
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -73,7 +82,7 @@ func (s *SearchesStore) save(f Searches) error {
 	if err != nil {
 		return err
 	}
-	if err := fsutil.WriteFileAtomic(s.path(), b, 0o600); err != nil {
+	if err := fsutil.WriteFileAtomic(s.file(), b, 0o600); err != nil {
 		return fmt.Errorf("gravar pesquisas: %w", err)
 	}
 	return nil
@@ -93,6 +102,8 @@ func normalizeSearches(f Searches) Searches {
 func (s *SearchesStore) Get() (Searches, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	return normalizeSearches(f), err
 }
@@ -105,6 +116,8 @@ func same(a, b SavedSearch) bool {
 func (s *SearchesStore) AddRecent(q SavedSearch) (Searches, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return normalizeSearches(f), err
@@ -124,6 +137,8 @@ func (s *SearchesStore) AddRecent(q SavedSearch) (Searches, error) {
 func (s *SearchesStore) AddFavorite(q SavedSearch) (Searches, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return normalizeSearches(f), err
@@ -149,6 +164,8 @@ func (s *SearchesStore) AddFavorite(q SavedSearch) (Searches, error) {
 func (s *SearchesStore) Remove(id string) (Searches, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return normalizeSearches(f), err
@@ -170,6 +187,8 @@ func (s *SearchesStore) Remove(id string) (Searches, error) {
 func (s *SearchesStore) ClearRecent() (Searches, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return normalizeSearches(f), err

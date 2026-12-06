@@ -24,7 +24,16 @@ type connectionsFile struct {
 // Connections lê e grava connections.json.
 type Connections struct {
 	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
+	pin  string        // caminho fixado do Lock ao fim da operação: uma troca de workspace no meio não mistura arquivos
 	mu   sync.Mutex
+}
+
+// file é o caminho da operação em curso (fixado com mu) ou o do workspace ativo.
+func (s *Connections) file() string {
+	if s.pin != "" {
+		return s.pin
+	}
+	return s.path()
 }
 
 func NewConnections(path string) *Connections { return NewConnectionsAt(func() string { return path }) }
@@ -34,7 +43,7 @@ func NewConnectionsAt(path func() string) *Connections { return &Connections{pat
 
 func (s *Connections) load() (connectionsFile, error) {
 	var f connectionsFile
-	b, err := os.ReadFile(s.path())
+	b, err := os.ReadFile(s.file())
 	if errors.Is(err, fs.ErrNotExist) {
 		return connectionsFile{Version: 1}, nil
 	}
@@ -42,7 +51,7 @@ func (s *Connections) load() (connectionsFile, error) {
 		return f, fmt.Errorf("ler conexões: %w", err)
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
-		return f, fmt.Errorf("conexões corrompidas em %s: %w", s.path(), err)
+		return f, fmt.Errorf("conexões corrompidas em %s: %w", s.file(), err)
 	}
 	return f, nil
 }
@@ -54,13 +63,15 @@ func (s *Connections) save(f connectionsFile) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(s.path(), b, 0o600)
+	return fsutil.WriteFileAtomic(s.file(), b, 0o600)
 }
 
 // List devolve conexões (ordenadas) e grupos.
 func (s *Connections) List() ([]domain.Connection, []string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return nil, nil, err
@@ -177,6 +188,8 @@ func (s *Connections) RenameGroup(from, to string) error {
 func (s *Connections) update(fn func(*connectionsFile) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return err

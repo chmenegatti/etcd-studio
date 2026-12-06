@@ -2,6 +2,7 @@ package tmpl
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -51,6 +52,14 @@ func TestRender(t *testing.T) {
 	dup := Template{Name: "d", Variables: []Variable{{Name: "a"}, {Name: "b"}}, Entries: []Entry{{Key: "/x/{{a}}"}, {Key: "/x/{{b}}"}}}
 	if _, err := Render(dup, map[string]string{"a": "1", "b": "1"}); reason(err) != "template_key_repeated" {
 		t.Fatalf("repetida %v", err)
+	}
+	big := Template{Name: "g", Variables: []Variable{{Name: "a"}}, Entries: []Entry{{Key: "/g", Value: strings.Repeat("{{a}}", 300)}}}
+	if _, err := Render(big, map[string]string{"a": strings.Repeat("x", MaxVarValue)}); reason(err) != "template_value_size" {
+		t.Fatalf("valor grande depois de trocar %v", err)
+	}
+	js := Template{Name: "j", Variables: []Variable{{Name: "a"}}, Entries: []Entry{{Key: "/j", Value: `"{{a|json}}"`}}}
+	if out, err := Render(js, map[string]string{"a": `<b>&"x"`}); err != nil || out[0].Value != `"<b>&\"x\""` {
+		t.Fatalf("json %v %+v", err, out)
 	}
 }
 

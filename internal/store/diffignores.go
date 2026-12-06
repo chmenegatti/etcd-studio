@@ -17,7 +17,16 @@ import (
 // de ambientes).
 type DiffIgnoresStore struct {
 	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
+	pin  string        // caminho fixado do Lock ao fim da operação: uma troca de workspace no meio não mistura arquivos
 	mu   sync.Mutex
+}
+
+// file é o caminho da operação em curso (fixado com mu) ou o do workspace ativo.
+func (s *DiffIgnoresStore) file() string {
+	if s.pin != "" {
+		return s.pin
+	}
+	return s.path()
 }
 
 func NewDiffIgnores(path string) *DiffIgnoresStore {
@@ -36,7 +45,9 @@ type diffIgnoresFile struct {
 func (s *DiffIgnoresStore) Get() ([]envdiff.Rule, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := os.ReadFile(s.path())
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
+	b, err := os.ReadFile(s.file())
 	if errors.Is(err, fs.ErrNotExist) {
 		return []envdiff.Rule{}, nil
 	}
@@ -66,7 +77,9 @@ func (s *DiffIgnoresStore) Save(rules []envdiff.Rule) ([]envdiff.Rule, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := fsutil.WriteFileAtomic(s.path(), b, 0o600); err != nil {
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
+	if err := fsutil.WriteFileAtomic(s.file(), b, 0o600); err != nil {
 		return nil, fmt.Errorf("gravar campos ignorados: %w", err)
 	}
 	return rules, nil

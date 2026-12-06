@@ -1,3 +1,4 @@
+import { openWorkWarning } from "./release";
 import { Clipboard, Dialogs } from "@wailsio/runtime";
 import { openDiff } from "@/features/envdiff/open-diff";
 import * as ConnectionService from "@bindings/service/connectionservice";
@@ -38,7 +39,7 @@ export function connectionMenu(c: Connection, icons: Record<string, React.ReactN
 export function confirmDelete(c: Connection) {
   useDialogs.getState().askConfirm({
     title: t("conn.deleteTitle", { name: c.name }),
-    message: t("conn.deleteMessage"),
+    message: [t("conn.deleteMessage"), openWorkWarning(c.id)].filter(Boolean).join(" "),
     confirmLabel: t("conn.delete"),
     danger: true,
     typeToConfirm: c.environment === "prod" ? c.name : undefined,

@@ -41,14 +41,23 @@ type keyDocsFile struct {
 // KeyDocsStore guarda a documentação de chaves (keydocs.json do workspace).
 type KeyDocsStore struct {
 	path func() string
+	pin  string // caminho fixado do Lock ao fim da operação: uma troca de workspace no meio não mistura arquivos
 	mu   sync.Mutex
+}
+
+// file é o caminho da operação em curso (fixado com mu) ou o do workspace ativo.
+func (s *KeyDocsStore) file() string {
+	if s.pin != "" {
+		return s.pin
+	}
+	return s.path()
 }
 
 func NewKeyDocsAt(path func() string) *KeyDocsStore { return &KeyDocsStore{path: path} }
 
 func (s *KeyDocsStore) load() (keyDocsFile, error) {
 	f := keyDocsFile{Version: 1, Docs: map[string]map[string]KeyDoc{}}
-	b, err := os.ReadFile(s.path())
+	b, err := os.ReadFile(s.file())
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -56,7 +65,7 @@ func (s *KeyDocsStore) load() (keyDocsFile, error) {
 		return f, err
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
-		return f, fmt.Errorf("documentação de chaves corrompida em %s: %w", s.path(), err)
+		return f, fmt.Errorf("documentação de chaves corrompida em %s: %w", s.file(), err)
 	}
 	if f.Docs == nil {
 		f.Docs = map[string]map[string]KeyDoc{}
@@ -70,13 +79,15 @@ func (s *KeyDocsStore) save(f keyDocsFile) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(s.path(), b, 0o600)
+	return fsutil.WriteFileAtomic(s.file(), b, 0o600)
 }
 
 // Connection devolve a documentação de todas as chaves da conexão.
 func (s *KeyDocsStore) Connection(connID string) (map[string]KeyDoc, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return nil, err
@@ -92,6 +103,8 @@ func (s *KeyDocsStore) Connection(connID string) (map[string]KeyDoc, error) {
 func (s *KeyDocsStore) Update(connID, keyID string, fn func(*KeyDoc) error) (KeyDoc, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return KeyDoc{}, err
@@ -114,6 +127,38 @@ func (s *KeyDocsStore) Update(connID, keyID string, fn func(*KeyDoc) error) (Key
 	return d, s.save(f)
 }
 
+// Remap leva a documentação de IDs antigos para novos (chave ou pasta
+// movida/renomeada pelo app). Se o destino já tem documentação, ela fica e a
+// da origem também (nada se perde).
+func (s *KeyDocsStore) Remap(connID string, moves map[string]string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
+	f, err := s.load()
+	if err != nil {
+		return 0, err
+	}
+	docs := f.Docs[connID]
+	n := 0
+	for from, to := range moves {
+		d, ok := docs[from]
+		if !ok || from == to {
+			continue
+		}
+		if _, taken := docs[to]; taken {
+			continue
+		}
+		docs[to] = d
+		delete(docs, from)
+		n++
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, s.save(f)
+}
+
 // DeleteConnection apaga a documentação de uma conexão excluída.
 func (s *KeyDocsStore) DeleteConnection(connID string) error {
 	return s.MoveConnection(connID, nil)
@@ -124,6 +169,8 @@ func (s *KeyDocsStore) DeleteConnection(connID string) error {
 func (s *KeyDocsStore) MoveConnection(connID string, dst *KeyDocsStore) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return err
@@ -144,6 +191,8 @@ func (s *KeyDocsStore) MoveConnection(connID string, dst *KeyDocsStore) error {
 func (s *KeyDocsStore) put(connID string, docs map[string]KeyDoc) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return err

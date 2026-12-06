@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -92,6 +93,63 @@ type BatchService struct {
 
 	// schemaCheck valida os valores do lote (E15); nil = sem schemas.
 	schemaCheck func(sess *etcd.Session) batch.SchemaCheck
+	// moved recebe o que mover/renomear levou de lugar (ID antigo → novo),
+	// para a documentação local acompanhar (E16); nil = nada.
+	moved func(connID string, moves map[string]string)
+}
+
+// SetBatchMoved avisa, depois de mover/renomear, quais chaves e pastas
+// mudaram de ID. Função, não método: não vira binding.
+func SetBatchMoved(s *BatchService, fn func(connID string, moves map[string]string)) {
+	s.moved = fn
+}
+
+// folderMoves: pastas de origem → destino, segundo a regra do plano.
+func folderMoves(items []batch.Source, target func(string) string) map[string]string {
+	out := map[string]string{}
+	for _, it := range items {
+		if !it.IsDir {
+			continue
+		}
+		if src, err := explorer.FromID(it.ID); err == nil && src != "" {
+			out[it.ID] = explorer.ID(target(src))
+		}
+	}
+	return out
+}
+
+// movesOf: chaves concluídas (origem → destino) e as pastas de origem que
+// ficaram sem nada (nenhuma chave dentro pulada ou com falha).
+func movesOf(rep *batch.Report, folders map[string]string) map[string]string {
+	out := map[string]string{}
+	left := map[string]bool{}
+	for _, r := range rep.Results {
+		if r.FromID == "" {
+			continue
+		}
+		if r.Status == batch.Done {
+			out[r.FromID] = r.KeyID
+			continue
+		}
+		key, err := explorer.FromID(r.FromID)
+		if err != nil {
+			continue
+		}
+		for f := range folders {
+			if src, err := explorer.FromID(f); err == nil && strings.HasPrefix(key, src) {
+				left[f] = true
+			}
+		}
+	}
+	if rep.Canceled {
+		return out
+	}
+	for f, to := range folders {
+		if !left[f] {
+			out[f] = to
+		}
+	}
+	return out
 }
 
 // SetBatchSchemaCheck liga a validação por schema nas prévias com valores
@@ -104,6 +162,8 @@ type storedPlan struct {
 	plan    *batch.Plan
 	connID  string
 	expires time.Time
+	// folders: mover/renomear, pasta de origem (ID) → pasta de destino (ID)
+	folders map[string]string
 }
 
 // BatchHistory guarda no histórico local os valores excluídos pelo lote.
@@ -176,7 +236,7 @@ func (s *BatchService) PlanMove(ctx context.Context, connID string, items []batc
 		dd = string(sep(sess))
 	}
 	p.Kind, p.Summary = audit.KindMove, sourcesSummary(items)+" → "+dd
-	return s.store(ctx, connID, p)
+	return s.storeMove(ctx, connID, p, folderMoves(items, target))
 }
 
 // PlanRename monta renomear uma chave (novo caminho completo) ou uma pasta
@@ -195,7 +255,7 @@ func (s *BatchService) PlanRename(ctx context.Context, connID string, item batch
 		return Preview{}, wrapRead(err)
 	}
 	p.Kind, p.Summary = audit.KindRename, sourcesSummary([]batch.Source{item})+" → "+newPath
-	return s.store(ctx, connID, p)
+	return s.storeMove(ctx, connID, p, folderMoves([]batch.Source{item}, target))
 }
 
 // Apply executa a prévia (uso único). Cancelar a chamada no frontend
@@ -275,6 +335,11 @@ func (s *BatchService) Apply(ctx context.Context, planID, confirm string) (Batch
 			s.log.Warn("histórico local do lote", "conn", sp.connID, "err", err)
 		}
 	}
+	if s.moved != nil && (sp.plan.Kind == audit.KindMove || sp.plan.Kind == audit.KindRename) {
+		if m := movesOf(rep, sp.folders); len(m) > 0 {
+			s.moved(sp.connID, m)
+		}
+	}
 	id, err := s.audit.Record(rctx, op, items)
 	if err != nil {
 		s.log.Warn("audit trail", "conn", sp.connID, "kind", op.Kind, "err", err)
@@ -291,6 +356,12 @@ func (s *BatchService) Discard(ctx context.Context, planID string) {
 }
 
 func (s *BatchService) store(ctx context.Context, connID string, p *batch.Plan) (Preview, error) {
+	return s.storeMove(ctx, connID, p, nil)
+}
+
+// storeMove é store com as pastas de mover/renomear (a documentação delas
+// acompanha quando a pasta de origem fica vazia).
+func (s *BatchService) storeMove(ctx context.Context, connID string, p *batch.Plan, folders map[string]string) (Preview, error) {
 	if s.schemaCheck != nil {
 		sess, err := s.sessions.Session(connID)
 		if err != nil {
@@ -308,7 +379,7 @@ func (s *BatchService) store(ctx context.Context, connID string, p *batch.Plan) 
 			delete(s.plans, k)
 		}
 	}
-	s.plans[id] = &storedPlan{plan: p, connID: connID, expires: now.Add(planTTL)}
+	s.plans[id] = &storedPlan{plan: p, connID: connID, expires: now.Add(planTTL), folders: folders}
 	s.mu.Unlock()
 
 	pv := Preview{PlanID: id, Kind: p.Kind, Summary: p.Summary, Counts: p.Counts, Options: p.Options, Revision: p.Revision, ExpiresAt: now.Add(planTTL).UnixMilli()}

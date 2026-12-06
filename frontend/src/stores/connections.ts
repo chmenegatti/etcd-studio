@@ -9,7 +9,7 @@ import { t } from "./settings";
 import { useActivity } from "./activity";
 import { useDialogs, type ConnectSecrets } from "./dialogs";
 import { useTabs } from "./tabs";
-import { useExplorer } from "./explorer";
+import { releaseConnection } from "@/features/connections/release";
 
 interface ConnectionsState {
   loaded: boolean;
@@ -69,9 +69,7 @@ export const useConnections = create<ConnectionsState>((set, get) => ({
   remove: async (id) => {
     const c = get().connections.find((x) => x.id === id);
     await ConnectionService.Delete(id);
-    useTabs.getState().closeConnection(id);
-    useExplorer.getState().reset(id);
-    if (get().activeId === id) set({ activeId: null });
+    releaseConnection(id);
     await get().load();
     notify("success", t("conn.deleted", { name: c?.name ?? id }));
   },

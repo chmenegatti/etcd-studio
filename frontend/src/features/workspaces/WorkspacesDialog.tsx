@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { useActivity } from "@/stores/activity";
 import { useConnections } from "@/stores/connections";
 import { useDialogs } from "@/stores/dialogs";
-import { useTabs } from "@/stores/tabs";
+import { releaseConnection, openWorkWarning } from "@/features/connections/release";
 import { t as tr, useT } from "@/stores/settings";
 import { useWorkspaces, workspaceName } from "@/stores/workspaces";
 import { switchWorkspace } from "./switch";
@@ -209,13 +209,14 @@ export function MoveConnectionDialog() {
     if (!others.some((w) => w.id === target)) setTarget(others[0]?.id ?? "");
   }, [others, target]);
   if (!moveConn || !conn) return null;
+  const warning = openWorkWarning(conn.id);
 
   const move = async () => {
     setBusy(true);
     setErr("");
     try {
       await WorkspaceService.MoveConnection(conn.id, target);
-      useTabs.getState().closeConnection(conn.id);
+      releaseConnection(conn.id);
       await useConnections.getState().load();
       await useWorkspaces.getState().load();
       useActivity.getState().notify("success", t("ws.moved"), t("ws.movedDetail", { conn: conn.name, ws: workspaceName(list.find((w) => w.id === target)) }));
@@ -258,6 +259,7 @@ export function MoveConnectionDialog() {
           </select>
         </Field>
       )}
+      {warning && <p className="mt-3 text-xs text-warning" data-move-warning>{warning}</p>}
       {err && <p className="mt-3 text-xs text-danger" role="alert">{err}</p>}
     </Dialog>
   );

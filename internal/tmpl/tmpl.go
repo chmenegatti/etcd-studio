@@ -233,8 +233,13 @@ func expand(s string, vals map[string]string) string {
 		sub := refRE.FindStringSubmatch(m)
 		v := vals[sub[1]]
 		if sub[2] == "json" {
-			b, _ := json.Marshal(v)
-			return string(b[1 : len(b)-1])
+			// sem o escape de HTML do json.Marshal (`<` não vira `\u003c`)
+			var b strings.Builder
+			enc := json.NewEncoder(&b)
+			enc.SetEscapeHTML(false)
+			_ = enc.Encode(v)
+			s := strings.TrimSuffix(b.String(), "\n")
+			return s[1 : len(s)-1]
 		}
 		return v
 	})
@@ -247,6 +252,7 @@ func Render(t Template, vals map[string]string) ([]Rendered, error) {
 	}
 	out := make([]Rendered, 0, len(t.Entries))
 	seen := make(map[string]int, len(t.Entries))
+	total := 0
 	for i, e := range t.Entries {
 		k := expand(e.Key, vals)
 		if strings.TrimSpace(k) == "" {
@@ -256,7 +262,16 @@ func Render(t Template, vals map[string]string) ([]Rendered, error) {
 			return nil, fail("template_key_repeated", "row", fmt.Sprint(i+1), "other", fmt.Sprint(j+1), "key", k)
 		}
 		seen[k] = i
-		out = append(out, Rendered{Key: k, Value: expand(e.Value, vals)})
+		v := expand(e.Value, vals)
+		// os tetos valem também depois de trocar as variáveis (cada {{x}}
+		// pode virar milhares de caracteres)
+		if len(v) > MaxValueSize {
+			return nil, fail("template_value_size", "row", fmt.Sprint(i+1), "max", fmt.Sprint(MaxValueSize))
+		}
+		if total += len(k) + len(v); total > MaxTotalSize {
+			return nil, fail("template_size", "max", fmt.Sprint(MaxTotalSize))
+		}
+		out = append(out, Rendered{Key: k, Value: v})
 	}
 	return out, nil
 }

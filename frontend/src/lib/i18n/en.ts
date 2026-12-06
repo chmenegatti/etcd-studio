@@ -106,6 +106,8 @@ export const en: Record<MessageKey, string> = {
   "conn.delete": "Delete",
   "conn.deleteTitle": "Delete \"{name}\"?",
   "conn.deleteMessage": "The profile and its stored secrets (password, imported key) will be removed from this computer. Data in etcd is not affected.",
+  "conn.release.dirty": "{n} tab(s) of this connection have unsaved edits, which will be discarded.",
+  "conn.release.detached": "{n} detached window(s) of this connection will be closed.",
   "conn.readOnly": "Read-only",
   "conn.saved": "Connection \"{name}\" saved",
   "conn.deleted": "Connection \"{name}\" deleted",

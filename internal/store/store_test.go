@@ -239,3 +239,45 @@ func TestTerminalStore(t *testing.T) {
 		t.Fatal("favorito não removido")
 	}
 }
+
+// Uma troca de workspace no meio de uma operação (o caminho muda entre a
+// leitura e a gravação) não pode gravar o conteúdo de um arquivo no outro.
+func TestPathPinnedPerOperation(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.json"), filepath.Join(dir, "b.json")
+	calls := 0
+	s := NewConnectionsAt(func() string {
+		calls++
+		if calls%2 == 0 {
+			return b
+		}
+		return a
+	})
+	if err := s.Upsert(domain.Connection{ID: "x", Name: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(b); err == nil {
+		t.Fatal("gravou no arquivo do outro workspace")
+	}
+	if _, err := os.Stat(a); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKeyDocsRemap(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kd.json")
+	s := NewKeyDocsAt(func() string { return path })
+	for _, id := range []string{"a", "b", "c"} {
+		if _, err := s.Update("c1", id, func(d *KeyDoc) error { d.Description = id; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := s.Remap("c1", map[string]string{"a": "z", "b": "c", "nada": "y"})
+	if err != nil || n != 1 {
+		t.Fatalf("%d %v", n, err)
+	}
+	all, _ := s.Connection("c1")
+	if all["z"].Description != "a" || all["b"].Description != "b" || all["c"].Description != "c" || len(all) != 3 {
+		t.Fatalf("%+v", all)
+	}
+}

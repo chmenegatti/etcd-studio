@@ -5,6 +5,7 @@ import type { BatchReport, Preview } from "@bindings/service/models";
 import type { Options } from "@bindings/batch/models";
 import { errorDetail, errorKey } from "@/lib/errors";
 import { useExplorer } from "./explorer";
+import { useKeyDocs } from "./keydocs";
 import { useOperations } from "./operations";
 import { t } from "./settings";
 
@@ -109,6 +110,10 @@ export const useBatch = create<BatchState>((set, get) => {
         // A árvore recarrega o que tem aberto (o watch também avisaria).
         void useExplorer.getState().refresh(req.connId);
         useOperations.getState().bump();
+        // mover/renomear leva a documentação local junto (marcadores da árvore)
+        if ((preview.kind === "move" || preview.kind === "rename") && useKeyDocs.getState().byConn[req.connId]) {
+          void useKeyDocs.getState().load(req.connId).catch(() => {});
+        }
       }
     },
     cancel: () => running?.cancel(),

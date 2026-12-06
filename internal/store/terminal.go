@@ -48,8 +48,17 @@ type terminalFile struct {
 // TerminalStore guarda o histórico e os favoritos do terminal (terminal.json).
 type TerminalStore struct {
 	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
+	pin  string        // caminho fixado do Lock ao fim da operação: uma troca de workspace no meio não mistura arquivos
 	mu   sync.Mutex
 	now  func() time.Time
+}
+
+// file é o caminho da operação em curso (fixado com mu) ou o do workspace ativo.
+func (s *TerminalStore) file() string {
+	if s.pin != "" {
+		return s.pin
+	}
+	return s.path()
 }
 
 func NewTerminal(path string) *TerminalStore { return NewTerminalAt(func() string { return path }) }
@@ -61,7 +70,7 @@ func NewTerminalAt(path func() string) *TerminalStore {
 
 func (s *TerminalStore) load() (terminalFile, error) {
 	f := terminalFile{Version: 1, History: []TermHistoryEntry{}, Favorites: []TermFavorite{}}
-	b, err := os.ReadFile(s.path())
+	b, err := os.ReadFile(s.file())
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -69,7 +78,7 @@ func (s *TerminalStore) load() (terminalFile, error) {
 		return f, err
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
-		return f, fmt.Errorf("terminal corrompido em %s: %w", s.path(), err)
+		return f, fmt.Errorf("terminal corrompido em %s: %w", s.file(), err)
 	}
 	if f.History == nil {
 		f.History = []TermHistoryEntry{}
@@ -85,12 +94,14 @@ func (s *TerminalStore) save(f terminalFile) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(s.path(), b, 0o600)
+	return fsutil.WriteFileAtomic(s.file(), b, 0o600)
 }
 
 func (s *TerminalStore) update(fn func(*terminalFile) error) (terminalFile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return f, err
@@ -105,6 +116,8 @@ func (s *TerminalStore) update(fn func(*terminalFile) error) (terminalFile, erro
 func (s *TerminalStore) History() ([]TermHistoryEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	return f.History, err
 }
@@ -145,6 +158,8 @@ func (s *TerminalStore) ClearHistory() error {
 func (s *TerminalStore) Favorites() ([]TermFavorite, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	return f.Favorites, err
 }

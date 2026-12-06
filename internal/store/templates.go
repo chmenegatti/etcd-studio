@@ -21,7 +21,16 @@ type templatesFile struct {
 // workspace). A validação fica no serviço.
 type TemplateStore struct {
 	path func() string
+	pin  string // caminho fixado do Lock ao fim da operação: uma troca de workspace no meio não mistura arquivos
 	mu   sync.Mutex
+}
+
+// file é o caminho da operação em curso (fixado com mu) ou o do workspace ativo.
+func (s *TemplateStore) file() string {
+	if s.pin != "" {
+		return s.pin
+	}
+	return s.path()
 }
 
 func NewTemplatesAt(path func() string) *TemplateStore { return &TemplateStore{path: path} }
@@ -30,11 +39,13 @@ func NewTemplatesAt(path func() string) *TemplateStore { return &TemplateStore{p
 func (s *TemplateStore) List() ([]tmpl.Template, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	return s.load()
 }
 
 func (s *TemplateStore) load() ([]tmpl.Template, error) {
-	b, err := os.ReadFile(s.path())
+	b, err := os.ReadFile(s.file())
 	if errors.Is(err, fs.ErrNotExist) {
 		return []tmpl.Template{}, nil
 	}
@@ -43,7 +54,7 @@ func (s *TemplateStore) load() ([]tmpl.Template, error) {
 	}
 	var f templatesFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, fmt.Errorf("templates corrompido em %s: %w", s.path(), err)
+		return nil, fmt.Errorf("templates corrompido em %s: %w", s.file(), err)
 	}
 	if f.Templates == nil {
 		f.Templates = []tmpl.Template{}
@@ -55,6 +66,8 @@ func (s *TemplateStore) load() ([]tmpl.Template, error) {
 func (s *TemplateStore) Update(fn func([]tmpl.Template) ([]tmpl.Template, error)) ([]tmpl.Template, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	list, err := s.load()
 	if err != nil {
 		return nil, err
@@ -66,5 +79,5 @@ func (s *TemplateStore) Update(fn func([]tmpl.Template) ([]tmpl.Template, error)
 	if err != nil {
 		return nil, err
 	}
-	return list, fsutil.WriteFileAtomic(s.path(), b, 0o600)
+	return list, fsutil.WriteFileAtomic(s.file(), b, 0o600)
 }

@@ -41,6 +41,9 @@ export function snapshot(): Session {
 }
 
 let restoring = false;
+// troca de workspace em andamento: nada mais é gravado até a recarga (os
+// avisos de desconexão da troca gravariam as abas no workspace novo)
+let suspended = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let last = "";
 
@@ -50,7 +53,7 @@ let last = "";
  * tempo todo e um debounce nunca chegaria a gravar.
  */
 function schedule() {
-  if (restoring || timer !== undefined) return;
+  if (restoring || suspended || timer !== undefined) return;
   timer = setTimeout(() => {
     timer = undefined;
     const s = snapshot();
@@ -61,14 +64,36 @@ function schedule() {
   }, SAVE_DEBOUNCE_MS);
 }
 
-/** Grava agora (antes de trocar de workspace: a página vai recarregar). */
+/**
+ * Grava agora e suspende a gravação automática (antes de trocar de
+ * workspace: a página vai recarregar). `resumeSession` volta a gravar se a
+ * troca falhar ou for cancelada.
+ */
 export async function flushSession() {
-  if (!started || restoring) return;
   clearTimeout(timer);
   timer = undefined;
+  if (!started || restoring) {
+    suspended = true;
+    return;
+  }
   const s = snapshot();
   last = JSON.stringify(s);
+  suspended = true;
   await SessionService.Save(s).catch(() => {});
+}
+
+/** Para de gravar sem gravar agora (a página vai recarregar por outro motivo). */
+export function suspendSession() {
+  clearTimeout(timer);
+  timer = undefined;
+  suspended = true;
+}
+
+/** Volta a gravar a sessão (a troca de workspace não aconteceu). */
+export function resumeSession() {
+  if (!suspended) return;
+  suspended = false;
+  schedule();
 }
 
 /** Reabre a última sessão (se ligado nas preferências) e passa a gravar as mudanças. */

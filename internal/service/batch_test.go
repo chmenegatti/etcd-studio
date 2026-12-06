@@ -109,12 +109,32 @@ func TestBatchServiceMoveRenameAndExpiry(t *testing.T) {
 	ctx := context.Background()
 	_, _ = c.Put(ctx, "/a/x", "1")
 	_, _ = c.Put(ctx, "/a/sub/y", "2")
+	var moved map[string]string
+	SetBatchMoved(svc, func(connID string, m map[string]string) { moved = m })
 	pv, err := svc.PlanMove(ctx, "c1", []batch.Source{{ID: explorer.ID("/a/sub/"), IsDir: true}}, explorer.ID("/b"), batch.Options{})
 	if err != nil || pv.Counts.Create != 1 || pv.Changes[0].Key != "/b/sub/y" || pv.Summary != "/a/sub/ → /b/" {
 		t.Fatalf("mover: %+v %v", pv, err)
 	}
 	if rep, err := svc.Apply(ctx, pv.PlanID, ""); err != nil || rep.Done != 1 {
 		t.Fatalf("%+v %v", rep, err)
+	}
+	// a documentação acompanha a chave e a pasta (esvaziada)
+	if len(moved) != 2 || moved[explorer.ID("/a/sub/y")] != explorer.ID("/b/sub/y") || moved[explorer.ID("/a/sub/")] != explorer.ID("/b/sub/") {
+		t.Fatalf("movidas: %v", moved)
+	}
+	// pasta com chave pulada (destino existe) não leva a documentação da pasta
+	_, _ = c.Put(ctx, "/a/p/1", "1")
+	_, _ = c.Put(ctx, "/a/p/2", "2")
+	_, _ = c.Put(ctx, "/c/p/2", "x")
+	pv, err = svc.PlanMove(ctx, "c1", []batch.Source{{ID: explorer.ID("/a/p/"), IsDir: true}}, explorer.ID("/c"), batch.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Apply(ctx, pv.PlanID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(moved) != 1 || moved[explorer.ID("/a/p/1")] != explorer.ID("/c/p/1") {
+		t.Fatalf("pasta parcial: %v", moved)
 	}
 	pv, err = svc.PlanRename(ctx, "c1", batch.Source{ID: explorer.ID("/a/x")}, "/a/renomeada", batch.Options{})
 	if err != nil || !pv.Atomic || pv.Counts.Create != 1 || pv.Counts.Delete != 1 {

@@ -224,7 +224,16 @@ func contains(list []string, v string) bool {
 // Store lê e grava settings.json.
 type Store struct {
 	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
+	pin  string        // caminho fixado do Lock ao fim da operação: uma troca de workspace no meio não mistura arquivos
 	mu   sync.Mutex
+}
+
+// file é o caminho da operação em curso (fixado com mu) ou o do workspace ativo.
+func (s *Store) file() string {
+	if s.pin != "" {
+		return s.pin
+	}
+	return s.path()
 }
 
 func NewStore(path string) *Store { return NewStoreAt(func() string { return path }) }
@@ -237,7 +246,9 @@ func NewStoreAt(path func() string) *Store { return &Store{path: path} }
 func (s *Store) Load() (Settings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := os.ReadFile(s.path())
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
+	b, err := os.ReadFile(s.file())
 	if errors.Is(err, fs.ErrNotExist) {
 		return Defaults(), nil
 	}
@@ -246,7 +257,7 @@ func (s *Store) Load() (Settings, error) {
 	}
 	st := Defaults()
 	if err := json.Unmarshal(b, &st); err != nil {
-		_ = os.Rename(s.path(), s.path()+".bak")
+		_ = os.Rename(s.file(), s.file()+".bak")
 		return Defaults(), fmt.Errorf("preferências corrompidas (salvas em .bak): %w", err)
 	}
 	return st.Normalize(), nil
@@ -257,9 +268,11 @@ func (s *Store) Save(st Settings) (Settings, error) {
 	st = st.Normalize()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return st, err
 	}
-	return st, fsutil.WriteFileAtomic(s.path(), b, 0o600)
+	return st, fsutil.WriteFileAtomic(s.file(), b, 0o600)
 }

@@ -42,7 +42,16 @@ type keyPrefsFile struct {
 // KeyPrefsStore lê e grava keyprefs.json (nada do etcd é alterado).
 type KeyPrefsStore struct {
 	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
+	pin  string        // caminho fixado do Lock ao fim da operação: uma troca de workspace no meio não mistura arquivos
 	mu   sync.Mutex
+}
+
+// file é o caminho da operação em curso (fixado com mu) ou o do workspace ativo.
+func (s *KeyPrefsStore) file() string {
+	if s.pin != "" {
+		return s.pin
+	}
+	return s.path()
 }
 
 func NewKeyPrefs(path string) *KeyPrefsStore { return NewKeyPrefsAt(func() string { return path }) }
@@ -52,7 +61,7 @@ func NewKeyPrefsAt(path func() string) *KeyPrefsStore { return &KeyPrefsStore{pa
 
 func (s *KeyPrefsStore) load() (keyPrefsFile, error) {
 	f := keyPrefsFile{Version: 1, Connections: map[string]KeyPrefs{}}
-	b, err := os.ReadFile(s.path())
+	b, err := os.ReadFile(s.file())
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -60,7 +69,7 @@ func (s *KeyPrefsStore) load() (keyPrefsFile, error) {
 		return f, err
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
-		return f, fmt.Errorf("marcações corrompidas em %s: %w", s.path(), err)
+		return f, fmt.Errorf("marcações corrompidas em %s: %w", s.file(), err)
 	}
 	if f.Connections == nil {
 		f.Connections = map[string]KeyPrefs{}
@@ -73,13 +82,15 @@ func (s *KeyPrefsStore) save(f keyPrefsFile) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(s.path(), b, 0o600)
+	return fsutil.WriteFileAtomic(s.file(), b, 0o600)
 }
 
 // Get devolve as marcações da conexão (listas vazias se não houver).
 func (s *KeyPrefsStore) Get(connID string) (KeyPrefs, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return KeyPrefs{}, err
@@ -94,6 +105,8 @@ func (s *KeyPrefsStore) Toggle(connID, kind string, b Bookmark) (KeyPrefs, error
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return KeyPrefs{}, err
@@ -133,6 +146,8 @@ func (s *KeyPrefsStore) Toggle(connID, kind string, b Bookmark) (KeyPrefs, error
 func (s *KeyPrefsStore) DeleteConnection(connID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return err
@@ -149,6 +164,8 @@ func (s *KeyPrefsStore) DeleteConnection(connID string) error {
 func (s *KeyPrefsStore) MoveConnection(connID string, dst *KeyPrefsStore) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	f, err := s.load()
 	if err != nil {
 		return err

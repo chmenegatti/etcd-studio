@@ -169,6 +169,12 @@ func run() error {
 	keyDocsSvc := service.NewKeyDocsService(keyDocs, log)
 	service.SetEditSchemaCheck(editSvc, service.SchemaWriteCheck(schemaSvc))
 	service.SetBatchSchemaCheck(batchSvc, service.SchemaPlanCheck(schemaSvc))
+	// mover/renomear pelo app leva a documentação local junto
+	service.SetBatchMoved(batchSvc, func(connID string, moves map[string]string) {
+		if _, err := keyDocs.Remap(connID, moves); err != nil {
+			log.Warn("documentação: acompanhar mover/renomear", "conn", connID, "err", err)
+		}
+	})
 	auditSvc := service.NewAuditService(auditLog)
 	// backup de configurações = o workspace ativo (e o known_hosts do app)
 	transferSvc := service.NewTransferService(sessions, batchSvc, auditLog, version, map[string]func() string{

@@ -21,7 +21,16 @@ type schemasFile struct {
 // fica no serviço; aqui só ler e gravar a lista inteira.
 type SchemaStore struct {
 	path func() string // caminho do arquivo no workspace ativo (lido a cada operação)
+	pin  string        // caminho fixado do Lock ao fim da operação: uma troca de workspace no meio não mistura arquivos
 	mu   sync.Mutex
+}
+
+// file é o caminho da operação em curso (fixado com mu) ou o do workspace ativo.
+func (s *SchemaStore) file() string {
+	if s.pin != "" {
+		return s.pin
+	}
+	return s.path()
 }
 
 func NewSchemas(path string) *SchemaStore { return NewSchemasAt(func() string { return path }) }
@@ -33,11 +42,13 @@ func NewSchemasAt(path func() string) *SchemaStore { return &SchemaStore{path: p
 func (s *SchemaStore) List() ([]schema.Schema, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	return s.load()
 }
 
 func (s *SchemaStore) load() ([]schema.Schema, error) {
-	b, err := os.ReadFile(s.path())
+	b, err := os.ReadFile(s.file())
 	if errors.Is(err, fs.ErrNotExist) {
 		return []schema.Schema{}, nil
 	}
@@ -46,7 +57,7 @@ func (s *SchemaStore) load() ([]schema.Schema, error) {
 	}
 	var f schemasFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, fmt.Errorf("schemas corrompido em %s: %w", s.path(), err)
+		return nil, fmt.Errorf("schemas corrompido em %s: %w", s.file(), err)
 	}
 	if f.Schemas == nil {
 		f.Schemas = []schema.Schema{}
@@ -58,6 +69,8 @@ func (s *SchemaStore) load() ([]schema.Schema, error) {
 func (s *SchemaStore) Update(fn func([]schema.Schema) ([]schema.Schema, error)) ([]schema.Schema, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pin = s.path()
+	defer func() { s.pin = "" }()
 	list, err := s.load()
 	if err != nil {
 		return nil, err
@@ -69,5 +82,5 @@ func (s *SchemaStore) Update(fn func([]schema.Schema) ([]schema.Schema, error)) 
 	if err != nil {
 		return nil, err
 	}
-	return list, fsutil.WriteFileAtomic(s.path(), b, 0o600)
+	return list, fsutil.WriteFileAtomic(s.file(), b, 0o600)
 }

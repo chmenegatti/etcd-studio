@@ -27,12 +27,13 @@ Riscos:
 - Arquivos por workspace: `settings.json`, `connections.json`, `keyprefs.json`, `session.json`, `diff-ignores.json`, `searches.json`, `terminal.json`, `schemas.json`, `templates.json`, `keydocs.json`.
 - Ficam globais, por máquina: `known_hosts`, chaves importadas, o chaveiro e os bancos (`history.db`, `audit.db`, `monitor.db`), todos chaveados pelo ID da conexão.
 - Cada store recebe o caminho como `func() string` e o resolve a cada operação. Trocar o workspace muda só o diretório ativo do `Manager`, sem recriar serviços.
+- O caminho é fixado no começo de cada operação, sob o mutex do store, e vale até o fim. Uma troca entre a leitura e a gravação não grava o conteúdo de um workspace no arquivo do outro.
 - Criar pede nome único (sem diferenciar maiúsculas, até 60 caracteres; descrição até 500). Pode começar com as preferências do atual (tema, idioma, editor), mas sempre sem conexões. Teto de 50 workspaces.
 - Um `workspaces.json` corrompido vai para `.bak` e o app volta ao padrão.
 
 ### Trocar de workspace
 
-1. O frontend grava a sessão (`flushSession`).
+1. O frontend grava a sessão (`flushSession`) e suspende a gravação automática até a recarga. Os avisos de desconexão da troca gravariam as abas do workspace antigo no novo. Se a troca falha ou o usuário desiste na pergunta, a gravação volta.
 2. `WorkspaceService.Switch(id, force)` confere se há editores com alterações não salvas (o mapa de sujos do `WindowService`, que cobre a janela principal e as destacadas). Se houver e `force` for falso, devolve `confirmation_required` com o motivo `unsaved`, e o frontend pergunta.
 3. Saída: fecha as janelas destacadas, para os watches do terminal e fecha todas as sessões etcd.
 4. O diretório ativo muda e é gravado.
@@ -45,6 +46,7 @@ Recarregar é mais simples e mais seguro do que limpar cada store do frontend à
 
 - `MoveConnection` grava primeiro no destino e só depois remove da origem, mantendo o ID. Favoritos, chaves fixadas e documentação vão junto. A sessão aberta é fechada.
 - Como o ID é o mesmo, senha, histórico, audit trail e monitor continuam valendo sem cópia.
+- Mover e excluir tiram a conexão da interface do mesmo jeito: a confirmação avisa quantas abas têm edição não salva e quantas janelas destacadas da conexão serão fechadas; depois as janelas fecham, as abas saem, a árvore e a conexão ativa são limpas.
 
 ### Excluir
 
@@ -60,7 +62,8 @@ Recarregar é mais simples e mais seguro do que limpar cada store do frontend à
   - `\{{` é um `{{` literal.
 - Variáveis embutidas: `{{env}}` (ambiente da conexão) e `{{connection}}` (nome). Uma variável declarada com o mesmo nome vence.
 - Variável usada sem declaração (e que não é embutida) é recusada ao salvar. Obrigatória vazia, valor fora do formato (ou com mais de 4096 caracteres), chave vazia depois de renderizar e duas linhas que geram a mesma chave são recusadas ao aplicar, com a linha no erro.
-- Limites: 200 templates, 500 entradas, 50 variáveis, 1 MiB por valor e 8 MiB no total renderizado.
+- Limites: 200 templates, 500 entradas, 50 variáveis, 1 MiB por valor e 8 MiB no total. Valem no texto do template e de novo depois de trocar as variáveis, porque cada `{{x}}` pode virar até 4096 caracteres.
+- `{{x|json}}` escapa só o que o JSON exige (`<`, `>` e `&` ficam como estão).
 - **Aplicar passa pelo mesmo caminho dos lotes.** `TemplateService.Plan` renderiza e monta um `batch.PlanPut` do tipo `template`. O plano recebe a anotação de schema e vai para o Change Preview: chave já existente com o mesmo valor sai pulada, com outro valor sai como conflito (ou sobrescrita, com a opção ligada), schema em modo bloquear pula a chave, PROD pede o nome digitado, e o audit trail registra a operação.
 - Antes da prévia, o diálogo mostra as chaves e os valores renderizados (`Render`, sem tocar no etcd).
 - "Criar template desta pasta" lê as chaves da pasta (até 500) e monta um rascunho com a variável `base` no lugar do prefixo. Os valores entram escapados (`\{{`), para que um `{{` existente não vire variável. Chaves binárias ou grandes demais ficam de fora e são listadas.
@@ -69,6 +72,7 @@ Recarregar é mais simples e mais seguro do que limpar cada store do frontend à
 
 - `keydocs.json` do workspace: conexão → ID da chave (ou da pasta) → descrição, dono, tags, comentários (texto e data) e data de alteração.
 - Nunca vai para o etcd. Entra no backup de configuração e se move com a conexão. Excluir a conexão apaga a documentação dela.
+- Mover e renomear pelo app levam a documentação: a de cada chave concluída e a da pasta de origem quando ela fica vazia (nenhuma chave dentro pulada ou com falha, lote não interrompido). Se o destino já tem documentação, as duas ficam. Excluir a chave mantém a documentação, para o caso de ela ser recriada.
 - Limites: descrição de 10 mil caracteres, dono de 200, 20 tags de 40, 200 comentários de 5 mil. Um documento vazio sai do arquivo.
 - Na interface: painel "Documentação" no editor da chave, diálogo para pastas (menu da árvore), marcador na árvore com a descrição no tooltip e a aba "Documentação" da conexão, com busca por texto, dono e tag.
 

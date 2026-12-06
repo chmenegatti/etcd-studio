@@ -1,7 +1,7 @@
 import { Events } from "@wailsio/runtime";
 import * as WorkspaceService from "@bindings/service/workspaceservice";
 import { errorCode, errorDetail, errorDetails, errorKey } from "@/lib/errors";
-import { flushSession } from "@/features/session/session";
+import { flushSession, resumeSession, suspendSession } from "@/features/session/session";
 import { useActivity } from "@/stores/activity";
 import { useDialogs } from "@/stores/dialogs";
 import { t } from "@/stores/settings";
@@ -11,6 +11,7 @@ const EVENT = "workspace:changed";
 
 /** Recarrega a janela: abas, conexões e preferências são de outro workspace. */
 function reload() {
+  suspendSession();
   window.location.reload();
 }
 
@@ -27,6 +28,7 @@ export async function switchWorkspace(id: string) {
     reload();
   } catch (e) {
     if (errorCode(e) === "confirmation_required" && errorDetails(e).reason === "unsaved") {
+      resumeSession(); // a pergunta pode demorar: continua gravando até confirmar
       const w = useWorkspaces.getState().list.find((x) => x.id === id);
       useDialogs.getState().askConfirm({
         title: t("ws.unsavedTitle"),
@@ -34,16 +36,19 @@ export async function switchWorkspace(id: string) {
         confirmLabel: t("ws.switchAnyway"),
         danger: true,
         onConfirm: async () => {
+          await flushSession();
           try {
             await WorkspaceService.Switch(id, true);
             reload();
           } catch (err) {
+            resumeSession();
             useActivity.getState().notify("error", t(errorKey(err)), errorDetail(err));
           }
         },
       });
       return;
     }
+    resumeSession();
     useActivity.getState().notify("error", t(errorKey(e)), errorDetail(e));
   }
 }

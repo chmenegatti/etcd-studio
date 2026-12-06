@@ -106,6 +106,8 @@ export const ptBR = {
   "conn.delete": "Excluir",
   "conn.deleteTitle": "Excluir \"{name}\"?",
   "conn.deleteMessage": "O perfil e os segredos guardados (senha, chave importada) serão apagados deste computador. Os dados no etcd não são afetados.",
+  "conn.release.dirty": "{n} aba(s) desta conexão têm edições não salvas, que serão descartadas.",
+  "conn.release.detached": "{n} janela(s) destacada(s) desta conexão serão fechadas.",
   "conn.readOnly": "Somente leitura",
   "conn.saved": "Conexão \"{name}\" salva",
   "conn.deleted": "Conexão \"{name}\" excluída",
