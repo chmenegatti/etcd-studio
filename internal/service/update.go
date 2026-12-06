@@ -83,6 +83,8 @@ type UpdateService struct {
 	info        UpdateInfo
 	rel         update.Release
 	downloading bool
+	installing  bool
+	lastCheck   int64 // última verificação bem-sucedida (ms), gravada em Dir/last-check
 	notified    string
 	stop        chan struct{}
 }
@@ -106,7 +108,22 @@ func NewUpdateService(d UpdateDeps) *UpdateService {
 	}
 	s := &UpdateService{d: d}
 	s.info = UpdateInfo{Current: d.Version, Kind: string(d.Target.Kind)}
+	if b, err := os.ReadFile(s.lastCheckFile()); err == nil {
+		s.lastCheck, _ = strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	}
 	return s
+}
+
+func (s *UpdateService) lastCheckFile() string { return filepath.Join(s.d.Dir, "last-check") }
+
+// markChecked guarda a hora da verificação (o intervalo mínimo vale entre
+// aberturas do app). Chamar com s.mu.
+func (s *UpdateService) markChecked(now int64) {
+	s.lastCheck = now
+	if s.d.Dir == "" || os.MkdirAll(s.d.Dir, 0o700) != nil {
+		return
+	}
+	_ = os.WriteFile(s.lastCheckFile(), []byte(strconv.FormatInt(now, 10)), 0o600)
 }
 
 // SetUpdateUnsaved liga a contagem de edições não salvas (o WindowService
@@ -141,6 +158,7 @@ func (s *UpdateService) Check(ctx context.Context) (UpdateInfo, error) {
 	defer s.mu.Unlock()
 	if errors.Is(err, update.ErrNoRelease) {
 		s.info = UpdateInfo{Current: s.d.Version, Kind: string(s.d.Target.Kind), Checked: true, CheckedAt: now, NoRelease: true}
+		s.markChecked(now)
 		return s.info, nil
 	}
 	if err != nil {
@@ -165,6 +183,7 @@ func (s *UpdateService) Check(ctx context.Context) (UpdateInfo, error) {
 		}
 	}
 	s.info, s.rel = info, rel
+	s.markChecked(now)
 	return info, nil
 }
 
@@ -196,6 +215,7 @@ func (s *UpdateService) Download(ctx context.Context) (UpdateInfo, error) {
 		return info, updateErr("ler SHA256SUMS", err)
 	}
 	a, _ := rel.Asset(info.Asset)
+	update.PruneDownloads(s.d.Dir, s.d.Version, rel.Tag) // pacotes de outras versões saem
 	dir := filepath.Join(s.d.Dir, update.SafeDir(rel.Tag))
 	path, err := s.d.Client.Download(ctx, a, sums[a.Name], dir, func(done, total int64) {
 		s.d.Emit(EventUpdateProgress, UpdateProgress{Done: done, Total: total})
@@ -216,14 +236,22 @@ func (s *UpdateService) Download(ctx context.Context) (UpdateInfo, error) {
 // edição não salva devolve confirmation_required (reason unsaved) até force.
 func (s *UpdateService) Install(ctx context.Context, force bool) error {
 	s.mu.Lock()
-	info := s.info
-	s.mu.Unlock()
-	if !info.CanInstall || info.Downloaded == "" {
+	info, unsaved := s.info, s.d.Unsaved
+	switch {
+	case !info.CanInstall || info.Downloaded == "":
+		s.mu.Unlock()
 		return domain.NewError(domain.CodeConflict, "nada para instalar").WithDetail("reason", "update_none")
+	case s.installing:
+		s.mu.Unlock()
+		return domain.NewError(domain.CodeConflict, "instalação em andamento").WithDetail("reason", "update_busy")
 	}
-	s.mu.Lock()
-	unsaved := s.d.Unsaved
+	s.installing = true
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.installing = false
+		s.mu.Unlock()
+	}()
 	if !force && unsaved != nil {
 		if n := unsaved(); n > 0 {
 			return domain.NewError(domain.CodeConfirmation, "há edições não salvas").WithDetail("reason", "unsaved").WithDetail("windows", strconv.Itoa(n))
@@ -234,7 +262,14 @@ func (s *UpdateService) Install(ctx context.Context, force bool) error {
 	}
 	s.d.Log.Info("atualização instalada", "from", s.d.Version, "to", info.Latest)
 	_ = os.RemoveAll(filepath.Dir(info.Downloaded))
-	return s.d.Restart(s.d.Target.Exe)
+	// o executável já é o novo: nada mais para baixar ou instalar nesta execução
+	s.mu.Lock()
+	s.info.Downloaded, s.info.CanInstall, s.info.CanDownload = "", false, false
+	s.mu.Unlock()
+	if err := s.d.Restart(s.d.Target.Exe); err != nil {
+		return domain.Wrap(domain.CodeUpdate, "versão "+info.Latest+" instalada, mas não reabriu: feche e abra o ETCD Studio", err)
+	}
+	return nil
 }
 
 // StartUpdateChecks verifica sozinho, com a preferência ligada: 30 s depois
@@ -278,7 +313,7 @@ func (s *UpdateService) autoCheck() {
 		return
 	}
 	s.mu.Lock()
-	last := s.info.CheckedAt
+	last := s.lastCheck
 	s.mu.Unlock()
 	if last > 0 && s.d.Now().Sub(time.UnixMilli(last)) < updateMinGap {
 		return

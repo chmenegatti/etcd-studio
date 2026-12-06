@@ -59,7 +59,7 @@ The GNOME runtime comes from Flathub (the command offers to install it). The pac
 
 ## Windows (portable)
 
-1. Extract the `.zip` into a folder of yours (for example, `Documents\ETCD Studio`).
+1. Extract the `.zip` into a folder of yours (for example, `Documents\ETCD Studio`). Avoid `Program Files`: the app writes its data next to the executable and, without permission, shows an error and does not open.
 2. Open `etcd-studio.exe`.
 
 The `portable.txt` file next to the executable turns on portable mode: settings, data and logs live in the `data` folder right there. To take the app to another machine, copy the whole folder. Connection passwords stay in each machine's Windows Credential Manager and must be typed again. Delete `portable.txt` to use the user folder (`%AppData%`) instead.

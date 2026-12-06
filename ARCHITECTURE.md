@@ -30,7 +30,7 @@ Visão dos componentes, responsabilidades e comunicação frontend ↔ backend. 
 
 | Pacote | Responsabilidade |
 |--------|------------------|
-| `main.go` | Flags de linha de comando (`--version`, `--help`); com `ETCD_STUDIO_WAIT_PID` (reinício depois de atualizar), espera o processo antigo sair (`waitpid_unix.go`/`waitpid_windows.go`) antes de `run()`. |
+| `main.go` | Flags de linha de comando (`--version`, `--help`); com `ETCD_STUDIO_WAIT_PID` (reinício depois de atualizar), espera o processo antigo sair (`waitpid_unix.go`/`waitpid_windows.go`, até 60 s) antes de `run()`; no Windows, erro de inicialização vira caixa de diálogo (`fatal_windows.go`). |
 | `app.go` | Wiring explícito: caminhos → log → stores → serviços → Wails (janela, instância única, `MarshalError`). |
 | `devscript.go` | Harness de verificação: `ETCD_STUDIO_SCRIPT` executa JS na janela, `ETCD_STUDIO_QUIT_AFTER` encerra. |
 | `tray.go` | Ícone na bandeja (preferência aplicada na hora): abrir, número de rotinas agendadas e sair; com ele ligado, fechar a janela principal só a esconde. |
@@ -132,7 +132,7 @@ Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS 
 | `<UserConfigDir>/etcd-studio/data/history.db` | histórico local de edições (valores cifrados; só com chaveiro) |
 | `<UserConfigDir>/etcd-studio/data/audit.db` | audit trail: operações de escrita e resultado por chave (sem valores) |
 | `<UserConfigDir>/etcd-studio/data/monitor.db` | monitoramento: séries por endpoint e eventos (só métricas; retenção configurável) |
-| `<UserConfigDir>/etcd-studio/data/updates/<tag>/` | pacote baixado pela atualização (apagado depois de instalar) |
+| `<UserConfigDir>/etcd-studio/data/updates/<tag>/` | pacote baixado pela atualização (apagado depois de instalar, ao abrir se a versão já não é nova e ao baixar outra) e `last-check` (hora da última verificação) |
 | `<UserCacheDir>/etcd-studio/logs/etcd-studio.log` | log JSON redigido (rotaciona acima de 5 MB) |
 
 ## Frontend (React)

@@ -47,10 +47,11 @@ func main() {
 	// aberto pela atualização: espera a versão antiga fechar
 	if pid, err := strconv.Atoi(os.Getenv(service.WaitPIDEnv)); err == nil && pid > 0 {
 		_ = os.Unsetenv(service.WaitPIDEnv)
-		waitPID(pid, 20*time.Second)
+		waitPID(pid, 60*time.Second)
 	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "etcd-studio:", err)
+		showFatal("O ETCD Studio não conseguiu abrir:\n\n" + err.Error())
 		os.Exit(1)
 	}
 }

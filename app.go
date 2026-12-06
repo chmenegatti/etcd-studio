@@ -66,6 +66,9 @@ func run() error {
 		return err
 	}
 	if err := paths.Ensure(); err != nil {
+		if paths.Portable {
+			return fmt.Errorf("%w\n\nModo portable: a pasta do executável precisa permitir gravação (extraia o .zip numa pasta sua, fora de Arquivos de Programas)", err)
+		}
 		return err
 	}
 
@@ -230,11 +233,13 @@ func run() error {
 	depSvc := service.NewDependencyService(sessions, keyDocs)
 	updTarget := update.Detect(update.Local(version, paths.Portable))
 	update.CleanupOld(updTarget.Exe)
+	updDir := filepath.Join(paths.DataDir, "updates")
+	update.PruneDownloads(updDir, version, "")
 	updAPI := os.Getenv("ETCD_STUDIO_UPDATE_API") // verificação com servidor falso
 	updSvc := service.NewUpdateService(service.UpdateDeps{
 		Version: version,
 		Target:  updTarget,
-		Dir:     filepath.Join(paths.DataDir, "updates"),
+		Dir:     updDir,
 		Client:  update.Client{API: updAPI},
 		Enabled: func() bool {
 			st, err := settingsSvc.Get(context.Background())

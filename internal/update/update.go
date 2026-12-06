@@ -95,7 +95,7 @@ func Detect(e Env) Target {
 		t.Kind = KindPortable
 	case e.GOOS == "darwin":
 		t.Kind = KindDMG
-	case e.GOOS == "linux" && strings.HasPrefix(e.Exe, "/usr/"):
+	case e.GOOS == "linux" && e.Exe == "/usr/bin/etcd-studio": // caminho dos pacotes DEB e RPM
 		switch {
 		case exists("/var/lib/dpkg/info/etcd-studio.list"):
 			t.Kind = KindDeb
@@ -429,6 +429,27 @@ func SafeDir(tag string) string {
 		return "versao"
 	}
 	return string(b)
+}
+
+// PruneDownloads apaga, em dir, as pastas de pacotes baixados que não servem
+// mais: de versão igual ou anterior à atual e, com keep, todas menos a de keep.
+func PruneDownloads(dir, current, keep string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if keep != "" && name == SafeDir(keep) {
+			continue
+		}
+		if keep != "" || Compare(name, current) <= 0 {
+			_ = os.RemoveAll(filepath.Join(dir, name))
+		}
+	}
 }
 
 // ---- troca do executável ----

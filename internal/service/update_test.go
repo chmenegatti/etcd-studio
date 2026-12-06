@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -104,6 +105,43 @@ func TestUpdateService(t *testing.T) {
 	if got, _ := os.ReadFile(exe); string(got) != string(pkg) || restarted != exe {
 		t.Fatalf("instalou? %q %q", got, restarted)
 	}
+	// instalado: não oferece instalar de novo nesta execução
+	if i := svc.Info(ctx); i.CanInstall || i.Downloaded != "" {
+		t.Fatalf("estado depois de instalar: %+v", i)
+	}
+	if err := svc.Install(ctx, true); domain.CodeOf(err) != domain.CodeConflict {
+		t.Fatalf("instalar duas vezes: %v", err)
+	}
+	// a última verificação vale entre aberturas: outra instância com a mesma
+	// pasta e a preferência ligada não consulta antes de 20 h
+	enabled = true
+	mu.Lock()
+	before := hits
+	mu.Unlock()
+	svcB := NewUpdateService(UpdateDeps{Version: "0.1.0", Target: update.Target{Kind: update.KindAppImage, Arch: "amd64", Exe: exe},
+		Dir: filepath.Join(dir, "updates"), Client: update.Client{HTTP: srv.Client(), API: srv.URL},
+		Enabled: func() bool { return enabled }, Emit: func(string, any) {}, Log: quietLog(), Now: func() time.Time { return now }})
+	svcB.autoCheck()
+	mu.Lock()
+	after := hits
+	mu.Unlock()
+	if after != before {
+		t.Fatal("consultou de novo logo depois de abrir")
+	}
+	// reinício que falha: a troca já aconteceu e a mensagem diz para reabrir
+	_, _ = svcB.Check(ctx)
+	_ = os.WriteFile(exe, []byte("velha"), 0o755)
+	if _, err := svcB.Download(ctx); err != nil {
+		t.Fatal(err)
+	}
+	svcB.d.Restart = func(string) error { return os.ErrPermission }
+	if err := svcB.Install(ctx, true); domain.CodeOf(err) != domain.CodeUpdate || !strings.Contains(err.Error(), "feche e abra") {
+		t.Fatalf("reinício falhou: %v", err)
+	}
+	if i := svcB.Info(ctx); i.CanInstall {
+		t.Fatal("continua oferecendo instalar")
+	}
+	enabled = false
 
 	// agenda ligada: avisa uma vez por versão e respeita o intervalo
 	unsaved = 0

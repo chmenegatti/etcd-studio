@@ -65,6 +65,7 @@ func TestDetectAndAsset(t *testing.T) {
 		{env("windows", "amd64", `C:\ES\etcd-studio.exe`, nil, false), KindOther, ""},
 		{env("darwin", "arm64", "/Applications/ETCD Studio.app/Contents/MacOS/etcd-studio", nil, false), KindDMG, "etcd-studio_0.2.0_macos_universal.dmg"},
 		{env("linux", "amd64", "/home/u/bin/etcd-studio", nil, false), KindOther, ""},
+		{env("linux", "amd64", "/usr/local/bin/etcd-studio", nil, false, "/usr/bin/rpm"), KindOther, ""}, // compilado do código
 	}
 	for i, c := range cases {
 		tg := Detect(c.e)
@@ -208,5 +209,28 @@ func TestNoRelease(t *testing.T) {
 	c := Client{HTTP: srv.Client(), API: srv.URL, UserAgent: "x"}
 	if _, err := c.Latest(context.Background()); err != ErrNoRelease {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestPruneDownloads(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{"0.1.0", "0.1.0-rc.1", "0.2.0", "0.3.0"} {
+		_ = os.MkdirAll(filepath.Join(dir, d), 0o700)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "last-check"), []byte("1"), 0o600)
+	ls := func() (out []string) {
+		es, _ := os.ReadDir(dir)
+		for _, e := range es {
+			out = append(out, e.Name())
+		}
+		return out
+	}
+	PruneDownloads(dir, "0.1.0", "") // abertura: versões até a atual saem
+	if got := strings.Join(ls(), ","); got != "0.2.0,0.3.0,last-check" {
+		t.Fatalf("abertura: %s", got)
+	}
+	PruneDownloads(dir, "0.1.0", "v0.3.0") // download: só a versão baixada fica
+	if got := strings.Join(ls(), ","); got != "0.3.0,last-check" {
+		t.Fatalf("download: %s", got)
 	}
 }
