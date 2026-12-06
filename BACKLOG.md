@@ -308,13 +308,13 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 - [x] **14.1** Linux DEB. `E18` — instalado e aberto no Ubuntu 24.04.
 - [x] **14.2** Linux RPM. `E18` — instalado no Fedora 41.
 - [x] **14.3** Linux AppImage. `E18`
-- [ ] **14.4** Linux Flatpak. `E18` — manifesto e job prontos; marcar quando o bundle do CI for instalado.
+- [ ] **14.4** Linux Flatpak. `E18` — bundles amd64/arm64 gerados no CI; marcar quando for instalado e aberto.
 - [ ] ~~**14.5** Windows Installer.~~ `E18` — fora do escopo: Windows só portable (ADR 0020).
 - [x] **14.6** Windows Portable. `E18` — `.zip` com `portable.txt`: dados em `data\` ao lado do executável.
-- [ ] **14.7** macOS DMG. `E18` — job pronto (universal); marcar quando o CI gerar e houver máquina para abrir.
-- [ ] **14.8** Builds para diferentes arquiteturas. `E18` — Windows amd64/arm64 gerados; Linux arm64 e macOS no CI.
-- [ ] **14.9** GitHub Actions. `E0` — workflow `ci.yml` pronto; marcar quando rodar num repositório próprio.
-- [ ] **14.10** Releases automatizadas. `E18` — `release.yml` por tag; marcar com a primeira release publicada.
+- [ ] **14.7** macOS DMG. `E18` — DMG universal gerado no CI; marcar quando houver máquina para abrir.
+- [x] **14.8** Builds para diferentes arquiteturas. `E18` — Linux e Windows amd64/arm64, macOS universal (release `v0.1.0-rc.1`).
+- [x] **14.9** GitHub Actions. `E0` — `ci.yml` verde em Linux, Windows e macOS no repositório `chmenegatti/etcd-studio`.
+- [x] **14.10** Releases automatizadas. `E18` — `release.yml` por tag; `v0.1.0-rc.1` publicada com 12 arquivos e `SHA256SUMS`.
 - [x] **14.11** Versionamento semântico. `E18` — tags `vX.Y.Z[-rc.N]`, `CHANGELOG.md`, versão no binário.
 - [x] **14.12** Verificação de atualizações. `E18` — desligada por padrão; só a API de releases.
 - [x] **14.13** Atualização automática opcional. `E18` — AppImage e portable trocam o executável conferindo o SHA256; DEB/RPM/DMG baixam; Flatpak avisa.
