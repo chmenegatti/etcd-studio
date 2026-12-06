@@ -8,6 +8,8 @@ Gerenciador desktop de clusters etcd v3 para Linux, Windows e macOS. Toda escrit
 
 ![Dependências entre chaves](docs/screenshots/dependencias.png)
 
+**Site:** https://www.cesarmenegatti.com/etcd-studio/
+
 **Instalação:** [docs/INSTALACAO.md](docs/INSTALACAO.md) (DEB, RPM, AppImage, Flatpak, Windows portable, DMG). Mudanças: [CHANGELOG.md](CHANGELOG.md). Licença MIT.
 
 ## Ideia

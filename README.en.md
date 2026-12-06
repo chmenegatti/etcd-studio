@@ -18,6 +18,8 @@ Desktop manager for etcd v3 clusters on Linux, Windows and macOS. Every write go
 - Workspaces, automations (export, compare, sync, backup; scheduled while the app is open), dependency viewer.
 - Command Palette, 15 themes, Portuguese and English UI.
 
+**Website:** https://www.cesarmenegatti.com/etcd-studio/
+
 **Install:** [docs/INSTALL.en.md](docs/INSTALL.en.md) (DEB, RPM, AppImage, Flatpak, Windows portable, DMG). Changes: [CHANGELOG.md](CHANGELOG.md) (in Portuguese). License: MIT.
 
 ## Development

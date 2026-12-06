@@ -5,7 +5,7 @@ FRONTEND := frontend
 COMPOSE  := docker compose -f dev/docker-compose.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help deps dev build run dist test test-race vet lint typecheck test-web contrast check bindings seed etcd-up etcd-down clean
+.PHONY: help deps dev build run dist test test-race vet lint typecheck test-web contrast check bindings seed site site-themes etcd-up etcd-down clean
 
 help: ## Lista os alvos
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -67,3 +67,9 @@ dist: ## Pacotes Linux (DEB, RPM, AppImage) e Windows portable em dist/ (VERSION
 
 clean: ## Remove binários e artefatos de build
 	rm -rf bin dist $(FRONTEND)/dist
+
+site-themes: ## Copia os temas do app para o site (site/themes.js)
+	node --experimental-strip-types --no-warnings scripts/site-themes.mts > site/themes.js
+
+site: ## Serve o site em http://localhost:8090
+	python3 -m http.server 8090 --directory site

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ETCD Studio — gerenciador desktop de clusters etcd</title>
+  <meta name="description" content="Gerenciador desktop de clusters etcd v3 para Linux, Windows e macOS. Toda escrita passa por uma prévia, fica no audit trail, e o app funciona offline. Gratuito e MIT.">
+  <meta name="theme-color" content="#101b2f">
+  <meta property="og:title" content="ETCD Studio">
+  <meta property="og:description" content="Gerenciador desktop de clusters etcd v3: árvore de prefixos, editor, Change Preview, Environment Diff, monitoramento. Linux, Windows e macOS.">
+  <meta property="og:image" content="img/explorador.webp">
+  <link rel="icon" href="img/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // tema e idioma antes do primeiro quadro (sem piscar)
+    try {
+      var t = localStorage.getItem("es-theme");
+      if (!t) t = matchMedia("(prefers-color-scheme: light)").matches ? "studio-light" : "studio-dark";
+      document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="logo-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--from)"/><stop offset=".5" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent2)"/></linearGradient></defs></svg>
+  <a class="skip" href="#conteudo" data-i18n="skip">Pular para o conteúdo</a>
+
+  <header class="top">
+    <a class="brand" href="#" aria-label="ETCD Studio">
+      <svg class="logo" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="url(#logo-g)"/><path d="M7 7h4M7 7v10M7 12h4M7 17h4" stroke="#fff" stroke-width="1.8" stroke-linecap="round" fill="none"/><circle cx="14" cy="7" r="1.9" fill="#fff"/><circle cx="14" cy="12" r="1.9" fill="#fff"/><circle cx="14" cy="17" r="1.9" fill="#fff"/></svg>
+      <span>ETCD Studio</span>
+    </a>
+    <nav class="nav" aria-label="Seções">
+      <a href="#previa" data-i18n="nav.preview">Change Preview</a>
+      <a href="#recursos" data-i18n="nav.features">Recursos</a>
+      <a href="#temas" data-i18n="nav.themes">Temas</a>
+      <a href="#baixar" data-i18n="nav.download">Baixar</a>
+    </nav>
+    <div class="top-actions">
+      <button class="chip" id="lang" type="button" aria-label="Mudar idioma / Change language">EN</button>
+      <a class="chip" href="https://github.com/chmenegatti/etcd-studio" rel="noopener">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+        <span>GitHub</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <!-- ——— abertura ——— -->
+    <section class="hero">
+      <div class="hero-copy">
+        <a class="release-pill" id="release-pill" href="https://github.com/chmenegatti/etcd-studio/releases" hidden>
+          <span class="dot"></span><span id="release-text"></span>
+        </a>
+        <h1 data-i18n="hero.title">Seu etcd, navegável como pastas.</h1>
+        <p class="lede" data-i18n="hero.lede">Gerenciador desktop de clusters etcd v3 para Linux, Windows e macOS. Toda escrita passa por uma prévia e fica no audit trail. Funciona offline e não manda nada para lugar nenhum.</p>
+        <div class="cta">
+          <a class="btn primary" href="#baixar" id="cta-download"><span data-i18n="hero.download">Baixar</span></a>
+          <a class="btn ghost" href="https://github.com/chmenegatti/etcd-studio" rel="noopener" data-i18n="hero.source">Ver o código</a>
+        </div>
+        <p class="fineprint" data-i18n="hero.fine">Gratuito, licença MIT. Go, Wails e React.</p>
+      </div>
+
+      <div class="stage" id="stage" aria-label="Demonstração animada do ETCD Studio" role="img">
+        <div class="win" id="win" aria-hidden="true">
+          <div class="win-title">
+            <span class="win-name"><svg class="logo" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="url(#logo-g)"/><path d="M7 7h4M7 7v10M7 12h4M7 17h4" stroke="#fff" stroke-width="1.8" stroke-linecap="round" fill="none"/><circle cx="14" cy="7" r="1.9" fill="#fff"/><circle cx="14" cy="12" r="1.9" fill="#fff"/><circle cx="14" cy="17" r="1.9" fill="#fff"/></svg>ETCD Studio</span>
+            <span class="conn"><i class="ok"></i>Demo DEV<b class="env dev">DEV</b></span>
+            <span class="win-dots"><i></i><i></i><i></i></span>
+          </div>
+          <div class="win-body">
+            <aside class="tree" id="tree">
+              <div class="tree-head" data-i18n="mock.keys">Chaves</div>
+              <div class="node folder open" style="--d:0">demo</div>
+              <div class="node folder open" style="--d:1">dev</div>
+              <div class="node folder" style="--d:2">service-000</div>
+              <div class="node folder" style="--d:2" id="n-svc">service-001</div>
+              <div class="kids" id="k-svc">
+                <div class="node folder" style="--d:3">binary</div>
+                <div class="node folder" style="--d:3" id="n-cfg">config</div>
+                <div class="kids" id="k-cfg">
+                  <div class="node file" style="--d:4">app.toml</div>
+                  <div class="node file" style="--d:4">database</div>
+                  <div class="node file" style="--d:4">redis</div>
+                  <div class="node file" style="--d:4" id="n-up">upstreams</div>
+                </div>
+                <div class="node folder" style="--d:3">features</div>
+                <div class="node file" style="--d:3">owner</div>
+              </div>
+              <div class="node folder" style="--d:2">service-002</div>
+              <div class="node folder" style="--d:2">service-003</div>
+            </aside>
+            <div class="pane">
+              <div class="crumbs" id="crumbs"><span>demo</span><span>dev</span><span>service-001</span><span>config</span><span>upstreams</span></div>
+              <div class="toolbar">
+                <span class="seg"><b data-i18n="mock.raw">Bruto</b><span data-i18n="mock.fmt">Formatado</span><span>Visual</span></span>
+                <span class="valid" id="valid">JSON válido</span>
+                <span class="save" id="save" data-i18n="mock.save">Salvar</span>
+              </div>
+              <pre class="code" id="code"></pre>
+              <div class="sheet" id="sheet">
+                <div class="sheet-head"><span data-i18n="mock.preview">Change Preview</span><span class="tag over" data-i18n="mock.over">1 sobrescrever</span></div>
+                <div class="diff"><span class="del">- "payments": "http://service-000:8080/v1"</span><span class="add">+ "payments": "http://service-000:8080/v2"</span></div>
+                <div class="sheet-foot"><span data-i18n="mock.cancel">Cancelar</span><b id="apply" data-i18n="mock.apply">Aplicar</b></div>
+              </div>
+              <div class="toast" id="toast"></div>
+            </div>
+          </div>
+          <div class="status"><b class="env-bar">DEV</b><span>Demo DEV</span><span>etcd 3.7.4</span><span id="rev">rev 678</span><span class="grow"></span><span>v0.1.0</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ——— change preview interativo ——— -->
+    <section class="block preview" id="previa">
+      <div class="block-intro reveal">
+        <h2 data-i18n="pv.title">Nada muda no cluster sem você ver antes.</h2>
+        <p data-i18n="pv.text">Importação, sincronização, exclusão em lote e automações passam pelo Change Preview: o que vai ser criado, sobrescrito, excluído ou pulado, chave por chave. Em PROD, o app pede o nome da conexão digitado. Tudo fica no audit trail.</p>
+      </div>
+
+      <div class="lab reveal" id="lab">
+        <div class="lab-bar">
+          <span class="lab-file"><span data-i18n="pv.importing">Importando</span> <code>staging-2026-12.json</code></span>
+          <div class="envswitch" role="radiogroup" aria-label="Ambiente">
+            <button type="button" role="radio" aria-checked="true" data-env="dev">DEV</button>
+            <button type="button" role="radio" aria-checked="false" data-env="prod">PROD</button>
+          </div>
+        </div>
+        <ul class="rows" id="rows">
+          <li data-op="create"><span class="op" data-i18n="op.create">criar</span><code>/app/payments/timeout</code><span class="val">"30s"</span></li>
+          <li data-op="over"><span class="op" data-i18n="op.over">sobrescrever</span><code>/app/payments/upstream</code><span class="val"><s>v1</s> v2</span></li>
+          <li data-op="create"><span class="op" data-i18n="op.create">criar</span><code>/app/flags/new-checkout</code><span class="val">true</span></li>
+          <li data-op="del"><span class="op" data-i18n="op.del">excluir</span><code>/app/legacy/endpoint</code><span class="val">—</span></li>
+          <li data-op="skip"><span class="op" data-i18n="op.skip">pular</span><code>/app/payments/region</code><span class="val" data-i18n="pv.same">igual</span></li>
+        </ul>
+        <div class="lab-foot">
+          <label class="confirm" id="confirm" hidden>
+            <span data-i18n="pv.type">Digite <b>Demo PROD</b> para confirmar</span>
+            <input id="confirm-input" autocomplete="off" spellcheck="false">
+          </label>
+          <span class="summary" id="summary"></span>
+          <button class="btn primary small" type="button" id="lab-apply" data-i18n="pv.apply">Aplicar 4 alterações</button>
+        </div>
+        <div class="audit" id="audit" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- ——— recursos ——— -->
+    <section class="block features" id="recursos">
+      <div class="block-intro reveal">
+        <h2 data-i18n="ft.title">Um app para o dia a dia com etcd.</h2>
+        <p data-i18n="ft.text">Do primeiro <code>get</code> à administração do cluster, sem trocar de ferramenta e sem baixar o banco inteiro.</p>
+      </div>
+
+      <div class="group">
+        <h3 class="group-name" data-i18n="g1">Explorar e editar</h3>
+        <div class="group-body">
+          <figure class="shot reveal">
+            <img src="img/explorador.webp" width="1400" height="917" loading="lazy" alt="Explorador do ETCD Studio: árvore de prefixos à esquerda e editor de valor JSON à direita" data-i18n-alt="alt.explorer">
+          </figure>
+          <dl class="items">
+            <div><dt data-i18n="g1.a">Árvore de prefixos</dt><dd data-i18n="g1.a.d">Virtualizada, com favoritos, abrir por caminho e arrastar e soltar. Milhares de chaves sem travar.</dd></div>
+            <div><dt data-i18n="g1.b">Editor de valores</dt><dd data-i18n="g1.b.d">JSON, YAML e texto, formatação segura, editor visual de JSON e validação por JSON Schema.</dd></div>
+            <div><dt data-i18n="g1.c">Revisões e histórico</dt><dd data-i18n="g1.c.d">Revisões MVCC, histórico local cifrado de cada edição, comparação e reversão.</dd></div>
+            <div><dt data-i18n="g1.d">Busca, importação e backup</dt><dd data-i18n="g1.d.d">Busca por chave e valor; JSON, YAML e pacote <code>.etcdstudio</code> com SHA-256.</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3 class="group-name" data-i18n="g2">Ambientes e operação</h3>
+        <div class="group-body split">
+          <div class="raft reveal" id="raft">
+            <svg viewBox="0 0 420 300" id="raft-svg" role="img" aria-labelledby="raft-label">
+              <title id="raft-label">Cluster etcd de três membros com líder enviando heartbeats</title>
+              <g class="links">
+                <line x1="210" y1="62" x2="78" y2="238"/><line x1="210" y1="62" x2="342" y2="238"/><line x1="78" y1="238" x2="342" y2="238"/>
+              </g>
+              <g id="pulses"></g>
+              <g class="member" data-i="0" transform="translate(210 62)"><circle r="30"/><text y="5">etcd-1</text><text class="role" y="52"></text></g>
+              <g class="member" data-i="1" transform="translate(78 238)"><circle r="30"/><text y="5">etcd-2</text><text class="role" y="52"></text></g>
+              <g class="member" data-i="2" transform="translate(342 238)"><circle r="30"/><text y="5">etcd-3</text><text class="role" y="52"></text></g>
+            </svg>
+            <div class="raft-foot">
+              <span class="raft-status" id="raft-status" aria-live="polite"></span>
+              <button class="btn ghost small" type="button" id="raft-btn"></button>
+            </div>
+          </div>
+          <dl class="items">
+            <div><dt data-i18n="g2.a">Environment Diff</dt><dd data-i18n="g2.a.d">Compare DEV, HML e PROD, ou duas pastas, e sincronize com prévia e conferência de revisão.</dd></div>
+            <div><dt data-i18n="g2.b">Administração do cluster</dt><dd data-i18n="g2.b.d">Membros, learners, alarmes, defrag, snapshot e compactação, cada um com confirmação.</dd></div>
+            <div><dt data-i18n="g2.c">Monitoramento</dt><dd data-i18n="g2.c.d">Séries locais de latência, leituras, escritas e tamanho do banco, com alertas.</dd></div>
+            <div><dt data-i18n="g2.d">Terminal e automações</dt><dd data-i18n="g2.d.d">Subconjunto do etcdctl (nunca um shell) e exportar, comparar, sincronizar e backup agendados.</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3 class="group-name" data-i18n="g3">Conexões e acesso</h3>
+        <div class="group-body">
+          <figure class="shot reveal">
+            <img src="img/dependencias.webp" width="1400" height="917" loading="lazy" alt="Dependency Viewer: grafo de relações entre chaves do etcd" data-i18n-alt="alt.deps">
+          </figure>
+          <dl class="items">
+            <div><dt data-i18n="g3.a">TLS, usuário e senha</dt><dd data-i18n="g3.a.d">Senhas e chaves privadas no chaveiro do sistema, nunca em arquivo.</dd></div>
+            <div><dt data-i18n="g3.b">Túnel SSH embutido</dt><dd data-i18n="g3.b.d">Senha, chave ou agente, com verificação de host obrigatória e reconexão.</dd></div>
+            <div><dt data-i18n="g3.c">Ambientes com cor</dt><dd data-i18n="g3.c.d">DEV, HML e PROD sempre visíveis; somente leitura imposto no backend, não só na tela.</dd></div>
+            <div><dt data-i18n="g3.d">Workspaces e dependências</dt><dd data-i18n="g3.d.d">Vários clusters abertos, workspaces por projeto e um grafo das chaves que citam outras.</dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <!-- ——— temas ——— -->
+    <section class="block themes" id="temas">
+      <div class="block-intro reveal">
+        <h2 data-i18n="th.title">Os 15 temas do app. Escolha um e o site muda junto.</h2>
+        <p data-i18n="th.text">As mesmas paletas da tela de Aparência, todas com contraste AA verificado. Atalhos, densidade, fontes, português e inglês também se ajustam.</p>
+      </div>
+      <div class="swatches-wrap">
+        <h3 class="swatch-label" data-i18n="th.dark">Escuros</h3>
+        <div class="swatches" id="sw-dark" role="radiogroup" aria-label="Temas escuros"></div>
+        <h3 class="swatch-label" data-i18n="th.light">Claros</h3>
+        <div class="swatches" id="sw-light" role="radiogroup" aria-label="Temas claros"></div>
+      </div>
+    </section>
+
+    <!-- ——— baixar ——— -->
+    <section class="block download" id="baixar">
+      <div class="block-intro reveal">
+        <h2 data-i18n="dl.title">Baixar o ETCD Studio</h2>
+        <p data-i18n="dl.text">Cada release traz um <code>SHA256SUMS</code> para conferir o download. Os binários ainda não têm assinatura digital: o guia de instalação mostra como abrir no Windows e no macOS.</p>
+      </div>
+      <div class="platforms" id="platforms">
+        <article class="platform" data-os="linux">
+          <h3>Linux</h3>
+          <p data-i18n="dl.linux">Ubuntu 24.04+, Debian 13+, Fedora 40+ ou qualquer distro com Flatpak.</p>
+          <ul class="files" data-files="linux"></ul>
+        </article>
+        <article class="platform" data-os="windows">
+          <h3>Windows</h3>
+          <p data-i18n="dl.windows">Windows 10 e 11. Portable: extraia o .zip numa pasta sua e abra.</p>
+          <ul class="files" data-files="windows"></ul>
+        </article>
+        <article class="platform" data-os="mac">
+          <h3>macOS</h3>
+          <p data-i18n="dl.mac">macOS 12+, Intel e Apple Silicon no mesmo DMG.</p>
+          <ul class="files" data-files="mac"></ul>
+        </article>
+      </div>
+      <p class="dl-more">
+        <a href="https://github.com/chmenegatti/etcd-studio/blob/main/docs/INSTALACAO.md" id="guide-link" data-i18n="dl.guide">Guia de instalação</a>
+        <a href="https://github.com/chmenegatti/etcd-studio/releases" data-i18n="dl.all">Todas as versões</a>
+        <a href="https://github.com/chmenegatti/etcd-studio/blob/main/CHANGELOG.md" data-i18n="dl.changes">O que mudou</a>
+      </p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p data-i18n="foot.a">ETCD Studio é software livre, licença MIT. Não é afiliado ao projeto etcd nem à CNCF.</p>
+    <p><a href="https://github.com/chmenegatti/etcd-studio" data-i18n="foot.b">Código, issues e discussões no GitHub</a></p>
+  </footer>
+
+  <div class="theme-name" id="theme-name" aria-live="polite"></div>
+</body>
+</html>
