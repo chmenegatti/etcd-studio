@@ -544,7 +544,7 @@ function RunsPanel({ routine }: { routine: RoutineView }) {
                     </Button>
                   </>
                 )}
-                {run.file && (run.status === "ok" || run.status === "applied") && (
+                {run.file && !run.fileMissing && (run.status === "ok" || run.status === "applied") && (
                   <Button size="sm" variant="ghost" onClick={() => void reveal(run.file!)} title={run.file}>
                     <FolderOpen className="h-3.5 w-3.5" />
                     {t("auto.showFile")}
@@ -552,7 +552,12 @@ function RunsPanel({ routine }: { routine: RoutineView }) {
                 )}
               </div>
               {runDetail(run) && <span className="text-muted">{runDetail(run)}</span>}
-              {run.file && <span className="truncate font-mono text-2xs text-faint">{run.file}</span>}
+              {run.file && (
+                <span className={cn("truncate font-mono text-2xs text-faint", run.fileMissing && "line-through")} title={run.fileMissing ? t("auto.fileGone") : run.file}>
+                  {run.file}
+                  {run.fileMissing && <span className="ml-2 font-sans no-underline">({t("auto.fileGone")})</span>}
+                </span>
+              )}
               {run.status === "failed" && <span className="text-danger">{errText(run)}</span>}
             </li>
           ))}

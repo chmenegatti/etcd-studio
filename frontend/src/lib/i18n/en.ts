@@ -1803,4 +1803,7 @@ export const en: Record<MessageKey, string> = {
   "deps.usedBy": "Used by ({n})",
   "deps.menu": "Dependencies…",
   "deps.openTab": "Key dependencies",
+  "auto.fileGone": "file deleted",
+  "auto.err.auto_file_clash": "Routine \"{name}\" already writes files with this name in this folder (\"keep files\" would delete its files). Change the name or the folder.",
+  "auto.err.auto_interrupted": "Run interrupted (the app was closed or the workspace switched midway)",
 };

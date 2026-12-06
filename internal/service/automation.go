@@ -33,8 +33,10 @@ const (
 const (
 	schedulerTick = 15 * time.Second
 	diffPoll      = 200 * time.Millisecond
-	stopWait      = 10 * time.Second
 )
+
+// stopWait: quanto a parada espera as execuções (variável para o teste).
+var stopWait = 10 * time.Second
 
 // AutomationDeps é o que as rotinas usam do resto do app.
 type AutomationDeps struct {
@@ -59,18 +61,23 @@ type AutomationService struct {
 	log      *slog.Logger
 	now      func() time.Time
 
-	mu      sync.Mutex
-	next    map[string]time.Time // routineID → próxima execução agendada
-	active  map[string]context.CancelFunc
-	wg      sync.WaitGroup
+	mu     sync.Mutex
+	next   map[string]time.Time // routineID → próxima execução agendada
+	active map[string]context.CancelFunc
+	// wg da geração atual: a parada que passa do tempo deixa o Wait antigo
+	// rodando, e religar não pode reaproveitar o mesmo WaitGroup.
+	wg      *sync.WaitGroup
 	stop    chan struct{}
 	wake    chan struct{}
 	started bool
+	// gen sobe a cada parada (troca de workspace): execução de uma geração
+	// antiga que termina depois não grava no arquivo do workspace novo.
+	gen uint64
 }
 
 func NewAutomationService(routines *store.ListFile[automation.Routine], runs *store.ListFile[automation.Run], deps AutomationDeps, emit func(string, any), log *slog.Logger) *AutomationService {
 	return &AutomationService{routines: routines, runs: runs, deps: deps, emit: emit, log: log, now: time.Now,
-		next: map[string]time.Time{}, active: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1)}
+		next: map[string]time.Time{}, active: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1), wg: &sync.WaitGroup{}}
 }
 
 // RoutineView é a rotina com o estado para a lista.
@@ -207,6 +214,13 @@ func (s *AutomationService) Save(ctx context.Context, r automation.Routine) (Rou
 			if x.ID != r.ID && strings.EqualFold(x.Name, r.Name) {
 				return nil, autoInvalid("auto_name_taken", "name", r.Name)
 			}
+			// "manter N" reconhece os arquivos pelo nome: duas rotinas com o
+			// mesmo padrão na mesma pasta apagariam os arquivos uma da outra
+			if x.ID != r.ID && automation.NeedsFolder(x) && automation.NeedsFolder(r) &&
+				filepath.Clean(x.Folder) == filepath.Clean(r.Folder) && automation.Ext(x) == automation.Ext(r) &&
+				automation.Slug(x.Name) == automation.Slug(r.Name) {
+				return nil, autoInvalid("auto_file_clash", "name", x.Name)
+			}
 		}
 		if r.ID != "" {
 			for i := range list {
@@ -285,7 +299,13 @@ func (s *AutomationService) Runs(ctx context.Context, routineID string) ([]autom
 	out := []automation.Run{}
 	for i := len(runs) - 1; i >= 0; i-- {
 		if runs[i].RoutineID == routineID {
-			out = append(out, runs[i])
+			r := runs[i]
+			if r.File != "" {
+				if _, err := os.Stat(r.File); err != nil {
+					r.FileMissing = true // apagado por "manter N" ou à mão
+				}
+			}
+			out = append(out, r)
 		}
 	}
 	return out, nil
@@ -342,6 +362,9 @@ func (s *AutomationService) PlanSync(ctx context.Context, runID string) (Preview
 	if err != nil {
 		return Preview{}, err
 	}
+	if r.Kind != automation.KindSync {
+		return Preview{}, domain.NewError(domain.CodeConflict, "a rotina não é mais de sincronização").WithDetail("reason", "auto_not_pending")
+	}
 	if err := s.checkConns(r); err != nil {
 		return Preview{}, err
 	}
@@ -359,6 +382,9 @@ func (s *AutomationService) PlanSync(ctx context.Context, runID string) (Preview
 func (s *AutomationService) Applied(ctx context.Context, runID string, operationID int64, done, failed, skipped int) error {
 	return s.finishPending(runID, func(r *automation.Run) {
 		r.Status, r.OperationID, r.Done, r.Failed, r.Skipped = automation.StatusApplied, operationID, done, failed, skipped
+		if failed > 0 {
+			r.Status, r.ErrorCode = automation.StatusFailed, "auto_sync_partial"
+		}
 	})
 }
 
@@ -375,8 +401,7 @@ func (s *AutomationService) finishPending(runID string, fn func(*automation.Run)
 				if runs[i].Status != automation.StatusPending {
 					return nil, domain.NewError(domain.CodeConflict, "a execução não está esperando confirmação").WithDetail("reason", "auto_not_pending")
 				}
-				fn(&runs[i])
-				runs[i].EndedAt = s.now().UnixMilli()
+				fn(&runs[i]) // EndedAt fica o da execução (não conta a espera pela revisão)
 				out = runs[i]
 				return runs, nil
 			}
@@ -447,6 +472,8 @@ func StartAutomations(s *AutomationService) {
 		return
 	}
 	s.started = true
+	s.wg = &sync.WaitGroup{}
+	wg := s.wg
 	s.stop = make(chan struct{})
 	s.next = map[string]time.Time{}
 	stop := s.stop
@@ -461,9 +488,10 @@ func StartAutomations(s *AutomationService) {
 	} else {
 		s.log.Warn("automação: ler rotinas", "err", err)
 	}
-	s.wg.Add(1)
+	s.markInterrupted()
+	wg.Add(1)
 	go func() {
-		defer s.wg.Done()
+		defer wg.Done()
 		t := time.NewTicker(schedulerTick)
 		defer t.Stop()
 		for {
@@ -478,6 +506,30 @@ func StartAutomations(s *AutomationService) {
 	}()
 }
 
+// markInterrupted: execuções gravadas como "rodando" que não estão ativas
+// (app encerrado no meio, ou que passaram do tempo na troca) viram falha.
+func (s *AutomationService) markInterrupted() {
+	s.mu.Lock()
+	active := make(map[string]bool, len(s.active))
+	for id := range s.active {
+		active[id] = true
+	}
+	s.mu.Unlock()
+	if _, err := s.runs.Update(func(runs []automation.Run) ([]automation.Run, error) {
+		for i := range runs {
+			if runs[i].Status == automation.StatusRunning && !active[runs[i].RoutineID] {
+				runs[i].Status, runs[i].ErrorCode, runs[i].Error = automation.StatusFailed, "auto_interrupted", "execução interrompida"
+				if runs[i].EndedAt == 0 {
+					runs[i].EndedAt = runs[i].StartedAt
+				}
+			}
+		}
+		return runs, nil
+	}); err != nil {
+		s.log.Warn("automação: marcar interrompidas", "err", err)
+	}
+}
+
 // StopAutomations para a agenda e as execuções em andamento, esperando que
 // terminem (troca de workspace, fim do app): nada de um workspace é gravado
 // no outro.
@@ -488,14 +540,16 @@ func StopAutomations(s *AutomationService) {
 		return
 	}
 	s.started = false
+	s.gen++
 	close(s.stop)
 	for _, cancel := range s.active {
 		cancel()
 	}
 	s.next = map[string]time.Time{}
+	wg := s.wg
 	s.mu.Unlock()
 	done := make(chan struct{})
-	go func() { s.wg.Wait(); close(done) }()
+	go func() { wg.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(stopWait):
@@ -535,25 +589,33 @@ func (s *AutomationService) launch(r automation.Routine, trigger string) (automa
 		return automation.Run{}, false
 	}
 	s.active[r.ID] = cancel
-	s.wg.Add(1)
+	wg := s.wg
+	wg.Add(1)
+	gen := s.gen
 	s.mu.Unlock()
 	run := automation.Run{ID: newRunID(), RoutineID: r.ID, Trigger: trigger, Status: automation.StatusRunning, StartedAt: s.now().UnixMilli()}
 	s.saveRun(run)
 	s.emit(EventAutomationRun, run)
 	first := run // a goroutine mexe em run: quem chamou recebe a cópia do começo
 	go func() {
-		defer s.wg.Done()
+		defer wg.Done()
 		defer cancel()
 		s.execute(ctx, r, &run)
 		run.EndedAt = s.now().UnixMilli()
 		s.mu.Lock()
 		delete(s.active, r.ID)
-		if s.started {
+		current := gen == s.gen
+		if s.started && current {
 			if cur, err := s.routineLocked(r.ID); err == nil {
 				s.schedule(cur, s.now())
 			}
 		}
 		s.mu.Unlock()
+		if !current {
+			// o workspace mudou: o arquivo de execuções agora é o do outro
+			s.log.Warn("automação: execução terminou depois da troca de workspace", "routine", r.ID, "status", run.Status)
+			return
+		}
 		s.saveRun(run)
 		s.emit(EventAutomationRun, run)
 		lvl := slog.LevelInfo
@@ -587,6 +649,8 @@ func (s *AutomationService) saveRun(run automation.Run) {
 			if runs[i].ID == run.ID {
 				runs[i] = run
 				found = true
+			} else if run.Status == automation.StatusPending && runs[i].RoutineID == run.RoutineID && runs[i].Status == automation.StatusPending {
+				runs[i].Status = automation.StatusCanceled // a nova revisão substitui a antiga
 			}
 		}
 		if !found {

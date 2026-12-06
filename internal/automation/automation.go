@@ -123,6 +123,8 @@ type Run struct {
 	OperationID int64  `json:"operationId,omitempty"` // audit trail
 	ErrorCode   string `json:"errorCode,omitempty"`
 	Error       string `json:"error,omitempty"`
+	// FileMissing (só na leitura): o arquivo gerado não existe mais.
+	FileMissing bool `json:"fileMissing,omitempty"`
 }
 
 // Error é um parâmetro inválido, com o motivo traduzível no frontend.

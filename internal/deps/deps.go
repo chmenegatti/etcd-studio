@@ -142,6 +142,21 @@ func (ix *index) resolvePath(tok string) (string, bool) {
 	return "", false
 }
 
+// resolveDeclared: o caminho escrito na documentação vira a chave exata ou,
+// se não há chave, a pasta com o separador no fim ("/svc/banco" → "/svc/banco/").
+// Fora da pasta lida fica como escrito.
+func (ix *index) resolveDeclared(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" || ix.keys[p] {
+		return p
+	}
+	f := strings.TrimRight(p, string(ix.sep)) + string(ix.sep)
+	if ix.folders[f] {
+		return f
+	}
+	return p
+}
+
 type edgeKey struct{ from, to, kind string }
 
 // Build monta o grafo. declared: chave (crua) → caminhos citados na
@@ -219,9 +234,10 @@ func Build(entries []Entry, sep byte, declared map[string][]string) Graph {
 	}
 	sort.Strings(keys)
 	for _, from := range keys {
-		for _, to := range declared[from] {
+		for _, raw := range declared[from] {
+			to := ix.resolveDeclared(raw)
 			if to != "" && to != from {
-				add(from, to, EdgeDeclared, to)
+				add(from, to, EdgeDeclared, strings.TrimSpace(raw))
 			}
 		}
 	}

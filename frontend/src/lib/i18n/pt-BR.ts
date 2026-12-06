@@ -1803,6 +1803,9 @@ export const ptBR = {
   "deps.usedBy": "Usada por ({n})",
   "deps.menu": "Dependências…",
   "deps.openTab": "Dependências entre chaves",
+  "auto.fileGone": "arquivo apagado",
+  "auto.err.auto_file_clash": "A rotina \"{name}\" já grava arquivos com esse nome nesta pasta (\"manter arquivos\" apagaria os dela). Mude o nome ou a pasta.",
+  "auto.err.auto_interrupted": "Execução interrompida (o app foi fechado ou o workspace trocado no meio)",
 } as const;
 
 export type MessageKey = keyof typeof ptBR;

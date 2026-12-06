@@ -61,4 +61,14 @@ Riscos:
 - Nenhuma rotina escreve no etcd sem o Change Preview, salvo a escolha explícita em destino não-PROD, e mesmo essa não vale para PROD em nenhuma hipótese.
 - Agendamento depende do app aberto; quem quer rodar à noite deixa o app na bandeja. Não há serviço do sistema nem cron.
 - Inferência é heurística: pode ligar uma chave a uma pasta só por nome parecido. A evidência (o trecho do valor) aparece em cada relação para o usuário julgar; as declaradas resolvem o que a inferência não acha.
-- A duração exibida de uma sync revisada inclui o tempo esperando revisão.
+- A duração de uma sync revisada é a da execução; a espera pela revisão não conta.
+
+## Revisão (2026-12-06)
+
+- Cada parada do agendador sobe uma geração. Execução de geração antiga que termina depois da troca de workspace (passou dos 10 s de espera) não grava nem avisa: o arquivo de execuções já seria o do outro workspace.
+- Ao ligar o agendador, execuções gravadas como "rodando" que não estão ativas (app encerrado no meio, ou que passaram do tempo na troca) viram falha `auto_interrupted`.
+- Salvar recusa (`auto_file_clash`) duas rotinas com o mesmo padrão de arquivo (slug do nome, pasta e extensão): "manter N" de uma apagaria os arquivos da outra.
+- Uma nova execução aguardando revisão cancela a anterior da mesma rotina. Revisar uma rotina que deixou de ser sync é recusado (`auto_not_pending`). Aplicada pela revisão com falhas termina em `auto_sync_partial`, como no "sem confirmação".
+- Dependência declarada é resolvida como chave exata ou como pasta com o separador no fim (`/svc/banco` liga a `/svc/banco/`).
+- O histórico marca execuções cujo arquivo não existe mais (apagado pelo "manter N" ou à mão) e esconde "Mostrar arquivo".
+- O WaitGroup é da geração: religar depois de uma parada que passou do tempo não reaproveita o WaitGroup cujo `Wait` ainda roda.

@@ -46,7 +46,9 @@ func TestAutomationService(t *testing.T) {
 	dir := t.TempDir()
 	tr := NewTransferService(m, bs, a, "test", map[string]func() string{FileSettings: fixedPath(filepath.Join(dir, FileSettings))}, func(TransferProgress) {}, quietLog())
 	_ = os.WriteFile(filepath.Join(dir, FileSettings), []byte(`{"language":"pt-BR"}`), 0o600)
+	release := make(chan struct{})
 	conns := map[string]domain.Connection{
+		"slow": {ID: "slow", Name: "Lenta", Environment: "dev"},
 		"c1":   {ID: "c1", Name: "Pagamentos HML", Environment: "hml"},
 		"prod": {ID: "prod", Name: "Produção", Environment: domain.EnvProd},
 	}
@@ -60,7 +62,14 @@ func TestAutomationService(t *testing.T) {
 			}
 			return domain.Connection{}, domain.NewError(domain.CodeNotFound, "x")
 		},
-		Ensure: func(ctx context.Context, id string) error { _, err := m.Session(id); return err },
+		Ensure: func(ctx context.Context, id string) error {
+			if id == "slow" {
+				<-release // ignora o cancelamento (túnel travado)
+				return domain.NewError(domain.CodeInternal, "lenta")
+			}
+			_, err := m.Session(id)
+			return err
+		},
 		Export: tr.Export,
 		Backup: tr.BackupConfig,
 		Diff:   diff,
@@ -89,6 +98,22 @@ func TestAutomationService(t *testing.T) {
 	if files, _ := os.ReadDir(out); len(files) != 1 {
 		t.Fatalf("arquivos guardados: %d", len(files))
 	}
+	if runs, _ := svc.Runs(ctx, exp.ID); runs[0].FileMissing || !runs[1].FileMissing {
+		t.Fatalf("arquivo apagado pelo manter N: %+v", runs)
+	}
+	// revisar uma rotina que não é sync
+	svc.saveRun(automation.Run{ID: "p-exp", RoutineID: exp.ID, Status: automation.StatusPending})
+	if _, err := svc.PlanSync(ctx, "p-exp"); domain.CodeOf(err) != domain.CodeConflict {
+		t.Fatalf("revisar rotina que não é sync: %v", err)
+	}
+	// aplicada com falha vira falha parcial e mantém o fim da execução
+	svc.saveRun(automation.Run{ID: "p-exp", RoutineID: exp.ID, Status: automation.StatusPending, EndedAt: 7})
+	if err := svc.Applied(ctx, "p-exp", 1, 1, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := svc.runByID("p-exp"); r.Status != automation.StatusFailed || r.ErrorCode != "auto_sync_partial" || r.EndedAt != 7 {
+		t.Fatalf("aplicada com falha: %+v", r)
+	}
 
 	// backup da configuração
 	bk, _ := svc.Save(ctx, automation.Routine{Name: "Backup", Kind: automation.KindBackup, Folder: out})
@@ -116,9 +141,18 @@ func TestAutomationService(t *testing.T) {
 	// sincronizar com confirmação: fica pendente; o Change Preview aplica
 	syn, _ := svc.Save(ctx, automation.Routine{Name: "Sincronizar", Kind: automation.KindSync, ConnID: "c1", PrefixID: explorer.ID("/src/"), TargetConnID: "c1", TargetPrefixID: explorer.ID("/dst/")})
 	_, _ = svc.Run(ctx, syn.ID)
+	old := waitRun(t, svc, syn.ID)
+	if old.Status != automation.StatusPending || old.Changes != 1 {
+		t.Fatalf("pendente: %+v", old)
+	}
+	// rodar de novo: a revisão nova substitui a antiga
+	_, _ = svc.Run(ctx, syn.ID)
 	r := waitRun(t, svc, syn.ID)
-	if r.Status != automation.StatusPending || r.Changes != 1 {
-		t.Fatalf("pendente: %+v", r)
+	if r.Status != automation.StatusPending || r.ID == old.ID {
+		t.Fatalf("segunda pendente: %+v", r)
+	}
+	if o, _ := svc.runByID(old.ID); o.Status != automation.StatusCanceled {
+		t.Fatalf("pendente antiga: %+v", o)
 	}
 	if got, _ := c.Get(ctx, "/dst/b"); len(got.Kvs) != 0 {
 		t.Fatal("pendente gravou no etcd")
@@ -157,6 +191,7 @@ func TestAutomationService(t *testing.T) {
 		"auto_same_folder":    {Name: "x2", Kind: automation.KindSync, ConnID: "c1", PrefixID: explorer.ID("/src/"), TargetConnID: "c1", TargetPrefixID: explorer.ID("/src/sub/")},
 		"auto_conn_missing":   {Name: "x3", Kind: automation.KindExport, ConnID: "nada", Format: "json", Folder: out},
 		"auto_name_taken":     {Name: "exportar SRC", Kind: automation.KindBackup, Folder: out},
+		"auto_file_clash":     {Name: "Exportar-src", Kind: automation.KindExport, ConnID: "c1", PrefixID: explorer.ID("/src/"), Format: "json", Folder: out},
 	}
 	for want, rt := range bad {
 		_, err := svc.Save(ctx, rt)
@@ -165,9 +200,13 @@ func TestAutomationService(t *testing.T) {
 		}
 	}
 
+	// "rodando" que sobrou de um encerramento no meio vira interrompida
+	svc.saveRun(automation.Run{ID: "stale", RoutineID: bk.ID, Status: automation.StatusRunning, StartedAt: 5})
 	// agenda: vencida roda sozinha como "schedule"
 	StartAutomations(svc)
-	defer StopAutomations(svc)
+	if r, _ := svc.runByID("stale"); r.Status != automation.StatusFailed || r.ErrorCode != "auto_interrupted" {
+		t.Fatalf("interrompida: %+v", r)
+	}
 	sch, _ := svc.Save(ctx, automation.Routine{Name: "Agendada", Kind: automation.KindBackup, Folder: out, Enabled: true, Schedule: automation.Schedule{Mode: automation.ModeInterval, EveryMin: 10}})
 	if ScheduledCount(svc) != 1 {
 		t.Fatalf("agendadas: %d", ScheduledCount(svc))
@@ -187,6 +226,30 @@ func TestAutomationService(t *testing.T) {
 	mu.Unlock()
 	if n < 2 {
 		t.Fatal("sem eventos")
+	}
+
+	// execução que passa do tempo na parada (troca de workspace) não grava
+	// o fim depois: o arquivo de execuções já seria o do outro workspace
+	slow, err := svc.Save(ctx, automation.Routine{Name: "Lenta", Kind: automation.KindExport, ConnID: "slow", PrefixID: explorer.ID("/"), Format: "json", Folder: out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _ := svc.Run(ctx, slow.ID)
+	stopWait = 50 * time.Millisecond
+	defer func() { stopWait = 10 * time.Second }()
+	svc.mu.Lock()
+	wg := svc.wg
+	svc.mu.Unlock()
+	StopAutomations(svc)
+	close(release)
+	wg.Wait()
+	if r, _ := svc.runByID(first.ID); r.Status != automation.StatusRunning {
+		t.Fatalf("execução antiga gravou depois da troca: %+v", r)
+	}
+	StartAutomations(svc)
+	defer StopAutomations(svc)
+	if r, _ := svc.runByID(first.ID); r.Status != automation.StatusFailed || r.ErrorCode != "auto_interrupted" {
+		t.Fatalf("depois de religar: %+v", r)
 	}
 }
 

@@ -31,8 +31,8 @@ func TestDependencyService(t *testing.T) {
 		kinds[from+" → "+to] = e.Kind
 	}
 	want := map[string]string{
-		"/app/api/config → /app/db/url": "path",
-		"/app/api/config → /app/cache/": "host",
+		"/app/api/config → /app/db/url":  "path",
+		"/app/api/config → /app/cache/":  "host",
 		"/app/db/url → /infra/postgres/": "declared",
 	}
 	for k, v := range want {

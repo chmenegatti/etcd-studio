@@ -23,9 +23,15 @@ func TestBuild(t *testing.T) {
 		{"/services/api/config", []byte("upstream=/services/pagamentos/config/extra, raiz=/")},
 		{"/bin", []byte{0xff, 0xfe}},
 	}
-	g := Build(entries, '/', map[string][]string{"/services/api/config": {"/externo/cache"}})
+	g := Build(entries, '/', map[string][]string{"/services/api/config": {"/externo/cache"}, "/services/fila/hosts": {"/services/banco", " /services/banco/url "}})
 	if g.Scanned != 6 || g.Skipped != 1 {
 		t.Fatalf("lidas %d puladas %d", g.Scanned, g.Skipped)
+	}
+	if e := find(g, "/services/fila/hosts", "/services/banco/", EdgeDeclared); e == nil || e.Evidence != "/services/banco" {
+		t.Fatalf("declarada sem a barra final liga à pasta: %+v", g.Edges)
+	}
+	if find(g, "/services/fila/hosts", "/services/banco/url", EdgeDeclared) == nil {
+		t.Fatal("declarada com espaços liga à chave")
 	}
 	if e := find(g, "/services/pagamentos/config", "/services/banco/url", EdgePath); e == nil || e.Evidence != "/services/banco/url" {
 		t.Fatalf("caminho exato: %+v", g.Edges)
