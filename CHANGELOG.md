@@ -5,6 +5,11 @@ Todas as mudanças relevantes do ETCD Studio. Formato baseado em
 [SemVer](https://semver.org/lang/pt-BR/). A seção da versão é o texto da
 release no GitHub (o workflow de release falha se ela faltar).
 
+## [Não lançado]
+
+### Corrigido
+- Ícone do app (Linux, Windows, macOS e bandeja) era o logo padrão do Wails; agora é a marca do ETCD Studio.
+
 ## [0.1.0-rc.1] — 2026-12-06
 
 Primeira versão candidata. Tudo abaixo é novo.

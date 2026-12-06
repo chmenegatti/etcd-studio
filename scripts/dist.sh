@@ -93,7 +93,6 @@ darwin)
 	lipo -create -output "$app/Contents/MacOS/$APP" "$work/amd64" "$work/arm64"
 	sed "s/__VERSION__/$VERSION/g" build/darwin/Info.plist >"$app/Contents/Info.plist"
 	cp build/darwin/icons.icns "$app/Contents/Resources/icons.icns"
-	[[ -f build/darwin/Assets.car ]] && cp build/darwin/Assets.car "$app/Contents/Resources/"
 	# assinatura ad-hoc: sem ela o binário arm64 não abre (não substitui a da Apple)
 	codesign --force --deep --sign - "$app"
 	ln -s /Applications "$work/dmg/Applications"

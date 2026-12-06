@@ -66,6 +66,7 @@ Visão dos componentes, responsabilidades e comunicação frontend ↔ backend. 
 | `internal/service` | Serviços expostos ao frontend. Dependem de interfaces declaradas onde são usadas (`SettingsStore`, `FileManager`). |
 | `internal/testutil/etcdtest` | etcd real embutido no processo de teste (`embed.StartEtcd`). Só testes importam. |
 | `cmd/mkzip` | Zip determinístico (ordem e datas fixas) do Windows portable. `scripts/dist.sh` gera todos os pacotes (`make dist`, workflow `release.yml`). |
+| `build/appicon.svg` | Fonte única dos ícones (a marca do `Logo` da barra superior, nas cores do Studio Dark). `scripts/icons.sh` gera `appicon.png` (bandeja), os PNG do Linux, o `.ico` e os `.icns` (grade da Apple). Sem `Assets.car`: o macOS usa o `icons.icns`. |
 | `site/` | Site do projeto no GitHub Pages (HTML, CSS e JS sem build; workflow `pages.yml`). `site/themes.js` sai dos temas do app (`make site-themes`); downloads e versão vêm da API de releases no navegador. `make site` serve local. |
 | `cmd/seed` | Gera chaves de **demonstração** em `/demo/` no etcd de desenvolvimento; recusa clusters com outras chaves. |
 | `cmd/devetcd` | etcd embutido para desenvolvimento sem Docker (`-port`, `-auth`). |
