@@ -158,7 +158,7 @@ func TestLatestDownloadInstallAppImage(t *testing.T) {
 	if string(got) != string(newBin) || (runtime.GOOS != "windows" && st.Mode().Perm()&0o100 == 0) {
 		t.Fatalf("trocou? %q %v", got, st.Mode())
 	}
-	if _, err := os.Stat(exe + ".old"); !os.IsNotExist(err) {
+	if _, err := os.Stat(exe + ".old"); runtime.GOOS != "windows" && !os.IsNotExist(err) { // Windows: sai na próxima abertura (CleanupOld)
 		t.Fatal("no Linux o antigo sai na hora")
 	}
 	if err := Install(Target{Kind: KindDeb, Exe: exe}, pkg); err == nil {
