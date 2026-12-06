@@ -1,6 +1,7 @@
 package sshtunnel
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -45,10 +46,10 @@ func TestParseConfig(t *testing.T) {
 	if !reflect.DeepEqual(aliases, []string{"bastion-prod", "prod", "interno", "semproxy"}) {
 		t.Fatalf("aliases %v", aliases)
 	}
-	if e := byAlias["bastion-prod"]; e.HostName != "10.0.0.10" || e.Port != 2222 || e.User != "padrao" || e.IdentityFile != "/home/u/.ssh/prod_ed25519" {
+	if e := byAlias["bastion-prod"]; e.HostName != "10.0.0.10" || e.Port != 2222 || e.User != "padrao" || e.IdentityFile != filepath.Join("/home/u", ".ssh", "prod_ed25519") {
 		t.Errorf("bastion-prod %+v", e)
 	}
-	if e := byAlias["interno"]; e.HostName != "etcd-gw.interno" || !reflect.DeepEqual(e.ProxyJump, []string{"ops@bastion-prod", "jump2:2200"}) || e.IdentityFile != "/home/u/.ssh/id_rsa" {
+	if e := byAlias["interno"]; e.HostName != "etcd-gw.interno" || !reflect.DeepEqual(e.ProxyJump, []string{"ops@bastion-prod", "jump2:2200"}) || e.IdentityFile != filepath.Join("/home/u", ".ssh", "id_rsa") {
 		t.Errorf("interno %+v", e)
 	}
 	if e := byAlias["semproxy"]; e.ProxyJump != nil || e.User != "padrao" {

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -154,7 +155,7 @@ func TestLatestDownloadInstallAppImage(t *testing.T) {
 	}
 	got, _ := os.ReadFile(exe)
 	st, _ := os.Stat(exe)
-	if string(got) != string(newBin) || st.Mode().Perm()&0o100 == 0 {
+	if string(got) != string(newBin) || (runtime.GOOS != "windows" && st.Mode().Perm()&0o100 == 0) {
 		t.Fatalf("trocou? %q %v", got, st.Mode())
 	}
 	if _, err := os.Stat(exe + ".old"); !os.IsNotExist(err) {

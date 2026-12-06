@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -177,6 +178,9 @@ func TestPasswordAuthAndWrongPassword(t *testing.T) {
 }
 
 func TestAgent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("agente de teste por socket Unix; no Windows o agent é o pipe do OpenSSH")
+	}
 	target := echo(t)
 	k := genKeys(t)["ed25519"]
 	kr := agent.NewKeyring()

@@ -85,7 +85,7 @@ func classify(err error) error {
 		return domain.Wrap(domain.CodeValueTooLarge, "valor maior que o limite do servidor (--max-request-bytes)", err)
 	case errors.As(err, &dnsErr) || strings.Contains(msg, "no such host"):
 		return domain.Wrap(domain.CodeConnDNS, "nome do servidor não encontrado", err)
-	case errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(msg, "connection refused"):
+	case isRefused(err, msg):
 		return domain.Wrap(domain.CodeConnRefused, "conexão recusada", err)
 	case errors.As(err, &certInvalid) || errors.As(err, &unknownAuth) || errors.As(err, &hostErr) || errors.As(err, &recordErr) ||
 		strings.Contains(msg, "x509") || strings.Contains(msg, "tls:") || strings.Contains(msg, "certificate") || strings.Contains(msg, "handshake"):
@@ -111,6 +111,16 @@ func classify(err error) error {
 		}
 	}
 	return domain.Wrap(domain.CodeConnUnavailable, "falha de conexão", err)
+}
+
+// wsaeconnrefused é o ECONNREFUSED do Winsock (10061); no Windows a mensagem
+// vem traduzida pelo sistema, e o gRPC às vezes só repassa o texto.
+const wsaeconnrefused = syscall.Errno(10061)
+
+func isRefused(err error, msg string) bool {
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, wsaeconnrefused) ||
+		strings.Contains(msg, "connection refused") || strings.Contains(msg, "actively refused") ||
+		strings.Contains(msg, "recusou ativamente") || strings.Contains(msg, "connectex: no connection could be made")
 }
 
 func isTimeout(err error) bool {

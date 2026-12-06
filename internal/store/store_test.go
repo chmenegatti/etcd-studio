@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -63,7 +64,7 @@ func TestConnectionsCRUD(t *testing.T) {
 	if err := s.Delete("zzz"); domain.CodeOf(err) != domain.CodeNotFound {
 		t.Fatalf("err %v", err)
 	}
-	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // Windows: sem bits Unix
 		t.Fatalf("perm %v", st.Mode().Perm())
 	}
 }

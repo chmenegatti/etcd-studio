@@ -15,7 +15,7 @@ func reason(err error) string {
 }
 
 func TestCheck(t *testing.T) {
-	ok := Routine{Name: "Exportar app", Kind: KindExport, ConnID: "c1", Format: "json", Folder: "/tmp/x", Schedule: Schedule{Mode: ModeDaily, At: "02:30"}}
+	ok := Routine{Name: "Exportar app", Kind: KindExport, ConnID: "c1", Format: "json", Folder: filepath.Join(os.TempDir(), "x"), Schedule: Schedule{Mode: ModeDaily, At: "02:30"}}
 	if err := Check(Normalize(ok)); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestCheck(t *testing.T) {
 	if err := Check(Normalize(Routine{Name: "c", Kind: KindCompare, ConnID: "a", TargetConnID: "b"})); err != nil {
 		t.Fatal(err)
 	}
-	if err := Check(Normalize(Routine{Name: "b", Kind: KindBackup, Folder: "/tmp"})); err != nil {
+	if err := Check(Normalize(Routine{Name: "b", Kind: KindBackup, Folder: os.TempDir()})); err != nil {
 		t.Fatal(err)
 	}
 	// sem confirmação só existe em sincronizar

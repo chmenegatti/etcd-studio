@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"etcdstudio/internal/domain"
@@ -79,7 +80,7 @@ func TestStoredKeyIsEncrypted(t *testing.T) {
 	if bytes.Contains(raw, []byte("segredo")) || bytes.Contains(raw, []byte("PRIVATE KEY")) {
 		t.Fatal("chave privada em texto puro no disco")
 	}
-	if st, _ := os.Stat(filepath.Join(dir, "c1.key.enc")); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(filepath.Join(dir, "c1.key.enc")); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // Windows: sem bits Unix
 		t.Fatalf("permissão %v", st.Mode().Perm())
 	}
 	got, err := v.LoadKey("c1")

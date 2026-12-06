@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"etcdstudio/internal/domain"
@@ -39,6 +40,9 @@ func serveUnix(t *testing.T, body string) string {
 }
 
 func TestFind(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("descoberta de contêineres não existe no Windows")
+	}
 	sock := serveUnix(t, fakeList)
 	got, err := Find(context.Background(), []string{"/nao/existe.sock", sock})
 	if err != nil {
@@ -66,6 +70,9 @@ func TestFind(t *testing.T) {
 }
 
 func TestFindNoSocket(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("descoberta de contêineres não existe no Windows")
+	}
 	if _, err := Find(context.Background(), []string{"/nao/existe.sock"}); domain.CodeOf(err) != domain.CodeNotFound {
 		t.Fatalf("err %v", err)
 	}

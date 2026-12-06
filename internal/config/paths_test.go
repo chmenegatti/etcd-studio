@@ -26,7 +26,10 @@ func TestResolveHomeOverride(t *testing.T) {
 }
 
 func TestResolvePortable(t *testing.T) {
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir()) // macOS: /var é link para /private/var
+	if err != nil {
+		t.Fatal(err)
+	}
 	exe := filepath.Join(dir, "etcd-studio.exe")
 	_ = os.WriteFile(exe, nil, 0o700)
 	old := executable
