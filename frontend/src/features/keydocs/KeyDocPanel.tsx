@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { useKeyDocs } from "@/stores/keydocs";
 import { currentLocale, t as tr, useT } from "@/stores/settings";
 
-const emptyDoc = (): KeyDoc => ({ description: "", owner: "", tags: [], comments: [], updatedAt: 0 });
+const emptyDoc = (): KeyDoc => ({ description: "", owner: "", tags: [], comments: [], links: [], updatedAt: 0 });
 
 /** Erro de documentação com o motivo traduzido. */
 function docErrorText(err: unknown): string {
@@ -23,6 +23,7 @@ function docErrorText(err: unknown): string {
 }
 
 const splitTags = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
+const splitLines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 
 /**
  * Documentação local de uma chave ou pasta: descrição, dono, tags e
@@ -35,6 +36,7 @@ export function KeyDocPanel({ connId, keyId, compact }: { connId: string; keyId:
   const [desc, setDesc] = useState("");
   const [owner, setOwner] = useState("");
   const [tags, setTags] = useState("");
+  const [links, setLinks] = useState("");
   const [comment, setComment] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,6 +63,7 @@ export function KeyDocPanel({ connId, keyId, compact }: { connId: string; keyId:
     setDesc(doc.description);
     setOwner(doc.owner);
     setTags((doc.tags ?? []).join(", "));
+    setLinks((doc.links ?? []).join("\n"));
     setEditing(true);
     setErr("");
   };
@@ -68,7 +71,7 @@ export function KeyDocPanel({ connId, keyId, compact }: { connId: string; keyId:
     setBusy(true);
     setErr("");
     try {
-      changed(await KeyDocsService.Save(connId, keyId, desc, owner, splitTags(tags)));
+      changed(await KeyDocsService.Save(connId, keyId, desc, owner, splitTags(tags), splitLines(links)));
       setEditing(false);
     } catch (e) {
       setErr(docErrorText(e));
@@ -98,7 +101,7 @@ export function KeyDocPanel({ connId, keyId, compact }: { connId: string; keyId:
   };
 
   if (!doc) return null;
-  const empty = !doc.description && !doc.owner && !(doc.tags ?? []).length;
+  const empty = !doc.description && !doc.owner && !(doc.tags ?? []).length && !(doc.links ?? []).length;
   const locale = currentLocale();
 
   return (
@@ -134,6 +137,9 @@ export function KeyDocPanel({ connId, keyId, compact }: { connId: string; keyId:
               <Input id={`kd-tags-${keyId}`} value={tags} onChange={(e) => setTags(e.target.value)} data-keydoc-tags />
             </Field>
           </div>
+          <Field label={t("doc.links")} htmlFor={`kd-links-${keyId}`} hint={t("doc.linksHint")}>
+            <Textarea id={`kd-links-${keyId}`} rows={3} value={links} onChange={(e) => setLinks(e.target.value)} className="font-mono text-xs" placeholder="/services/banco/url" data-keydoc-links />
+          </Field>
           <div className="flex items-center justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
               <X className="h-3.5 w-3.5" />
@@ -162,6 +168,16 @@ export function KeyDocPanel({ connId, keyId, compact }: { connId: string; keyId:
               </span>
             ))}
           </div>
+          {(doc.links ?? []).length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs" data-keydoc-linklist>
+              <span className="text-muted">{t("doc.dependsOn")}:</span>
+              {(doc.links ?? []).map((l) => (
+                <span key={l} className="rounded-md bg-surface-hover px-1.5 py-0.5 font-mono text-2xs text-fg">
+                  {l}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

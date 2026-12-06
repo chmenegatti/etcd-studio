@@ -161,8 +161,8 @@ func TestTemplateAndDocs(t *testing.T) {
 	// documentação
 	ds := NewKeyDocsService(store.NewKeyDocsAt(func() string { return filepath.Join(dir, FileKeyDocs) }), quietLog())
 	k := explorer.ID("/svc/api/conn")
-	d, err := ds.Save(ctx, "dev", k, "Conexão do serviço\nmais texto", "Time API", []string{"infra", " Infra ", "db"})
-	if err != nil || len(d.Tags) != 2 {
+	d, err := ds.Save(ctx, "dev", k, "Conexão do serviço\nmais texto", "Time API", []string{"infra", " Infra ", "db"}, []string{" /svc/db/url ", "/svc/db/url"})
+	if err != nil || len(d.Tags) != 2 || len(d.Links) != 1 {
 		t.Fatalf("salvar doc %+v %v", d, err)
 	}
 	d, _ = ds.AddComment(ctx, "dev", k, "trocar em março")
@@ -174,7 +174,7 @@ func TestTemplateAndDocs(t *testing.T) {
 		t.Fatalf("lista %+v", sums)
 	}
 	d, _ = ds.DeleteComment(ctx, "dev", k, d.Comments[0].ID)
-	_, _ = ds.Save(ctx, "dev", k, "", "", nil)
+	_, _ = ds.Save(ctx, "dev", k, "", "", nil, nil)
 	if sums, _ := ds.List(ctx, "dev"); len(sums) != 0 {
 		t.Fatalf("vazia não saiu %+v", sums)
 	}

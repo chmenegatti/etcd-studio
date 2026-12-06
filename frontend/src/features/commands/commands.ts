@@ -24,6 +24,7 @@ import { backupConfig, restoreConfig, useImportDialog } from "@/features/transfe
 import { canDetach, detachTab, isDetachedWindow } from "@/features/windows/detach";
 import { openSchemas } from "@/features/schemas/open";
 import { openTemplates } from "@/features/templates/open";
+import { openAutomations } from "@/features/automations/events";
 import { useWorkspaces } from "@/stores/workspaces";
 
 /**
@@ -96,6 +97,19 @@ export const commandDefs: CommandDef[] = [
   { id: "search.open", title: "shortcut.search", category: "cmd.cat.search", keys: "Ctrl+Shift+F", welcome: true, run: () => openSearch() },
   { id: "schemas.open", title: "cmd.schemas", category: "cmd.cat.general", mainOnly: true, run: () => openSchemas() },
   { id: "templates.open", title: "cmd.templates", category: "cmd.cat.general", mainOnly: true, run: () => openTemplates() },
+  { id: "automations.open", title: "cmd.automations", category: "cmd.cat.general", mainOnly: true, run: () => openAutomations() },
+  {
+    id: "deps.open",
+    title: "cmd.deps",
+    category: "cmd.cat.connection",
+    mainOnly: true,
+    enabled: () => !!useConnections.getState().activeId,
+    run: () => {
+      const id = useConnections.getState().activeId;
+      if (!id) return false;
+      useTabs.getState().open("deps", id, "");
+    },
+  },
   { id: "workspaces.manage", title: "cmd.workspaces", category: "cmd.cat.general", mainOnly: true, run: () => useWorkspaces.getState().setManage(true) },
   {
     id: "docs.open",

@@ -2,9 +2,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Archive, ArchiveRestore, FileCheck2, Layers } from "lucide-react";
 import { openSchemas } from "@/features/schemas/open";
 import { openTemplates } from "@/features/templates/open";
+import { openAutomations } from "@/features/automations/events";
 import { useWorkspaces } from "@/stores/workspaces";
 import { backupConfig, restoreConfig } from "@/features/transfer/transfer-actions";
-import { FolderOpen, LayoutTemplate } from "lucide-react";
+import { Bot, FolderOpen, LayoutTemplate } from "lucide-react";
 import * as AppService from "@bindings/service/appservice";
 import type { AppInfo } from "@bindings/service/models";
 import { Card } from "@/components/ui/card";
@@ -186,6 +187,21 @@ export function SettingsTab() {
             <LayoutTemplate className="h-4 w-4" />
             {t("settings.templates.open")}
           </Button>
+        </Row>
+      </Section>
+
+      <Section title={t("settings.automations")}>
+        <Row label={t("tabs.automations")} hint={t("settings.automations.hint")}>
+          <Button onClick={() => openAutomations()} data-settings-automations>
+            <Bot className="h-4 w-4" />
+            {t("settings.automations.open")}
+          </Button>
+        </Row>
+        <Row label={t("settings.tray")} hint={t("settings.tray.hint")}>
+          <Switch label={t("settings.tray")} checked={settings.tray?.enabled ?? false} onCheckedChange={(enabled) => update({ tray: { enabled, startHidden: enabled && (settings.tray?.startHidden ?? false) } })} data-settings-tray />
+        </Row>
+        <Row label={t("settings.tray.startHidden")} hint={t("settings.tray.startHiddenHint")}>
+          <Switch label={t("settings.tray.startHidden")} disabled={!settings.tray?.enabled} checked={settings.tray?.startHidden ?? false} onCheckedChange={(startHidden) => update({ tray: { enabled: settings.tray?.enabled ?? false, startHidden } })} data-settings-tray-hidden />
         </Row>
       </Section>
 

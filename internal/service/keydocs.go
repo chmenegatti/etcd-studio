@@ -36,6 +36,8 @@ const (
 	maxDocTag         = 40
 	maxDocComments    = 200
 	maxDocComment     = 5000
+	maxDocLinks       = 50
+	maxDocLink        = 1024
 )
 
 func docInvalid(reason string, kv ...string) error {
@@ -59,6 +61,9 @@ func normDoc(d store.KeyDoc) store.KeyDoc {
 	}
 	if d.Comments == nil {
 		d.Comments = []store.KeyComment{}
+	}
+	if d.Links == nil {
+		d.Links = []string{}
 	}
 	return d
 }
@@ -103,9 +108,31 @@ func normTags(tags []string) ([]string, error) {
 	return out, nil
 }
 
-// Save grava descrição, dono e tags (os comentários ficam como estão).
-// Tudo vazio e sem comentários: a documentação sai do arquivo.
-func (s *KeyDocsService) Save(ctx context.Context, connID, keyID, description, owner string, tags []string) (store.KeyDoc, error) {
+// normLinks: dependências declaradas, sem espaços nas pontas e sem repetidas.
+func normLinks(links []string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, l := range links {
+		l = strings.TrimSpace(l)
+		if l == "" || seen[l] {
+			continue
+		}
+		if len(l) > maxDocLink {
+			return nil, docInvalid("doc_link_long", "max", strconv.Itoa(maxDocLink))
+		}
+		seen[l] = true
+		out = append(out, l)
+	}
+	if len(out) > maxDocLinks {
+		return nil, docInvalid("doc_links_many", "max", strconv.Itoa(maxDocLinks))
+	}
+	return out, nil
+}
+
+// Save grava descrição, dono, tags e dependências declaradas (os
+// comentários ficam como estão). Tudo vazio e sem comentários: a
+// documentação sai do arquivo.
+func (s *KeyDocsService) Save(ctx context.Context, connID, keyID, description, owner string, tags, links []string) (store.KeyDoc, error) {
 	if err := docKey(keyID); err != nil {
 		return store.KeyDoc{}, err
 	}
@@ -120,8 +147,11 @@ func (s *KeyDocsService) Save(ctx context.Context, connID, keyID, description, o
 	if err != nil {
 		return store.KeyDoc{}, err
 	}
+	if links, err = normLinks(links); err != nil {
+		return store.KeyDoc{}, err
+	}
 	d, err := s.store.Update(connID, keyID, func(d *store.KeyDoc) error {
-		d.Description, d.Owner, d.Tags, d.UpdatedAt = description, owner, tags, s.now().UnixMilli()
+		d.Description, d.Owner, d.Tags, d.Links, d.UpdatedAt = description, owner, tags, links, s.now().UnixMilli()
 		return nil
 	})
 	if err != nil {

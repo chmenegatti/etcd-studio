@@ -17,7 +17,10 @@ type KeyDoc struct {
 	Owner       string       `json:"owner"`
 	Tags        []string     `json:"tags"`
 	Comments    []KeyComment `json:"comments"`
-	UpdatedAt   int64        `json:"updatedAt"`
+	// Links: chaves ou pastas de que esta depende (caminhos), declaradas à
+	// mão; entram no Dependency Viewer (E17).
+	Links     []string `json:"links,omitempty"`
+	UpdatedAt int64    `json:"updatedAt"`
 }
 
 // KeyComment é um comentário com data.
@@ -29,7 +32,7 @@ type KeyComment struct {
 
 // Empty diz se não sobrou nada documentado (a entrada sai do arquivo).
 func (d KeyDoc) Empty() bool {
-	return d.Description == "" && d.Owner == "" && len(d.Tags) == 0 && len(d.Comments) == 0
+	return d.Description == "" && d.Owner == "" && len(d.Tags) == 0 && len(d.Comments) == 0 && len(d.Links) == 0
 }
 
 type keyDocsFile struct {

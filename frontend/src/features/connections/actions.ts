@@ -26,6 +26,7 @@ export function connectionMenu(c: Connection, icons: Record<string, React.ReactN
     { label: t("term.open"), icon: icons.terminal, onSelect: () => useTabs.getState().open("terminal", c.id) },
     { label: t("diff.compareConn"), icon: icons.compare, disabled: !connected, onSelect: () => openDiff(c.id, "", "prefix") },
     { label: t("doc.openTab"), icon: icons.docs, onSelect: () => useTabs.getState().open("docs", c.id) },
+    { label: t("deps.openTab"), icon: icons.deps, onSelect: () => useTabs.getState().open("deps", c.id, "") },
     { label: t("conn.edit"), icon: icons.edit, separatorBefore: true, onSelect: () => useDialogs.getState().openEditor(c) },
     { label: t("conn.duplicate"), icon: icons.duplicate, onSelect: () => void st.duplicate(c.id) },
     { label: c.favorite ? t("conn.unfavorite") : t("conn.favorite"), icon: icons.favorite, onSelect: () => void st.toggleFavorite(c.id) },

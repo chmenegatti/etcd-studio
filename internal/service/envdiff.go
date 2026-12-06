@@ -221,6 +221,34 @@ func (s *EnvDiffService) SaveIgnoreRules(ctx context.Context, rules []envdiff.Ru
 // Start resolve os lados, dispara a comparação e devolve o ID. O andamento
 // e o fim chegam pelo evento envdiff:update.
 func (s *EnvDiffService) Start(ctx context.Context, req DiffRequest) (DiffStart, error) {
+	return s.start(req, true)
+}
+
+// StartBackgroundDiff compara para uma rotina (E17): não ocupa as vagas das
+// comparações da tela nem tira nenhuma delas. Quem chama descarta com
+// DiscardDiff. Função, não método: não vira binding.
+func StartBackgroundDiff(s *EnvDiffService, req DiffRequest) (DiffStart, error) {
+	return s.start(req, false)
+}
+
+// DiscardDiff cancela e esquece uma comparação.
+func DiscardDiff(s *EnvDiffService, id string) {
+	s.mu.Lock()
+	d := s.diffs[id]
+	delete(s.diffs, id)
+	for i, x := range s.order {
+		if x == id {
+			s.order = append(s.order[:i], s.order[i+1:]...)
+			break
+		}
+	}
+	s.mu.Unlock()
+	if d != nil {
+		d.cancel()
+	}
+}
+
+func (s *EnvDiffService) start(req DiffRequest, kept bool) (DiffStart, error) {
 	if len(req.Sides) < 2 || len(req.Sides) > maxDiffSides {
 		return DiffStart{}, domain.NewError(domain.CodeInvalidArgument, "escolha de 2 a 6 lados para comparar").WithDetail("max", strconv.Itoa(maxDiffSides))
 	}
@@ -276,7 +304,9 @@ func (s *EnvDiffService) Start(ctx context.Context, req DiffRequest) (DiffStart,
 	s.seq++
 	id := strconv.Itoa(s.seq)
 	s.diffs[id] = d
-	s.order = append(s.order, id)
+	if kept {
+		s.order = append(s.order, id)
+	}
 	for len(s.order) > keepDiffs { // a mais antiga sai (cancelada se ainda rodar)
 		old := s.order[0]
 		s.order = s.order[1:]

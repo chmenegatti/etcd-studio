@@ -87,6 +87,14 @@ type Monitor struct {
 // DefaultMonitor: coleta a cada 15 s, guarda 7 dias.
 func DefaultMonitor() Monitor { return Monitor{Enabled: true, IntervalSec: 15, RetentionDays: 7} }
 
+// Tray: ícone na bandeja do sistema (E17). Com ele, fechar a janela
+// principal só a esconde: o app segue aberto e as rotinas agendadas rodam.
+type Tray struct {
+	Enabled bool `json:"enabled"`
+	// StartHidden: abre direto na bandeja, sem mostrar a janela.
+	StartHidden bool `json:"startHidden"`
+}
+
 // Settings são as preferências persistidas.
 type Settings struct {
 	Language   string `json:"language"`
@@ -105,6 +113,7 @@ type Settings struct {
 	// RestoreSession: reabre abas e conexões da última sessão.
 	RestoreSession bool    `json:"restoreSession"`
 	Monitor        Monitor `json:"monitor"`
+	Tray           Tray    `json:"tray"`
 }
 
 // DefaultLayout é o layout de "restaurar padrão".
@@ -158,6 +167,9 @@ func (s Settings) Normalize() Settings {
 	}
 	if s.Monitor.RetentionDays < 1 || s.Monitor.RetentionDays > 90 {
 		s.Monitor.RetentionDays = d.Monitor.RetentionDays
+	}
+	if !s.Tray.Enabled {
+		s.Tray.StartHidden = false
 	}
 	return s
 }

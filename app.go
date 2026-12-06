@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"etcdstudio/internal/audit"
+	"etcdstudio/internal/automation"
 	"etcdstudio/internal/config"
 	"etcdstudio/internal/discovery"
 	"etcdstudio/internal/domain"
@@ -42,6 +44,7 @@ func init() {
 	application.RegisterEvent[service.CloseRequest](service.EventWindowConfirmClose)
 	application.RegisterEvent[settings.Settings](service.EventSettingsChanged)
 	application.RegisterEvent[string](service.EventWorkspaceChanged)
+	application.RegisterEvent[automation.Run](service.EventAutomationRun)
 	// emitido pelo frontend da janela destacada: abrir aba na principal (descrição em JSON)
 	application.RegisterEvent[string](service.EventWindowOpenTab)
 }
@@ -185,6 +188,7 @@ func run() error {
 		service.FileSchemas:     wf(service.FileSchemas),
 		service.FileTemplates:   wf(service.FileTemplates),
 		service.FileKeyDocs:     wf(service.FileKeyDocs),
+		service.FileAutomations: wf(service.FileAutomations),
 		"known_hosts":           paths.KnownHostsFile,
 	}, func(p service.TransferProgress) {
 		if app != nil {
@@ -201,6 +205,25 @@ func run() error {
 			app.Event.Emit(service.EventEnvDiffUpdate, u)
 		}
 	}, log)
+	autoSvc := service.NewAutomationService(store.NewRoutinesAt(wf(service.FileAutomations)), store.NewRunsAt(wf(service.FileAutomationRun)), service.AutomationDeps{
+		Conn: conns.Get,
+		Ensure: func(ctx context.Context, id string) error {
+			if _, err := sessions.Session(id); err == nil {
+				return nil
+			}
+			_, err := connSvc.Connect(ctx, id, service.ConnectRequest{})
+			return err
+		},
+		Export: transferSvc.Export,
+		Backup: transferSvc.BackupConfig,
+		Diff:   diffSvc,
+		Batch:  batchSvc,
+	}, func(name string, d any) {
+		if app != nil {
+			app.Event.Emit(name, d)
+		}
+	}, log)
+	depSvc := service.NewDependencyService(sessions, keyDocs)
 	// dados por máquina (por ID de conexão): só saem se nenhum outro
 	// workspace usa a conexão (o mesmo backup restaurado em dois repete IDs)
 	purge := func(id string) {
@@ -233,8 +256,29 @@ func run() error {
 			log.Warn("apagar monitoramento", "conn", id, "err", err)
 		}
 	})
+	var win *application.WebviewWindow
+	var quitting atomic.Bool
+	tray := &trayControl{
+		app: func() *application.App { return app },
+		win: func() application.Window {
+			if win == nil {
+				return nil
+			}
+			return win
+		},
+		scheduled: func() int { return service.ScheduledCount(autoSvc) },
+		quit: func() {
+			// sair pela bandeja passa pela pergunta de edições não salvas
+			quitting.Store(true)
+			if win != nil {
+				win.Show()
+				win.Close()
+			}
+		},
+	}
 	service.ConfigureSettingsChanged(settingsSvc, func(st settings.Settings) {
 		service.ConfigureMonitor(monitorSvc, st.Monitor)
+		tray.Set(st.Tray.Enabled)
 		if app != nil {
 			app.Event.Emit(service.EventSettingsChanged, st)
 		}
@@ -247,6 +291,7 @@ func run() error {
 	})
 	wsSvc = service.NewWorkspaceService(wsMgr, service.WorkspaceHooks{
 		Leave: func() {
+			service.StopAutomations(autoSvc)
 			service.CloseDetachedWindows(windowSvc)
 			service.StopTerminal(terminalSvc)
 			sessions.CloseAll()
@@ -254,7 +299,9 @@ func run() error {
 		Entered: func() {
 			if st, err := settingsSvc.Get(context.Background()); err == nil {
 				service.ConfigureMonitor(monitorSvc, st.Monitor)
+				tray.Set(st.Tray.Enabled)
 			}
+			service.StartAutomations(autoSvc)
 		},
 		Unsaved:    func() int { return service.UnsavedWindows(windowSvc) },
 		Purge:      purge,
@@ -296,8 +343,11 @@ func run() error {
 			application.NewServiceWithOptions(transferSvc, serviceOpts),
 			application.NewServiceWithOptions(sessionSvc, serviceOpts),
 			application.NewServiceWithOptions(windowSvc, serviceOpts),
+			application.NewServiceWithOptions(autoSvc, serviceOpts),
+			application.NewServiceWithOptions(depSvc, serviceOpts),
 		},
 		OnShutdown: func() {
+			service.StopAutomations(autoSvc)
 			stopMonitor() // grava a parada antes de fechar as sessões
 			service.StopTerminal(terminalSvc)
 			sessions.CloseAll()
@@ -320,7 +370,8 @@ func run() error {
 		},
 	})
 
-	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	hidden := initial.Tray.Enabled && initial.Tray.StartHidden
+	win = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             service.MainWindow,
 		Title:            "ETCD Studio",
 		Width:            1400,
@@ -329,16 +380,26 @@ func run() error {
 		MinHeight:        600,
 		BackgroundColour: application.NewRGB(0x10, 0x1b, 0x2f), // --bg do Studio Dark
 		URL:              "/",
+		Hidden:           hidden,
 	})
+	// Com a bandeja ligada, fechar só esconde (as rotinas agendadas seguem).
 	// Edições não salvas (aqui ou nas destacadas): pergunta antes de fechar.
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if tray.Enabled() && !quitting.Load() {
+			e.Cancel()
+			win.Hide()
+			return
+		}
 		if !service.ShouldCloseWindow(windowSvc, service.MainWindow) {
+			quitting.Store(false)
 			e.Cancel()
 		}
 	})
 	// Fechar a janela principal fecha as destacadas (e o app sai com a última).
 	win.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { go service.CloseDetachedWindows(windowSvc) })
 	attachDevScript(app, win, log)
+	tray.Set(initial.Tray.Enabled)
+	service.StartAutomations(autoSvc)
 
 	if err := app.Run(); err != nil {
 		log.Error("encerrado com erro", "err", err)

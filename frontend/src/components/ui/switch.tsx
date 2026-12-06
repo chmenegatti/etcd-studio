@@ -6,19 +6,24 @@ interface Props {
   onCheckedChange: (v: boolean) => void;
   label: string;
   id?: string;
+  disabled?: boolean;
+  [data: `data-${string}`]: unknown;
 }
 
 /** Toggle ON/OFF em pílula. */
-export function Switch({ checked, onCheckedChange, label, id }: Props) {
+export function Switch({ checked, onCheckedChange, label, id, disabled, ...rest }: Props) {
   return (
     <RadixSwitch.Root
+      {...rest}
       id={id}
+      disabled={disabled}
       checked={checked}
       onCheckedChange={onCheckedChange}
       aria-label={label}
       className={cn(
         "relative h-6 w-11 shrink-0 rounded-full border transition-ui",
         checked ? "border-transparent bg-accent-gradient" : "border-line-strong bg-track/60",
+        disabled && "cursor-not-allowed opacity-50",
       )}
     >
       <RadixSwitch.Thumb

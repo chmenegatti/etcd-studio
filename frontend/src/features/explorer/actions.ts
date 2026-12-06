@@ -92,6 +92,7 @@ export function nodeMenu(connId: string, n: Node, icons: Record<string, React.Re
     items.push({ label: t("search.inFolder"), icon: icons.search, onSelect: () => openSearch(connId, n.prefixId) });
     items.push({ label: t("diff.compareDir"), icon: icons.compare, onSelect: () => openDiff(connId, n.prefixId, "prefix") });
     items.push({ label: t("mvcc.changesMenu"), icon: icons.changes, onSelect: () => useTimeline.getState().openChanges(connId, n.prefixId) });
+    items.push({ label: t("deps.menu"), icon: icons.deps, onSelect: () => useTabs.getState().open("deps", connId, n.prefixId) });
   }
   if (n.hasValue) items.push({ label: t("diff.compareKey"), icon: icons.compare, separatorBefore: !n.isDir, onSelect: () => openDiff(connId, n.id, "keys") });
   if (n.hasValue) items.push({ label: t("mvcc.timelineMenu"), icon: icons.timeline, onSelect: () => openTimeline(connId, n.id) });

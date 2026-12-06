@@ -98,6 +98,16 @@ type BatchService struct {
 	moved func(connID string, moves map[string]string)
 }
 
+// RelabelPlan troca o resumo de uma prévia guardada (a rotina que a gerou
+// aparece no audit trail). Função, não método: não vira binding.
+func RelabelPlan(s *BatchService, planID, summary string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sp := s.plans[planID]; sp != nil {
+		sp.plan.Summary = summary
+	}
+}
+
 // SetBatchMoved avisa, depois de mover/renomear, quais chaves e pastas
 // mudaram de ID. Função, não método: não vira binding.
 func SetBatchMoved(s *BatchService, fn func(connID string, moves map[string]string)) {

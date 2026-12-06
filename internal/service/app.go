@@ -3,8 +3,12 @@ package service
 import (
 	"context"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
+
+	"etcdstudio/internal/domain"
 )
 
 // AppInfo descreve a instalação, para a tela Sobre e a barra de status.
@@ -39,6 +43,19 @@ func (s *AppService) Info() AppInfo { return s.info }
 // OpenLogDir abre a pasta de logs (para anexar a um relato de problema).
 func (s *AppService) OpenLogDir(ctx context.Context) error {
 	return s.files.OpenFileManager(s.info.LogDir, false)
+}
+
+// RevealFile mostra um arquivo gerado pelo app (rotina) no gerenciador de
+// arquivos. Só caminho absoluto de arquivo que existe.
+func (s *AppService) RevealFile(ctx context.Context, path string) error {
+	if !filepath.IsAbs(path) {
+		return domain.NewError(domain.CodeInvalidArgument, "caminho inválido")
+	}
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return domain.NewError(domain.CodeNotFound, "o arquivo não existe mais")
+	}
+	return s.files.OpenFileManager(path, true)
 }
 
 // ReportError registra no log um erro ocorrido no frontend. Mensagem e pilha

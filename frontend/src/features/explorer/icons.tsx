@@ -1,4 +1,4 @@
-import { Archive, BookText, LayoutTemplate, SquareTerminal, GitCommitVertical, History, Download, GitCompare, Upload, Search, Copy, CopyPlus, FolderInput, PencilLine, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Pin, RefreshCw, Star, Trash2 } from "lucide-react";
+import { Archive, BookText, Share2, LayoutTemplate, SquareTerminal, GitCommitVertical, History, Download, GitCompare, Upload, Search, Copy, CopyPlus, FolderInput, PencilLine, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Pin, RefreshCw, Star, Trash2 } from "lucide-react";
 
 const cls = "h-3.5 w-3.5";
 export const treeIcons = {
@@ -24,4 +24,5 @@ export const treeIcons = {
   terminal: <SquareTerminal className={cls} />,
   template: <LayoutTemplate className={cls} />,
   doc: <BookText className={cls} />,
+  deps: <Share2 className={cls} />,
 };
