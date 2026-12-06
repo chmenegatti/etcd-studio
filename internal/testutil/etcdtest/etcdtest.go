@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -52,15 +53,26 @@ func StartWith(t testing.TB, o Options) *Server {
 		scheme = "https"
 		cfg.ClientTLSInfo = transport.TLSInfo{CertFile: c.ServerCert, KeyFile: c.ServerKey, TrustedCAFile: c.CA, ClientCertAuth: o.ClientCertAuth}
 	}
-	clientURL := mustURLScheme(t, scheme, freePort(t))
-	peerURL := mustURL(t, freePort(t))
-	cfg.ListenClientUrls = []url.URL{clientURL}
-	cfg.AdvertiseClientUrls = []url.URL{clientURL}
-	cfg.ListenPeerUrls = []url.URL{peerURL}
-	cfg.AdvertisePeerUrls = []url.URL{peerURL}
-	cfg.InitialCluster = fmt.Sprintf("%s=%s", cfg.Name, peerURL.String())
-
-	e, err := embed.StartEtcd(cfg)
+	// a porta livre é escolhida antes de o etcd abri-la: outro pacote de teste
+	// em paralelo pode pegá-la no meio; tenta de novo com outras portas
+	var (
+		e         *embed.Etcd
+		err       error
+		clientURL url.URL
+	)
+	for attempt := 0; attempt < 5; attempt++ {
+		clientURL = mustURLScheme(t, scheme, freePort(t))
+		peerURL := mustURL(t, freePort(t))
+		cfg.Dir = t.TempDir()
+		cfg.ListenClientUrls = []url.URL{clientURL}
+		cfg.AdvertiseClientUrls = []url.URL{clientURL}
+		cfg.ListenPeerUrls = []url.URL{peerURL}
+		cfg.AdvertisePeerUrls = []url.URL{peerURL}
+		cfg.InitialCluster = fmt.Sprintf("%s=%s", cfg.Name, peerURL.String())
+		if e, err = embed.StartEtcd(cfg); err == nil || !strings.Contains(err.Error(), "address already in use") {
+			break
+		}
+	}
 	if err != nil {
 		t.Fatalf("subir etcd embutido: %v", err)
 	}
