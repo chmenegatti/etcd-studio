@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.cesarmenegatti.etcdstudio</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>ETCD Studio</name>
+  <summary>Desktop manager for etcd clusters</summary>
+  <summary xml:lang="pt-BR">Gerenciador desktop de clusters etcd</summary>
+  <description>
+    <p>Explore, edit, compare and synchronize etcd v3 clusters with a Change Preview before every write, local history, audit trail, cluster administration, monitoring, an integrated terminal, workspaces, templates, automations and a dependency viewer. Works offline.</p>
+    <p xml:lang="pt-BR">Explore, edite, compare e sincronize clusters etcd v3 com Change Preview antes de cada escrita, histórico local, audit trail, administração do cluster, monitoramento, terminal integrado, workspaces, templates, automações e visualizador de dependências. Funciona offline.</p>
+  </description>
+  <launchable type="desktop-id">com.cesarmenegatti.etcdstudio.desktop</launchable>
+  <developer id="com.cesarmenegatti">
+    <name>Cesar Menegatti</name>
+  </developer>
+  <url type="homepage">https://github.com/chmenegatti/etcd-studio</url>
+  <url type="bugtracker">https://github.com/chmenegatti/etcd-studio/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-06"/>
+  </releases>
+</component>

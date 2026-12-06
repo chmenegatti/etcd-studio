@@ -305,21 +305,21 @@ Interface de referência: [design/DESIGN.md](design/DESIGN.md).
 
 ## 14. Distribuição e instalação
 
-- [ ] **14.1** Linux DEB. `E18`
-- [ ] **14.2** Linux RPM. `E18`
-- [ ] **14.3** Linux AppImage. `E18`
-- [ ] **14.4** Linux Flatpak. `E18`
-- [ ] **14.5** Windows Installer. `E18`
-- [ ] **14.6** Windows Portable. `E18`
-- [ ] **14.7** macOS DMG. `E18`
-- [ ] **14.8** Builds para diferentes arquiteturas. `E18`
+- [x] **14.1** Linux DEB. `E18` — instalado e aberto no Ubuntu 24.04.
+- [x] **14.2** Linux RPM. `E18` — instalado no Fedora 41.
+- [x] **14.3** Linux AppImage. `E18`
+- [ ] **14.4** Linux Flatpak. `E18` — manifesto e job prontos; marcar quando o bundle do CI for instalado.
+- [ ] ~~**14.5** Windows Installer.~~ `E18` — fora do escopo: Windows só portable (ADR 0020).
+- [x] **14.6** Windows Portable. `E18` — `.zip` com `portable.txt`: dados em `data\` ao lado do executável.
+- [ ] **14.7** macOS DMG. `E18` — job pronto (universal); marcar quando o CI gerar e houver máquina para abrir.
+- [ ] **14.8** Builds para diferentes arquiteturas. `E18` — Windows amd64/arm64 gerados; Linux arm64 e macOS no CI.
 - [ ] **14.9** GitHub Actions. `E0` — workflow `ci.yml` pronto; marcar quando rodar num repositório próprio.
-- [ ] **14.10** Releases automatizadas. `E18`
-- [ ] **14.11** Versionamento semântico. `E18`
-- [ ] **14.12** Verificação de atualizações. `E18`
-- [ ] **14.13** Atualização automática opcional. `E18`
-- [ ] **14.14** Assinatura dos binários. `E18`
-- [ ] **14.15** Documentação de instalação. `E18`
+- [ ] **14.10** Releases automatizadas. `E18` — `release.yml` por tag; marcar com a primeira release publicada.
+- [x] **14.11** Versionamento semântico. `E18` — tags `vX.Y.Z[-rc.N]`, `CHANGELOG.md`, versão no binário.
+- [x] **14.12** Verificação de atualizações. `E18` — desligada por padrão; só a API de releases.
+- [x] **14.13** Atualização automática opcional. `E18` — AppImage e portable trocam o executável conferindo o SHA256; DEB/RPM/DMG baixam; Flatpak avisa.
+- [ ] **14.14** Assinatura dos binários. `E18` — adiada: sem certificado; `SHA256SUMS` e instruções do SmartScreen/Gatekeeper (ADR 0020).
+- [x] **14.15** Documentação de instalação. `E18` — `docs/INSTALACAO.md` e `docs/INSTALL.en.md`.
 
 ## 15. Diferenciais adicionais
 

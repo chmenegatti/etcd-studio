@@ -1,0 +1,140 @@
+# Release por tag (vX.Y.Z ou vX.Y.Z-rc.N): pacotes Linux (DEB, RPM, AppImage,
+# Flatpak; amd64 e arm64), Windows portable (amd64 e arm64), macOS DMG
+# universal, SHA256SUMS e a release no GitHub com a seção do CHANGELOG.
+# Tag com "-" sai como pré-release (a verificação de atualizações ignora).
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  WAILS_VERSION: v3.1.0
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04, flatarch: x86_64 }
+          - { arch: arm64, runner: ubuntu-24.04-arm, flatarch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: "1" # linuxdeploy sem FUSE no runner
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Dependências do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev flatpak flatpak-builder file
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_VERSION }}
+      - name: Versão
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - run: scripts/dist.sh frontend
+      - run: scripts/dist.sh linux
+      - name: Flatpak
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=flatpak-repo \
+            --default-branch=stable flatpak-build build/linux/flatpak/com.cesarmenegatti.etcdstudio.yml
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            flatpak-repo "dist/etcd-studio_${VERSION}_linux_${{ matrix.flatarch }}.flatpak" com.cesarmenegatti.etcdstudio stable
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_VERSION }}
+      - name: Versão
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - run: scripts/dist.sh frontend
+      - run: scripts/dist.sh windows amd64
+      - run: scripts/dist.sh windows arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_VERSION }}
+      - name: Versão
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - run: scripts/dist.sh frontend
+      - run: scripts/dist.sh darwin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Versão e notas
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          # seção "## [X.Y.Z...]" do CHANGELOG (obrigatória)
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" { if (found) exit; if (index($0, "[" v "]")) { found = 1; next } }
+            found { print }
+            END { if (!found) exit 1 }' CHANGELOG.md > notes.md || { echo "CHANGELOG.md sem a seção [$VERSION]" >&2; exit 1; }
+          cat notes.md
+      - run: scripts/dist.sh sums
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          [[ $VERSION == *-* ]] && pre="--prerelease"
+          gh release create "$GITHUB_REF_NAME" dist/* --title "ETCD Studio $VERSION" --notes-file notes.md $pre --verify-tag

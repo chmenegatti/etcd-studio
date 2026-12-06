@@ -5,7 +5,7 @@ FRONTEND := frontend
 COMPOSE  := docker compose -f dev/docker-compose.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help deps dev build run test test-race vet lint typecheck test-web contrast check bindings seed etcd-up etcd-down clean
+.PHONY: help deps dev build run dist test test-race vet lint typecheck test-web contrast check bindings seed etcd-up etcd-down clean
 
 help: ## Lista os alvos
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -58,5 +58,12 @@ etcd-down: ## Derruba todos os etcd de desenvolvimento
 seed: ## Grava chaves de demonstração em /demo/ no etcd de desenvolvimento
 	go run ./cmd/seed -clean -services 20
 
+dist: ## Pacotes Linux (DEB, RPM, AppImage) e Windows portable em dist/ (VERSION=x.y.z)
+	scripts/dist.sh frontend
+	scripts/dist.sh linux
+	scripts/dist.sh windows amd64
+	scripts/dist.sh windows arm64
+	scripts/dist.sh sums
+
 clean: ## Remove binários e artefatos de build
-	rm -rf bin $(FRONTEND)/dist
+	rm -rf bin dist $(FRONTEND)/dist

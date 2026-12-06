@@ -17,6 +17,7 @@ vi.mock("@bindings/service/settingsservice", () => ({
     restoreSession: true,
     monitor: { enabled: true, intervalSec: 15, retentionDays: 7 },
     tray: { enabled: false, startHidden: false },
+    updates: { check: false },
   }),
   Save: (st: Settings) => new Promise<Settings>((resolve) => pending.push({ st, resolve })),
   Defaults: async () => ({}),

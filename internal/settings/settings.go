@@ -95,6 +95,12 @@ type Tray struct {
 	StartHidden bool `json:"startHidden"`
 }
 
+// Updates: verificação de atualizações (E18). Desligada por padrão: o app
+// não acessa a rede por conta própria (requisito offline).
+type Updates struct {
+	Check bool `json:"check"`
+}
+
 // Settings são as preferências persistidas.
 type Settings struct {
 	Language   string `json:"language"`
@@ -114,6 +120,7 @@ type Settings struct {
 	RestoreSession bool    `json:"restoreSession"`
 	Monitor        Monitor `json:"monitor"`
 	Tray           Tray    `json:"tray"`
+	Updates        Updates `json:"updates"`
 }
 
 // DefaultLayout é o layout de "restaurar padrão".

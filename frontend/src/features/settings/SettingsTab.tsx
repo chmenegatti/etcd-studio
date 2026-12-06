@@ -3,6 +3,7 @@ import { Archive, ArchiveRestore, FileCheck2, Layers } from "lucide-react";
 import { openSchemas } from "@/features/schemas/open";
 import { openTemplates } from "@/features/templates/open";
 import { openAutomations } from "@/features/automations/events";
+import { UpdatesSection } from "@/features/updates/UpdatesSection";
 import { useWorkspaces } from "@/stores/workspaces";
 import { backupConfig, restoreConfig } from "@/features/transfer/transfer-actions";
 import { Bot, FolderOpen, LayoutTemplate } from "lucide-react";
@@ -203,6 +204,10 @@ export function SettingsTab() {
         <Row label={t("settings.tray.startHidden")} hint={t("settings.tray.startHiddenHint")}>
           <Switch label={t("settings.tray.startHidden")} disabled={!settings.tray?.enabled} checked={settings.tray?.startHidden ?? false} onCheckedChange={(startHidden) => update({ tray: { enabled: settings.tray?.enabled ?? false, startHidden } })} data-settings-tray-hidden />
         </Row>
+      </Section>
+
+      <Section title={t("upd.title")}>
+        <UpdatesSection Row={Row} />
       </Section>
 
       <Section title={t("settings.backup")}>

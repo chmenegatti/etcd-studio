@@ -33,6 +33,19 @@ describe("forceLayout", () => {
     expect(Math.max(b.w, b.h)).toBeLessThan(700);
   });
 
+  it("vários componentes ficam num retângulo compacto", () => {
+    const ids: string[] = [];
+    const edges: [string, string][] = [];
+    for (let c = 0; c < 4; c++) {
+      for (let i = 0; i < 4; i++) ids.push(`c${c}n${i}`);
+      for (let i = 1; i < 4; i++) edges.push([`c${c}n0`, `c${c}n${i}`]);
+    }
+    const p = forceLayout(ids, edges, 1600, 1000);
+    const b = bounds(Object.values(p), 0);
+    expect(Math.max(b.w, b.h)).toBeLessThan(900);
+    expect(Object.keys(p)).toHaveLength(16);
+  });
+
   it("bounds enquadra com folga", () => {
     expect(bounds([{ x: 0, y: 0 }, { x: 10, y: 20 }], 5)).toEqual({ x: -5, y: -5, w: 20, h: 30 });
   });

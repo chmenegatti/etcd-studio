@@ -64,6 +64,10 @@ const (
 	// em modo "bloquear" (E15). details: schema, issues, pointer, code.
 	CodeSchemaInvalid Code = "schema_invalid"
 
+	// CodeUpdate: verificar, baixar ou conferir a atualização falhou (rede,
+	// API do GitHub, SHA256).
+	CodeUpdate Code = "update_failed"
+
 	// Conexão: o teste de conexão e o connect usam estes códigos para o
 	// diagnóstico legível no frontend.
 	CodeConnDNS            Code = "conn_dns"

@@ -6,15 +6,15 @@
         <key>CFBundleName</key>
             <string>ETCD Studio</string>
         <key>CFBundleExecutable</key>
-            <string>etcdstudio</string>
+            <string>etcd-studio</string>
         <key>CFBundleIdentifier</key>
             <string>com.cesarmenegatti.etcdstudio</string>
         <key>CFBundleVersion</key>
-            <string>0.1.0</string>
+            <string>__VERSION__</string>
         <key>CFBundleGetInfoString</key>
             <string>ETCD Studio</string>
         <key>CFBundleShortVersionString</key>
-            <string>0.1.0</string>
+            <string>__VERSION__</string>
         <key>CFBundleIconFile</key>
             <string>icons</string>
         <key>CFBundleIconName</key>

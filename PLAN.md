@@ -358,13 +358,15 @@ No app real, DEV → HML com 2 linhas marcadas: "Aplicar" só liberou depois de 
 ### Distribuição
 
 #### E18 — Empacotamento e release → **v0.1.0**
-- Linux DEB, RPM, AppImage, **Flatpak**; Windows instalador + portable; macOS DMG universal; amd64 e arm64 onde o runner permitir.
+- Linux DEB, RPM, AppImage, **Flatpak**; Windows **só portable** (sem instalador, decisão de 2026-12-06); macOS DMG universal; amd64 e arm64 onde o runner permitir.
 - Releases automatizadas por tag, versionamento semântico, `CHANGELOG.md`, `SHA256SUMS`, builds reproduzíveis.
 - **Verificação de atualizações opcional, desligada por padrão** (consulta só a API de releases do GitHub; respeita o requisito offline) e atualização automática opcional.
 - Assinatura dos binários (§4: depende de certificados pagos).
 - Documentação de instalação nos dois idiomas; capturas com dados de demonstração.
 
 **Pronto quando:** release candidate instalado e aberto em Linux e Windows (macOS quando houver máquina) e todos os itens do backlog marcados; aí sai a tag `v0.1.0`.
+
+**Em andamento (2026-12-06).** Pacotes e release prontos para a `v0.1.0-rc.1`: DEB instalado e aberto no Ubuntu 24.04, RPM instalado no Fedora 41, AppImage gerado, portable do Windows (amd64 e arm64) reproduzível, com `portable.txt` guardando os dados em `data\`. A verificação de atualizações vem desligada; ligada, atualizou um AppImage de ponta a ponta contra uma API do GitHub falsa (baixou 132 MB, conferiu o SHA256, trocou o arquivo e reabriu). Workflow de release por tag com `SHA256SUMS` e notas do `CHANGELOG.md`; documentação de instalação em pt-BR e inglês, com capturas de dados de demonstração. Sem assinatura (14.14 adiado). Falta: repositório público, primeira execução do CI (Flatpak, DMG, Linux arm64), teste do usuário no Windows e a tag `v0.1.0`. Decisões em `docs/adr/0020`.
 
 ## 8. Fora do escopo da v0.1.0
 

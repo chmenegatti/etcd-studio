@@ -8,7 +8,68 @@ export interface Point {
   y: number;
 }
 
+/**
+ * Cada componente conexo é desenhado sozinho e os componentes são
+ * empacotados em linhas: componentes soltos não se repelem até virar pontos
+ * minúsculos no enquadramento.
+ */
 export function forceLayout(ids: string[], edges: [string, string][], width: number, height: number, iterations?: number): Record<string, Point> {
+  const out: Record<string, Point> = {};
+  if (ids.length === 0) return out;
+  // componentes (union-find)
+  const parent = new Map(ids.map((id) => [id, id]));
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    while (parent.get(x) !== r) {
+      const n = parent.get(x)!;
+      parent.set(x, r);
+      x = n;
+    }
+    return r;
+  };
+  for (const [a, b] of edges) {
+    if (parent.has(a) && parent.has(b)) parent.set(find(a), find(b));
+  }
+  const groups = new Map<string, string[]>();
+  for (const id of ids) {
+    const r = find(id);
+    const g = groups.get(r);
+    if (g) g.push(id);
+    else groups.set(r, [id]);
+  }
+  if (groups.size === 1) return layoutOne(ids, edges, width, height, iterations);
+  // maiores primeiro; ordem estável
+  const comps = [...groups.values()].sort((a, b) => b.length - a.length || (a[0] < b[0] ? -1 : 1));
+  const total = ids.length;
+  const boxes = comps.map((c) => {
+    const set = new Set(c);
+    const share = Math.sqrt(c.length / total);
+    const pos = layoutOne(c, edges.filter(([a, b]) => set.has(a) && set.has(b)), width * share, height * share, iterations);
+    const b = bounds(Object.values(pos), 40);
+    b.w += 120; // rótulos ficam à direita do nó
+    return { pos, b };
+  });
+  // prateleiras: largura alvo próxima de um retângulo 16:10
+  const area = boxes.reduce((s, x) => s + x.b.w * x.b.h, 0);
+  const rowMax = Math.max(Math.sqrt(area * 1.6), ...boxes.map((x) => x.b.w));
+  let x = 0;
+  let y = 0;
+  let rowH = 0;
+  for (const { pos, b } of boxes) {
+    if (x > 0 && x + b.w > rowMax) {
+      x = 0;
+      y += rowH;
+      rowH = 0;
+    }
+    for (const [id, p] of Object.entries(pos)) out[id] = { x: p.x - b.x + x, y: p.y - b.y + y };
+    x += b.w;
+    rowH = Math.max(rowH, b.h);
+  }
+  return out;
+}
+
+function layoutOne(ids: string[], edges: [string, string][], width: number, height: number, iterations?: number): Record<string, Point> {
   const n = ids.length;
   const out: Record<string, Point> = {};
   if (n === 0) return out;

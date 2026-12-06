@@ -1,0 +1,44 @@
+# Flatpak do ETCD Studio. Empacota o binário já compilado no CI (bin/etcd-studio,
+# GTK4 + WebKitGTK 6.0, que o runtime GNOME traz). Gera um .flatpak avulso para
+# a release; não é a receita do Flathub (que exige compilar do código).
+#
+#   flatpak-builder --user --force-clean --repo=repo build-flatpak build/linux/flatpak/com.cesarmenegatti.etcdstudio.yml
+#   flatpak build-bundle repo etcd-studio.flatpak com.cesarmenegatti.etcdstudio
+app-id: com.cesarmenegatti.etcdstudio
+runtime: org.gnome.Platform
+runtime-version: "48"
+sdk: org.gnome.Sdk
+command: etcd-studio
+finish-args:
+  - --share=ipc
+  - --share=network # clusters etcd, túnel SSH e (se ligada) verificação de atualizações
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=ssh-auth # agente SSH para o túnel
+  - --talk-name=org.freedesktop.secrets # senhas no chaveiro (Secret Service)
+  - --talk-name=org.kde.StatusNotifierWatcher # ícone na bandeja
+  - --filesystem=home # certificados TLS, chaves SSH, exportações e pastas das rotinas
+modules:
+  - name: etcd-studio
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 etcd-studio /app/bin/etcd-studio
+      - install -Dm644 com.cesarmenegatti.etcdstudio.desktop /app/share/applications/com.cesarmenegatti.etcdstudio.desktop
+      - install -Dm644 com.cesarmenegatti.etcdstudio.metainfo.xml /app/share/metainfo/com.cesarmenegatti.etcdstudio.metainfo.xml
+      - install -Dm644 128.png /app/share/icons/hicolor/128x128/apps/com.cesarmenegatti.etcdstudio.png
+      - install -Dm644 256.png /app/share/icons/hicolor/256x256/apps/com.cesarmenegatti.etcdstudio.png
+      - install -Dm644 512.png /app/share/icons/hicolor/512x512/apps/com.cesarmenegatti.etcdstudio.png
+    sources:
+      - type: file
+        path: ../../../bin/etcd-studio
+      - type: file
+        path: ../com.cesarmenegatti.etcdstudio.desktop
+      - type: file
+        path: ../com.cesarmenegatti.etcdstudio.metainfo.xml
+      - type: file
+        path: ../icons/128.png
+      - type: file
+        path: ../icons/256.png
+      - type: file
+        path: ../icons/512.png

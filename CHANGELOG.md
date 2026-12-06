@@ -1,0 +1,37 @@
+# Changelog
+
+Todas as mudanças relevantes do ETCD Studio. Formato baseado em
+[Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem
+[SemVer](https://semver.org/lang/pt-BR/). A seção da versão é o texto da
+release no GitHub (o workflow de release falha se ela faltar).
+
+## [0.1.0-rc.1] — 2026-12-06
+
+Primeira versão candidata. Tudo abaixo é novo.
+
+### Conexões e acesso
+- Conexões etcd v3 com TLS, usuário e senha (no chaveiro do sistema), ambientes (DEV, HML, PROD) com cores e somente leitura imposto no backend.
+- Túnel SSH embutido (senha, chave, agente), com verificação de host obrigatória e reconexão.
+- Vários clusters abertos ao mesmo tempo; workspaces por projeto, cada um com as próprias conexões, favoritos, abas, preferências, schemas, templates e documentação.
+
+### Explorar e editar
+- Árvore virtualizada com favoritos, abrir por caminho, arrastar e soltar; editor com JSON, YAML e texto, formatação segura e editor visual de JSON.
+- Toda escrita em lote passa pelo Change Preview (o que vai ser criado, sobrescrito, excluído ou pulado) e entra no audit trail; PROD pede o nome da conexão digitado.
+- Histórico local de edições (cifrado), revisões MVCC, comparação e reversão.
+- Busca por chave e valor, importação, exportação e backup (JSON, YAML, pacote `.etcdstudio` com SHA-256).
+- Validação por JSON Schema (sem rede), templates com variáveis e documentação local de chaves (nunca vai ao etcd).
+
+### Ambientes e operação
+- Environment Diff entre clusters e pastas, sincronização com prévia e conferência de revisão.
+- Administração do cluster (membros, learners, alarmes, defrag, snapshot, compactação) com confirmações.
+- Monitoramento com séries locais e alertas; terminal integrado com subconjunto do etcdctl (nunca shell).
+- Automações: exportar, comparar, sincronizar e backup, sob demanda ou agendadas com o app aberto; escrita só pelo Change Preview, salvo "sem confirmação" fora de PROD. Ícone na bandeja.
+- Dependency Viewer: grafo de relações entre chaves (caminhos e hosts citados nos valores, dependências declaradas).
+
+### Interface
+- Command Palette, atalhos configuráveis, 15 temas com contraste AA, português e inglês, sessão restaurada.
+
+### Distribuição
+- Linux: DEB, RPM, AppImage e Flatpak (amd64 e arm64). Windows: portable (amd64 e arm64), dados ao lado do executável. macOS: DMG universal.
+- Verificação de atualizações opcional e desligada por padrão; AppImage e portable se atualizam sozinhos, conferindo o SHA256 da release.
+- Builds reproduzíveis e `SHA256SUMS` em cada release. Binários sem assinatura digital (ver a documentação de instalação).

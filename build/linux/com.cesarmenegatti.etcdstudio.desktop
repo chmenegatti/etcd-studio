@@ -1,0 +1,15 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=ETCD Studio
+GenericName=etcd Manager
+GenericName[pt_BR]=Gerenciador de etcd
+Comment=Desktop manager for etcd clusters
+Comment[pt_BR]=Gerenciador desktop de clusters etcd
+Exec=etcd-studio
+Icon=com.cesarmenegatti.etcdstudio
+Terminal=false
+Categories=Development;Database;
+Keywords=etcd;kubernetes;key-value;database;cluster;
+StartupNotify=true
+StartupWMClass=com.cesarmenegatti.etcdstudio

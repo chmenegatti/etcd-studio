@@ -30,12 +30,12 @@ Visão dos componentes, responsabilidades e comunicação frontend ↔ backend. 
 
 | Pacote | Responsabilidade |
 |--------|------------------|
-| `main.go` | Flags de linha de comando (`--version`, `--help`) e chamada de `run()`. |
+| `main.go` | Flags de linha de comando (`--version`, `--help`); com `ETCD_STUDIO_WAIT_PID` (reinício depois de atualizar), espera o processo antigo sair (`waitpid_unix.go`/`waitpid_windows.go`) antes de `run()`. |
 | `app.go` | Wiring explícito: caminhos → log → stores → serviços → Wails (janela, instância única, `MarshalError`). |
 | `devscript.go` | Harness de verificação: `ETCD_STUDIO_SCRIPT` executa JS na janela, `ETCD_STUDIO_QUIT_AFTER` encerra. |
 | `tray.go` | Ícone na bandeja (preferência aplicada na hora): abrir, número de rotinas agendadas e sair; com ele ligado, fechar a janela principal só a esconde. |
 | `internal/domain` | Tipos compartilhados e o modelo de erro (`Error{Code, Message, Details}`). Não importa nada do projeto. |
-| `internal/config` | Diretórios por sistema (`os.UserConfigDir`/`UserCacheDir`); `ETCD_STUDIO_HOME` concentra tudo numa pasta. |
+| `internal/config` | Diretórios por sistema (`os.UserConfigDir`/`UserCacheDir`); `ETCD_STUDIO_HOME` concentra tudo numa pasta; `portable.txt` ao lado do executável usa `<pasta do exe>/data` (Windows portable). |
 | `internal/logging` | `slog` JSON em arquivo com **redação** de atributos sensíveis (senha, token, chave privada, valor de chave, e `args`/`result` que o Wails loga em nível Debug) e rotação simples. |
 | `internal/settings` | Preferências em `settings.json`: leitura tolerante (corrompido → `.bak` + padrões), gravação atômica `0600`, normalização. |
 | `internal/fsutil` | Gravação atômica (temporário + rename) usada por todos os stores. |
@@ -58,12 +58,14 @@ Visão dos componentes, responsabilidades e comunicação frontend ↔ backend. 
 | `internal/tmpl` | Templates: `{{nome}}`, `{{nome|json}}`, `\{{` literal, embutidas `env` e `connection`; `Check` (declaração, formato, tetos), `Values` (informado → padrão → embutido, obrigatórias e regex), `Render` (chave vazia ou repetida recusada) e `Escape`. |
 | `internal/automation` | Rotinas: tipos (`export`, `compare`, `sync`, `backup`), agendamento (`manual`, `interval`, `daily`, `weekly`, hora local), `Check` com motivos `auto_*`, `Next`, nome de arquivo com data e `Prune` (manter N arquivos da rotina). |
 | `internal/deps` | Grafo de dependências: `Build` com relações por caminho citado, host com nome de pasta e declaradas; ignora a própria chave e pastas acima, IPs e hosts genéricos; tetos de valor, referências, arestas e nós (corte pelos mais ligados). |
+| `internal/update` | Atualizações: `Detect` (AppImage, portable, DEB, RPM, DMG, Flatpak, dev), nome do pacote da release, `Compare` semver, cliente da API de releases do GitHub (teto de tamanho, User-Agent genérico), download conferido pelo `SHA256SUMS`, `Install` que troca o executável com `.old` e desfaz se falhar. |
 | `internal/audit` | Audit Trail em SQLite: operação (conexão, ambiente, tipo, resultado) e itens por chave; sem valores; sobrevive à exclusão da conexão. |
 | `internal/sqlitedb` | Abertura comum dos bancos locais (WAL, busy_timeout, caminho escapado, `0600`). |
 | `internal/history` | Histórico local de edições em SQLite (`modernc.org/sqlite`): ação, revisões e valores antes/depois cifrados com a chave de dados do chaveiro; desligado sem chaveiro; 100 entradas por chave. |
 | `internal/discovery` | Lista contêineres etcd pela API do Docker/Podman no socket Unix (só leitura) e sugere endpoints pelas portas publicadas. |
 | `internal/service` | Serviços expostos ao frontend. Dependem de interfaces declaradas onde são usadas (`SettingsStore`, `FileManager`). |
 | `internal/testutil/etcdtest` | etcd real embutido no processo de teste (`embed.StartEtcd`). Só testes importam. |
+| `cmd/mkzip` | Zip determinístico (ordem e datas fixas) do Windows portable. `scripts/dist.sh` gera todos os pacotes (`make dist`, workflow `release.yml`). |
 | `cmd/seed` | Gera chaves de **demonstração** em `/demo/` no etcd de desenvolvimento; recusa clusters com outras chaves. |
 | `cmd/devetcd` | etcd embutido para desenvolvimento sem Docker (`-port`, `-auth`). |
 | `cmd/devssh` | Bastion SSH local para desenvolvimento (só encaminha TCP; senha e/ou chave pública). |
@@ -111,7 +113,7 @@ Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS 
 
 | Caminho | Conteúdo |
 |---------|----------|
-| `<UserConfigDir>/etcd-studio/settings.json` | idioma, tema, aparência, atalhos personalizados, layout, bandeja |
+| `<UserConfigDir>/etcd-studio/settings.json` | idioma, tema, aparência, atalhos personalizados, layout, bandeja, verificação de atualizações |
 | `<UserConfigDir>/etcd-studio/session.json` | abas, conexões abertas e pastas expandidas da última sessão (sem valores) |
 | `<UserConfigDir>/etcd-studio/connections.json` | perfis de conexão e grupos — nunca senhas nem chaves |
 | `<UserConfigDir>/etcd-studio/data/keys/<id>.key.enc` | chaves privadas importadas, cifradas (AES-256-GCM) |
@@ -130,6 +132,7 @@ Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS 
 | `<UserConfigDir>/etcd-studio/data/history.db` | histórico local de edições (valores cifrados; só com chaveiro) |
 | `<UserConfigDir>/etcd-studio/data/audit.db` | audit trail: operações de escrita e resultado por chave (sem valores) |
 | `<UserConfigDir>/etcd-studio/data/monitor.db` | monitoramento: séries por endpoint e eventos (só métricas; retenção configurável) |
+| `<UserConfigDir>/etcd-studio/data/updates/<tag>/` | pacote baixado pela atualização (apagado depois de instalar) |
 | `<UserCacheDir>/etcd-studio/logs/etcd-studio.log` | log JSON redigido (rotaciona acima de 5 MB) |
 
 ## Frontend (React)
@@ -149,7 +152,8 @@ Connect(id) ─► credenciais (cofre / senha digitada) ─► sondagem TCP+TLS 
 | `src/features/templates` | Aba "Templates" (tipo `templates`): lista, formulário com variáveis e entradas, criar da pasta; diálogo "Aplicar template" com valores, prévia renderizada e Change Preview. |
 | `src/features/keydocs` | Documentação local: painel no editor da chave, diálogo para pastas, marcador na árvore e aba "Documentação" da conexão (tipo `docs`) com busca por texto, dono e tag. |
 | `src/features/automations` | Aba "Automações" (tipo `automations`, não destacável): lista com próxima execução e status, formulário por tipo, agendamento, histórico com "Mostrar arquivo", "Revisar e aplicar" (Change Preview com nome digitado) e notificações das execuções agendadas. |
-| `src/features/deps` | Aba "Dependências" (tipo `deps`, por conexão): pasta, filtro por relação, busca, grafo SVG (`lib/forcelayout`, pan/zoom, destaque de vizinhos), lista com evidência e painel do nó com "usa"/"usada por". |
+| `src/features/deps` | Aba "Dependências" (tipo `deps`, por conexão): pasta, filtro por relação, busca, grafo SVG (`lib/forcelayout`: forças por componente conexo, componentes empacotados em prateleiras, pan/zoom, destaque de vizinhos), lista com evidência e painel do nó com "usa"/"usada por". |
+| `src/features/updates` | Seção "Atualizações" das Preferências: ligar a verificação, verificar agora, baixar com progresso, instalar e reiniciar (grava a sessão; pergunta com edição não salva) ou mostrar o pacote; aviso de versão nova (`stores/updates.ts`). |
 | `src/features/batch` | Change Preview e relatório (diálogo único, listas virtualizadas, opções que refazem a prévia, digitação do nome em PROD, progresso e interrupção) e ações de lote (seleção da árvore → itens, excluir, mover, renomear). Arrastar e soltar fica na árvore. |
 | `src/features/transfer` | Exportar (menus da árvore: JSON, YAML, backup .etcdstudio), diálogo de importação/restauração (inspeção e validação de integridade, estrutura, pasta de destino, troca de prefixo, estratégia) e backup das configurações (Configurações). |
 | `src/features/search` | Aba de busca: formulário (campo, comparação, maiúsculas, pasta, conexões com filtro por ambiente, limites), favoritos e recentes, resultados agrupados por conexão (virtualizados, com destaque), navegação ↑↓/Enter/F3 e exportação JSON/CSV. |

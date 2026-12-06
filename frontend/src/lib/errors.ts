@@ -23,6 +23,7 @@ export const errorCodes = [
   "unsupported",
   "integrity",
   "schema_invalid",
+  "update_failed",
   "quorum_risk",
   "learner_not_ready",
   "too_many_learners",

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -25,11 +26,14 @@ import (
 	"etcdstudio/internal/settings"
 	"etcdstudio/internal/sshtunnel"
 	"etcdstudio/internal/store"
+	"etcdstudio/internal/update"
 	"etcdstudio/internal/workspace"
 )
 
 func init() {
 	application.RegisterEvent[etcd.StatusEvent](service.EventConnectionStatus)
+	application.RegisterEvent[service.UpdateInfo](service.EventUpdateAvailable)
+	application.RegisterEvent[service.UpdateProgress](service.EventUpdateProgress)
 	application.RegisterEvent[service.KeysChanged](service.EventKeysChanged)
 	application.RegisterEvent[service.BatchProgress](service.EventBatchProgress)
 	application.RegisterEvent[service.DefragProgress](service.EventAdminDefrag)
@@ -224,6 +228,32 @@ func run() error {
 		}
 	}, log)
 	depSvc := service.NewDependencyService(sessions, keyDocs)
+	updTarget := update.Detect(update.Local(version, paths.Portable))
+	update.CleanupOld(updTarget.Exe)
+	updAPI := os.Getenv("ETCD_STUDIO_UPDATE_API") // verificação com servidor falso
+	updSvc := service.NewUpdateService(service.UpdateDeps{
+		Version: version,
+		Target:  updTarget,
+		Dir:     filepath.Join(paths.DataDir, "updates"),
+		Client:  update.Client{API: updAPI},
+		Enabled: func() bool {
+			st, err := settingsSvc.Get(context.Background())
+			return err == nil && st.Updates.Check
+		},
+		Emit: func(name string, data any) {
+			if app != nil {
+				app.Event.Emit(name, data)
+			}
+		},
+		Restart: func(exe string) error {
+			if err := service.RelaunchCommand(exe).Start(); err != nil {
+				return domain.Wrap(domain.CodeInternal, "abrir a versão nova", err)
+			}
+			go func() { time.Sleep(300 * time.Millisecond); app.Quit() }()
+			return nil
+		},
+		Log: log,
+	})
 	// dados por máquina (por ID de conexão): só saem se nenhum outro
 	// workspace usa a conexão (o mesmo backup restaurado em dois repete IDs)
 	purge := func(id string) {
@@ -289,6 +319,8 @@ func run() error {
 			app.Event.Emit(name, d)
 		}
 	})
+	service.SetUpdateUnsaved(updSvc, func() int { return service.UnsavedWindows(windowSvc) })
+
 	wsSvc = service.NewWorkspaceService(wsMgr, service.WorkspaceHooks{
 		Leave: func() {
 			service.StopAutomations(autoSvc)
@@ -345,8 +377,10 @@ func run() error {
 			application.NewServiceWithOptions(windowSvc, serviceOpts),
 			application.NewServiceWithOptions(autoSvc, serviceOpts),
 			application.NewServiceWithOptions(depSvc, serviceOpts),
+			application.NewServiceWithOptions(updSvc, serviceOpts),
 		},
 		OnShutdown: func() {
+			service.StopUpdateChecks(updSvc)
 			service.StopAutomations(autoSvc)
 			stopMonitor() // grava a parada antes de fechar as sessões
 			service.StopTerminal(terminalSvc)
@@ -400,6 +434,7 @@ func run() error {
 	attachDevScript(app, win, log)
 	tray.Set(initial.Tray.Enabled)
 	service.StartAutomations(autoSvc)
+	service.StartUpdateChecks(updSvc)
 
 	if err := app.Run(); err != nil {
 		log.Error("encerrado com erro", "err", err)

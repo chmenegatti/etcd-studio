@@ -5,6 +5,10 @@ import (
 	"embed"
 	"fmt"
 	"os"
+	"strconv"
+	"time"
+
+	"etcdstudio/internal/service"
 )
 
 // Frontend compilado (frontend/dist) embutido no binário.
@@ -39,6 +43,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "opção desconhecida: %s\n\n%s", os.Args[1], usage)
 			os.Exit(2)
 		}
+	}
+	// aberto pela atualização: espera a versão antiga fechar
+	if pid, err := strconv.Atoi(os.Getenv(service.WaitPIDEnv)); err == nil && pid > 0 {
+		_ = os.Unsetenv(service.WaitPIDEnv)
+		waitPID(pid, 20*time.Second)
 	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "etcd-studio:", err)

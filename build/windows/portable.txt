@@ -1,0 +1,18 @@
+ETCD Studio — modo portable / portable mode
+
+PT-BR
+Este arquivo liga o modo portable: configuração, dados (histórico, audit
+trail, monitoramento) e logs ficam na pasta "data", ao lado do
+etcd-studio.exe. Copie a pasta inteira para levar o app junto. As senhas das
+conexões continuam no Gerenciador de Credenciais do Windows da máquina.
+Apague este arquivo para o app usar a pasta do usuário (%AppData%).
+Sem assinatura digital: o Windows SmartScreen pode avisar na primeira
+abertura ("Mais informações" → "Executar assim mesmo").
+
+EN
+This file turns on portable mode: settings, data (history, audit trail,
+monitoring) and logs live in the "data" folder next to etcd-studio.exe. Copy
+the whole folder to take the app with you. Connection passwords stay in the
+Windows Credential Manager of the machine. Delete this file to make the app
+use the user folder (%AppData%). The executable is not digitally signed:
+Windows SmartScreen may warn on first launch ("More info" → "Run anyway").
