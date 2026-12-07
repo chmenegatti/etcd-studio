@@ -25,6 +25,8 @@ import { deleteItems, moveItems, renameItem, selectedSources, sourcesOf } from "
 import type { Source } from "@bindings/batch/models";
 import type { MenuItem } from "@/components/ui/menu";
 import { treeIcons } from "./icons";
+import { TreeFindResults, useTreeFind } from "./TreeFind";
+import type { Result } from "@bindings/search/models";
 
 const ROW = 26;
 
@@ -67,6 +69,10 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
   const notify = useActivity((s) => s.notify);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [path, setPath] = useState("");
+  const find = useTreeFind(connId, path);
+  const [findCursor, setFindCursor] = useState(0);
+  const filtering = path.trim() !== "";
+  useEffect(() => setFindCursor(0), [find.results]);
   const [showFav, setShowFav] = useState(true);
   const readOnly = useConnections((s) => !!s.connections.find((c) => c.id === connId)?.readOnly);
   /** Pasta onde criar: a selecionada, a pasta da chave selecionada, ou a raiz. */
@@ -288,6 +294,33 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
     }
   };
 
+  /** Abre um resultado da busca no campo (o texto fica, para abrir outros). */
+  const openFound = (r: Result) => {
+    openKey(connId, r.keyId);
+    void revealAndSelect(r.keyId, false);
+  };
+
+  /**
+   * Enter no campo: com resultados, abre o selecionado; sem resultados, o
+   * texto é um caminho (abre a chave ou a pasta, como antes).
+   */
+  const onFindSubmit = () => {
+    const r = find.text === path.trim() ? find.results[findCursor] : undefined;
+    if (r) openFound(r);
+    else void openPath();
+  };
+
+  const onFindKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape" && path) {
+      e.preventDefault();
+      setPath("");
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && find.results.length > 0) {
+      e.preventDefault();
+      const n = find.results.length;
+      setFindCursor((c) => (c + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+    }
+  };
+
   const openPath = async () => {
     const p = path.trim();
     if (!p) return;
@@ -357,13 +390,17 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
         </Button>
       </div>
 
-      <form className="px-2 pb-2" onSubmit={(e) => { e.preventDefault(); void openPath(); }}>
+      <form className="px-2 pb-2" onSubmit={(e) => { e.preventDefault(); onFindSubmit(); }}>
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
           <input
             id="open-path"
             value={path}
             onChange={(e) => setPath(e.target.value)}
+            onKeyDown={onFindKey}
+            role="combobox"
+            aria-expanded={filtering}
+            aria-activedescendant={filtering && find.results.length > 0 ? `tree-find-${findCursor}` : undefined}
             placeholder={t("tree.openPath")}
             aria-label={t("tree.openPath")}
             spellCheck={false}
@@ -372,7 +409,9 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
         </div>
       </form>
 
-      {favs.length > 0 && (
+      {filtering && <TreeFindResults find={find} cursor={findCursor} onOpen={openFound} onHover={setFindCursor} />}
+
+      {!filtering && favs.length > 0 && (
         <div className="shrink-0 border-b border-line pb-1">
           <button onClick={() => setShowFav((x) => !x)} className="flex w-full items-center gap-1 px-2 py-1 text-2xs font-semibold tracking-wide text-faint uppercase hover:text-muted">
             <ChevronRight className={cn("h-3 w-3 transition-ui", showFav && "rotate-90")} />
@@ -411,6 +450,7 @@ function Tree({ connId, name, sep }: { connId: string; name: string; sep: string
       <div
         ref={scrollRef}
         tabIndex={0}
+        hidden={filtering}
         role="tree"
         aria-label={t("tree.title")}
         aria-multiselectable

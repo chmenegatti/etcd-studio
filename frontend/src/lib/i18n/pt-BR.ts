@@ -295,7 +295,7 @@ export const ptBR = {
   "error.ssh_passphrase_required": "A chave SSH precisa de passphrase",
 
   "tabs.key": "Chave",
-  "shortcut.openPath": "Abrir chave por caminho",
+  "shortcut.openPath": "Buscar chave ou abrir caminho",
 
   "tree.title": "Chaves",
   "tree.root": "Raiz",
@@ -311,7 +311,12 @@ export const ptBR = {
   "tree.collapseAll": "Recolher tudo",
   "tree.refreshAll": "Atualizar a árvore",
   "tree.refresh": "Atualizar",
-  "tree.openPath": "Abrir caminho… (Ctrl+L)",
+  "tree.openPath": "Buscar chave ou abrir caminho… (Ctrl+L)",
+  "tree.find.results": "Chaves encontradas",
+  "tree.find.searching": "Buscando…",
+  "tree.find.none": "Nenhuma chave com esse texto no caminho.",
+  "tree.find.count": "{count} chaves · Enter abre a selecionada, Esc limpa",
+  "tree.find.truncated": "Primeiras {count} chaves · refine o texto ou use a aba Buscar",
   "tree.favorites": "Favoritos",
   "tree.favorite": "Favoritar",
   "tree.unfavorite": "Remover dos favoritos",

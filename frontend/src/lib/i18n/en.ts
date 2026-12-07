@@ -295,7 +295,7 @@ export const en: Record<MessageKey, string> = {
   "error.ssh_passphrase_required": "The SSH key needs a passphrase",
 
   "tabs.key": "Key",
-  "shortcut.openPath": "Open key by path",
+  "shortcut.openPath": "Search keys or open path",
 
   "tree.title": "Keys",
   "tree.root": "Root",
@@ -311,7 +311,12 @@ export const en: Record<MessageKey, string> = {
   "tree.collapseAll": "Collapse all",
   "tree.refreshAll": "Refresh tree",
   "tree.refresh": "Refresh",
-  "tree.openPath": "Open path… (Ctrl+L)",
+  "tree.openPath": "Search keys or open path… (Ctrl+L)",
+  "tree.find.results": "Matching keys",
+  "tree.find.searching": "Searching…",
+  "tree.find.none": "No key path contains this text.",
+  "tree.find.count": "{count} keys · Enter opens the selected one, Esc clears",
+  "tree.find.truncated": "First {count} keys · refine the text or use the Search tab",
   "tree.favorites": "Favorites",
   "tree.favorite": "Add to favorites",
   "tree.unfavorite": "Remove from favorites",

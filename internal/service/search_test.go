@@ -182,3 +182,39 @@ func TestSearchCancel(t *testing.T) {
 		t.Fatalf("cancelar: %+v em %s", fin["c"], time.Since(start))
 	}
 }
+
+// Filtro da árvore: busca rápida devolve tudo de uma vez, com teto, sem
+// entrar no histórico.
+func TestSearchFind(t *testing.T) {
+	m := etcd.NewManager(quietLog(), nil, time.Hour)
+	t.Cleanup(m.CloseAll)
+	srv := etcdtest.Start(t)
+	c := srv.Client(t)
+	for j := range 250 {
+		_, _ = c.Put(context.Background(), fmt.Sprintf("/rubrik/k%03d", j), "v")
+	}
+	_, _ = c.Put(context.Background(), "/apps/Rubrik-sync", "v")
+	_, _ = c.Put(context.Background(), "/apps/outra", "v")
+	conn := domain.Connection{ID: "c", Name: "C", Environment: "dev", Endpoints: []string{srv.Endpoint}}.Normalize()
+	if _, err := m.Connect(context.Background(), conn, etcd.Credentials{}); err != nil {
+		t.Fatal(err)
+	}
+	saved := store.NewSearches(filepath.Join(t.TempDir(), "s.json"))
+	svc := NewSearchService(m, saved, func(SearchUpdate) {}, quietLog())
+	ctx := context.Background()
+
+	r, err := svc.Find(ctx, "c", search.Query{Text: "sync", Field: search.FieldKey, Match: search.MatchContains})
+	if err != nil || len(r.Results) != 1 || r.Results[0].Key != "/apps/Rubrik-sync" || r.Truncated {
+		t.Fatalf("find: %+v %v", r, err)
+	}
+	r, err = svc.Find(ctx, "c", search.Query{Text: "rubrik", Field: search.FieldKey, Match: search.MatchContains, MaxResults: 10_000})
+	if err != nil || len(r.Results) != maxFindResults || !r.Truncated {
+		t.Fatalf("teto: %d %v %v", len(r.Results), r.Truncated, err)
+	}
+	if _, err := svc.Find(ctx, "nao-conectada", search.Query{Text: "x", Field: search.FieldKey, Match: search.MatchContains}); domain.CodeOf(err) != domain.CodeNotConnected {
+		t.Fatalf("desconectada: %v", err)
+	}
+	if s, _ := saved.Get(); len(s.Recent) != 0 {
+		t.Fatalf("entrou no histórico: %+v", s.Recent)
+	}
+}

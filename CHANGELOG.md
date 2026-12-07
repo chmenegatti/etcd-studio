@@ -11,6 +11,7 @@ release no GitHub (o workflow de release falha se ela faltar).
 - Linux: no Ubuntu 23.10+ o app fechava sem abrir a janela e sem mensagem (o AppArmor bloqueia os user namespaces de que o sandbox do WebKitGTK precisa). O DEB e o RPM agora instalam e carregam o perfil AppArmor `/etc/apparmor.d/etcd-studio`; no AppImage e no binário solto o app avisa e mostra como liberar.
 - Linux: erros ao abrir aparecem numa caixa de diálogo (zenity, kdialog ou notificação), e não só no stderr.
 - DEB/RPM: o script de pós-remoção apontava para o de pós-instalação.
+- O campo de busca da árvore só abria um caminho exato com Enter (parecia uma busca que não funcionava). Agora filtra as chaves cujo caminho contém o texto enquanto se digita, sem diferenciar maiúsculas; setas e Enter abrem o resultado, Esc volta à árvore e um caminho completo continua abrindo com Enter.
 
 ## [0.1.0] — 2026-12-07
 

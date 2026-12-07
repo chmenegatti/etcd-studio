@@ -174,6 +174,47 @@ func (s *SearchService) run(ctx context.Context, id, connID string, sess *etcd.S
 	s.emit(up)
 }
 
+// FindResult é o resultado de uma busca rápida.
+type FindResult struct {
+	Results   []search.Result `json:"results"`
+	Truncated bool            `json:"truncated"`
+}
+
+// maxFindResults: a busca da árvore mostra poucos resultados (é um filtro, não
+// a aba de busca).
+const maxFindResults = 200
+
+// Find faz uma busca rápida numa conexão e devolve tudo de uma vez: é o
+// filtro do campo da árvore. Não entra no histórico nem fica guardada para
+// exportar; cancelar a chamada (o frontend cancela a promessa ao digitar de
+// novo) para a varredura.
+func (s *SearchService) Find(ctx context.Context, connID string, q search.Query) (FindResult, error) {
+	if q.MaxResults <= 0 || q.MaxResults > maxFindResults {
+		q.MaxResults = maxFindResults
+	}
+	if q.MaxScanned <= 0 || q.MaxScanned > search.DefaultMaxScanned {
+		q.MaxScanned = search.DefaultMaxScanned
+	}
+	if _, err := search.Compile(q); err != nil {
+		return FindResult{}, err
+	}
+	sess, err := s.sessions.Session(connID)
+	if err != nil {
+		return FindResult{}, err
+	}
+	out := []search.Result{}
+	p, err := search.Run(ctx, sess.KV, sep(sess), q, func(found []search.Result, _ search.Progress) {
+		out = append(out, found...)
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return FindResult{}, domain.Wrap(domain.CodeCanceled, "busca cancelada", ctx.Err())
+		}
+		return FindResult{}, wrapRead(err)
+	}
+	return FindResult{Results: out, Truncated: p.Truncated}, nil
+}
+
 func nonNil(r []search.Result) []search.Result {
 	if r == nil {
 		return []search.Result{}

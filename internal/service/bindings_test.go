@@ -21,7 +21,7 @@ func TestServiceBindingSurface(t *testing.T) {
 		"EditService":     {"Create", "Delete", "Duplicate", "History", "HistoryValues", "Minify", "Pretty", "Save", "Validate"},
 		"BatchService":    {"Apply", "Discard", "PlanDelete", "PlanMove", "PlanRename"},
 		"AuditService":    {"Items", "List"},
-		"SearchService":   {"Cancel", "ClearHistory", "Export", "RemoveSaved", "SaveFavorite", "Saved", "Start"},
+		"SearchService":   {"Cancel", "ClearHistory", "Export", "Find", "RemoveSaved", "SaveFavorite", "Saved", "Start"},
 		"TransferService": {"BackupConfig", "Export", "Inspect", "PlanImport", "RestoreConfig"},
 		"EnvDiffService":  {"Cancel", "CompareKeys", "Export", "IgnoreRules", "PlanSync", "Rows", "SaveIgnoreRules", "Start", "Status", "Values"},
 		"MVCCService":     {"Changes", "CompareRevisions", "ExportVersions", "Revert", "ValueAt", "Versions"},
