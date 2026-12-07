@@ -1,0 +1,16 @@
+# Perfil AppArmor do ETCD Studio (instalado pelo .deb/.rpm).
+#
+# O Ubuntu 23.10+ bloqueia user namespaces não privilegiados para programas
+# sem perfil (kernel.apparmor_restrict_unprivileged_userns=1). O WebKitGTK
+# isola o processo web com bubblewrap, que precisa deles: sem este perfil o
+# bwrap falha ("setting up uid map: Permission denied") e o app fecha sem
+# abrir a janela. O perfil não confina nada, só libera o userns, como os
+# perfis que o Ubuntu traz para Chrome, VS Code e afins.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile etcd-studio /usr/bin/etcd-studio flags=(unconfined) {
+  userns,
+
+  include if exists <local/etcd-studio>
+}

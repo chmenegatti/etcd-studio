@@ -45,6 +45,14 @@ contents:
     dst: "/usr/share/doc/etcd-studio/copyright"
     file_info:
       mode: 0644
+  # Libera user namespaces para o sandbox do WebKitGTK no Ubuntu 23.10+
+  # (carregado no postinstall). Conffile: ajustes locais vão em
+  # /etc/apparmor.d/local/etcd-studio.
+  - src: "./build/linux/apparmor/etcd-studio"
+    dst: "/etc/apparmor.d/etcd-studio"
+    type: config
+    file_info:
+      mode: 0644
 
 # GTK4 + WebKitGTK 6.0 (Ubuntu 24.04+ / Debian 13+)
 depends:
@@ -59,4 +67,4 @@ overrides:
 
 scripts:
   postinstall: "./build/linux/nfpm/scripts/postinstall.sh"
-  postremove: "./build/linux/nfpm/scripts/postinstall.sh"
+  postremove: "./build/linux/nfpm/scripts/postremove.sh"
