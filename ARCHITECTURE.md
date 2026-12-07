@@ -30,7 +30,7 @@ Visão dos componentes, responsabilidades e comunicação frontend ↔ backend. 
 
 | Pacote | Responsabilidade |
 |--------|------------------|
-| `main.go` | Flags de linha de comando (`--version`, `--help`); com `ETCD_STUDIO_WAIT_PID` (reinício depois de atualizar), espera o processo antigo sair (`waitpid_unix.go`/`waitpid_windows.go`, até 60 s) antes de `run()`; no Windows, erro de inicialização vira caixa de diálogo (`fatal_windows.go`). |
+| `main.go` | Flags de linha de comando (`--version`, `--help`); com `ETCD_STUDIO_WAIT_PID` (reinício depois de atualizar), espera o processo antigo sair (`waitpid_unix.go`/`waitpid_windows.go`, até 60 s) antes de `run()`; no Linux, sonda o sandbox do WebKitGTK antes de abrir a janela (`sandbox_linux.go`: userns bloqueado pelo AppArmor vira mensagem com o comando para liberar). Erro de inicialização vira caixa de diálogo no Windows (`fatal_windows.go`) e no Linux (`fatal_linux.go`: zenity, kdialog ou notify-send). |
 | `app.go` | Wiring explícito: caminhos → log → stores → serviços → Wails (janela, instância única, `MarshalError`). |
 | `devscript.go` | Harness de verificação: `ETCD_STUDIO_SCRIPT` executa JS na janela, `ETCD_STUDIO_QUIT_AFTER` encerra. |
 | `tray.go` | Ícone na bandeja (preferência aplicada na hora): abrir, número de rotinas agendadas e sair; com ele ligado, fechar a janela principal só a esconde. |

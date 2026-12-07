@@ -368,6 +368,8 @@ No app real, DEV → HML com 2 linhas marcadas: "Aplicar" só liberou depois de 
 
 **Concluída em 2026-12-07** com a tag `v0.1.0`, depois do teste do usuário nos outros ambientes. Até a rc.1: DEB instalado e aberto no Ubuntu 24.04, RPM instalado no Fedora 41, AppImage gerado, portable do Windows (amd64 e arm64) reproduzível, com `portable.txt` guardando os dados em `data\`. A verificação de atualizações vem desligada; ligada, atualizou um AppImage de ponta a ponta contra uma API do GitHub falsa (baixou 132 MB, conferiu o SHA256, trocou o arquivo e reabriu). Workflow de release por tag com `SHA256SUMS` e notas do `CHANGELOG.md`; documentação de instalação em pt-BR e inglês, com capturas de dados de demonstração. Sem assinatura (14.14 adiado). Repositório público `chmenegatti/etcd-studio` com CI verde nos três sistemas e a pré-release `v0.1.0-rc.1` publicada pelo workflow (DEB, RPM, AppImage e Flatpak em amd64/arm64, portable amd64/arm64, DMG universal); o AppImage do CI abriu aqui. Ícones refeitos a partir da marca (`build/appicon.svg`, `scripts/icons.sh`); a rc.1 saiu com o logo do Wails. Site do projeto em `site/` (GitHub Pages, com os 15 temas do app), publicado em https://www.cesarmenegatti.com/etcd-studio/. Ficam abertos no backlog o Flatpak instalado e aberto (14.4), o DMG aberto num Mac (14.7) e a assinatura (14.14). Decisões em `docs/adr/0020`.
 
+**v0.1.1 (2026-12-07).** Correções depois da 0.1.0: perfil AppArmor para o Ubuntu 23.10+ (PR #1 de um colaborador, ADR 0020 decisão 12) e o campo da árvore passa a filtrar as chaves enquanto se digita (`SearchService.Find`).
+
 ## 8. Fora do escopo da v0.1.0
 
 API v2 do etcd; gestão de usuários/roles do etcd; sincronização em nuvem; plugins.
