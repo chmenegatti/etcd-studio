@@ -5,6 +5,13 @@ Todas as mudanças relevantes do ETCD Studio. Formato baseado em
 [SemVer](https://semver.org/lang/pt-BR/). A seção da versão é o texto da
 release no GitHub (o workflow de release falha se ela faltar).
 
+## [Não lançado]
+
+### Corrigido
+- Linux: no Ubuntu 23.10+ o app fechava sem abrir a janela e sem mensagem (o AppArmor bloqueia os user namespaces de que o sandbox do WebKitGTK precisa). O DEB e o RPM agora instalam e carregam o perfil AppArmor `/etc/apparmor.d/etcd-studio`; no AppImage e no binário solto o app avisa e mostra como liberar.
+- Linux: erros ao abrir aparecem numa caixa de diálogo (zenity, kdialog ou notificação), e não só no stderr.
+- DEB/RPM: o script de pós-remoção apontava para o de pós-instalação.
+
 ## [0.1.0] — 2026-12-07
 
 Primeira versão. Tudo abaixo é novo.

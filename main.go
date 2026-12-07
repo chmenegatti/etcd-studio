@@ -49,6 +49,11 @@ func main() {
 		_ = os.Unsetenv(service.WaitPIDEnv)
 		waitPID(pid, 60*time.Second)
 	}
+	if err := checkWebKitSandbox(); err != nil {
+		fmt.Fprintln(os.Stderr, "etcd-studio:", err)
+		showFatal("O ETCD Studio não conseguiu abrir:\n\n" + err.Error())
+		os.Exit(1)
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "etcd-studio:", err)
 		showFatal("O ETCD Studio não conseguiu abrir:\n\n" + err.Error())

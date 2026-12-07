@@ -31,6 +31,8 @@ sudo apt install ./etcd-studio_0.1.0_amd64.deb
 
 O `apt` instala as dependências (`libgtk-4-1`, `libwebkitgtk-6.0-4`). Atualizar: instale o `.deb` novo do mesmo jeito. Remover: `sudo apt remove etcd-studio`.
 
+O pacote também instala o perfil AppArmor `/etc/apparmor.d/etcd-studio` (veja [O app não abre no Ubuntu](#o-app-não-abre-no-ubuntu)).
+
 ### RPM (Fedora, RHEL e derivados)
 
 ```bash
@@ -56,6 +58,28 @@ flatpak run com.cesarmenegatti.etcdstudio
 ```
 
 O runtime GNOME vem do Flathub (o comando oferece instalar). O pacote tem acesso à rede, à pasta pessoal (certificados, chaves SSH, exportações), ao agente SSH, ao chaveiro e à bandeja. Atualizar: instale o `.flatpak` novo.
+
+### O app não abre no Ubuntu
+
+No Ubuntu 23.10+ o AppArmor bloqueia *user namespaces* para programas sem perfil (`kernel.apparmor_restrict_unprivileged_userns=1`). O WebKitGTK precisa deles para isolar a página (bubblewrap); sem eles, rodando pelo terminal aparece `bwrap: setting up uid map: Permission denied` e o app fecha.
+
+- **DEB**: o pacote traz o perfil e o carrega na instalação. Se instalou uma versão anterior (até a 0.1.0), atualize para a atual.
+- **AppImage ou binário solto**: o app avisa ao abrir e mostra o comando com o caminho certo. Em resumo, crie o perfil apontando para o executável e carregue-o:
+
+```bash
+sudo tee /etc/apparmor.d/etcd-studio >/dev/null <<'PERFIL'
+abi <abi/4.0>,
+include <tunables/global>
+profile etcd-studio "/caminho/do/etcd-studio.AppImage" flags=(unconfined) {
+  userns,
+}
+PERFIL
+sudo apparmor_parser -r /etc/apparmor.d/etcd-studio
+```
+
+- **Flatpak**: não é afetado.
+
+Não use `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` como solução: desliga o isolamento da página.
 
 ## Windows (portable)
 
