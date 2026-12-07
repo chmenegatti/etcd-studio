@@ -5,14 +5,9 @@ Todas as mudanças relevantes do ETCD Studio. Formato baseado em
 [SemVer](https://semver.org/lang/pt-BR/). A seção da versão é o texto da
 release no GitHub (o workflow de release falha se ela faltar).
 
-## [Não lançado]
+## [0.1.0] — 2026-12-07
 
-### Corrigido
-- Ícone do app (Linux, Windows, macOS e bandeja) era o logo padrão do Wails; agora é a marca do ETCD Studio.
-
-## [0.1.0-rc.1] — 2026-12-06
-
-Primeira versão candidata. Tudo abaixo é novo.
+Primeira versão. Tudo abaixo é novo.
 
 ### Conexões e acesso
 - Conexões etcd v3 com TLS, usuário e senha (no chaveiro do sistema), ambientes (DEV, HML, PROD) com cores e somente leitura imposto no backend.
@@ -40,3 +35,10 @@ Primeira versão candidata. Tudo abaixo é novo.
 - Linux: DEB, RPM, AppImage e Flatpak (amd64 e arm64). Windows: portable (amd64 e arm64), dados ao lado do executável. macOS: DMG universal.
 - Verificação de atualizações opcional e desligada por padrão; AppImage e portable se atualizam sozinhos, conferindo o SHA256 da release.
 - Builds reproduzíveis e `SHA256SUMS` em cada release. Binários sem assinatura digital (ver a documentação de instalação).
+
+### Corrigido (desde a 0.1.0-rc.1)
+- Ícone do app (Linux, Windows, macOS e bandeja) era o logo padrão do Wails; agora é a marca do ETCD Studio.
+
+## [0.1.0-rc.1] — 2026-12-06
+
+Primeira versão candidata, com o conteúdo da 0.1.0 menos a correção do ícone.
