@@ -5,6 +5,15 @@ Todas as mudanças relevantes do ETCD Studio. Formato baseado em
 [SemVer](https://semver.org/lang/pt-BR/). A seção da versão é o texto da
 release no GitHub (o workflow de release falha se ela faltar).
 
+## [Não lançado]
+
+### Adicionado
+- A versão no canto inferior direito virou um botão: abre um painel que verifica a última release na hora (mesmo com a verificação automática desligada), mostra as notas e, havendo versão nova, baixa, confere o SHA256, instala e reinicia com um clique.
+- DEB e RPM agora instalam a atualização sozinhos pelo gerenciador de pacotes (`apt-get`/`dpkg`, `dnf`/`zypper`/`rpm`) via `pkexec`, que pede a senha de administrador; antes só baixavam o pacote. Sem `pkexec`, continua "Mostrar o pacote". Fechar a janela de senha não é tratado como erro.
+
+### Corrigido
+- Linux: com o app aberto, a dock do GNOME mostrava um segundo ícone (`org.wails.etcd_studio`) em vez de usar o do atalho. A janela agora se identifica com o id do `.desktop` (`com.cesarmenegatti.etcdstudio`).
+
 ## [0.1.1] — 2026-12-07
 
 ### Corrigido

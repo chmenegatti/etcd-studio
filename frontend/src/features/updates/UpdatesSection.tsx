@@ -4,13 +4,10 @@ import { Download, ExternalLink, FolderOpen, RefreshCw, RotateCw } from "lucide-
 import * as AppService from "@bindings/service/appservice";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { useActivity } from "@/stores/activity";
-import { useDialogs } from "@/stores/dialogs";
 import { useSettings, useT } from "@/stores/settings";
 import { useUpdates } from "@/stores/updates";
-import { flushSession, resumeSession } from "@/features/session/session";
-import { errorCode, errorDetail, errorDetails, errorKey } from "@/lib/errors";
 import type { MessageKey } from "@/lib/i18n";
+import { installUpdate, updateFailed } from "./install";
 
 const mb = (n: number) => (n / (1 << 20)).toFixed(1);
 
@@ -19,34 +16,15 @@ export function UpdatesSection({ Row }: { Row: (p: { label: string; hint?: strin
   const t = useT();
   const settings = useSettings((s) => s.settings);
   const update = useSettings((s) => s.update);
-  const { info, progress, busy, load, check, download, install } = useUpdates();
-  const notify = useActivity((s) => s.notify);
+  const { info, progress, busy, load, check, download } = useUpdates();
   useEffect(() => {
     void load().catch(() => {});
   }, [load]);
 
-  const fail = (e: unknown) => notify("error", t(errorKey(e)), errorDetail(e));
+  const fail = updateFailed;
   const doCheck = () => void check().catch(fail);
   const doDownload = () => void download().catch(fail);
-  const doInstall = async (force: boolean) => {
-    try {
-      await flushSession();
-      await install(force);
-    } catch (e) {
-      resumeSession(); // não reiniciou: a sessão volta a ser gravada
-      if (errorCode(e) === "confirmation_required" && errorDetails(e).reason === "unsaved") {
-        useDialogs.getState().askConfirm({
-          title: t("upd.unsavedTitle"),
-          message: t("upd.unsavedMsg", { n: errorDetails(e).windows ?? "1" }),
-          confirmLabel: t("upd.installAnyway"),
-          danger: true,
-          onConfirm: () => doInstall(true),
-        });
-        return;
-      }
-      fail(e);
-    }
-  };
+  const doInstall = (force: boolean) => installUpdate(force);
 
   const kind = info?.kind ?? "";
   let status = "";

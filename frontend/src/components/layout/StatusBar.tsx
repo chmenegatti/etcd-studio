@@ -8,6 +8,7 @@ import { connState, useConnections } from "@/stores/connections";
 import { currentLocale, useResolvedTheme, useT } from "@/stores/settings";
 import { readableOn } from "@/lib/contrast";
 import type { Palette } from "@/lib/themes";
+import { VersionButton } from "@/features/updates/VersionButton";
 
 export function StatusBar() {
   const t = useT();
@@ -64,7 +65,7 @@ export function StatusBar() {
         </span>
       )}
       <div className="flex-1" />
-      {version && <span className="pr-3 font-mono">v{version}</span>}
+      {version && <VersionButton version={version} />}
     </footer>
   );
 }

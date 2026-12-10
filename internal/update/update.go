@@ -1,7 +1,8 @@
 // Package update consulta a última release no GitHub, escolhe o pacote da
 // plataforma, baixa conferindo o SHA256 e troca o executável quando o app foi
-// instalado como AppImage ou Windows portable. Os outros formatos (DEB, RPM,
-// Flatpak, DMG) ficam com o gerenciador de pacotes ou com o usuário.
+// instalado como AppImage ou Windows portable. DEB e RPM são instalados pelo
+// gerenciador de pacotes via pkexec (o sistema pede a senha de administrador);
+// Flatpak e DMG ficam com o usuário.
 package update
 
 import (
@@ -16,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -51,7 +53,7 @@ const (
 	KindOther    Kind = "other"    // binário solto: só avisa
 )
 
-// Installable: o app troca o próprio executável.
+// Installable: o app troca o próprio executável (sem privilégio).
 func (k Kind) Installable() bool { return k == KindAppImage || k == KindPortable }
 
 // Downloadable: há um pacote da plataforma para baixar.
@@ -65,7 +67,15 @@ type Target struct {
 	OS   string
 	Arch string
 	Exe  string // arquivo a trocar (o .AppImage ou o .exe)
+	// Installer instala o pacote baixado com privilégio (DEB e RPM): o
+	// comando, sem o caminho do pacote, já com pkexec na frente. Vazio sem
+	// pkexec ou sem gerenciador de pacotes conhecido.
+	Installer []string
 }
+
+// Installable: o app instala a versão nova sozinho (trocando o executável ou
+// pelo gerenciador de pacotes).
+func (t Target) Installable() bool { return t.Kind.Installable() || len(t.Installer) > 0 }
 
 // Env é o que Detect consulta (trocado nos testes).
 type Env struct {
@@ -104,10 +114,81 @@ func Detect(e Env) Target {
 		default:
 			t.Kind = KindOther
 		}
+		t.Installer = installer(t.Kind, exists)
 	default:
 		t.Kind = KindOther
 	}
 	return t
+}
+
+// installer escolhe o comando que instala o pacote baixado. apt-get e dnf
+// resolvem dependências novas; dpkg e rpm ficam de reserva. As opções do dpkg
+// mantêm arquivos de configuração alterados localmente sem perguntar (não há
+// terminal).
+func installer(k Kind, exists func(string) bool) []string {
+	const pkexec = "/usr/bin/pkexec"
+	if !exists(pkexec) {
+		return nil
+	}
+	switch k {
+	case KindDeb:
+		if exists("/usr/bin/apt-get") {
+			return []string{pkexec, "/usr/bin/apt-get", "install", "-y", "--allow-downgrades",
+				"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
+		}
+		if exists("/usr/bin/dpkg") {
+			return []string{pkexec, "/usr/bin/dpkg", "--force-confdef", "--force-confold", "-i"}
+		}
+	case KindRPM:
+		if exists("/usr/bin/dnf") {
+			return []string{pkexec, "/usr/bin/dnf", "install", "-y"}
+		}
+		if exists("/usr/bin/zypper") {
+			return []string{pkexec, "/usr/bin/zypper", "--non-interactive", "install", "--allow-unsigned-rpm"}
+		}
+		if exists("/usr/bin/rpm") {
+			return []string{pkexec, "/usr/bin/rpm", "-U"}
+		}
+	}
+	return nil
+}
+
+// ErrAuthCanceled: o usuário fechou a janela de senha do pkexec.
+var ErrAuthCanceled = errors.New("autenticação cancelada")
+
+// runInstaller roda o gerenciador de pacotes (trocado nos testes).
+var runInstaller = func(args []string) ([]byte, error) {
+	return exec.Command(args[0], args[1:]...).CombinedOutput()
+}
+
+// installPackage instala o DEB/RPM baixado. pkexec sai com 126 quando a
+// janela de senha é fechada e 127 quando a autorização é negada.
+func installPackage(t Target, pkg string) error {
+	abs, err := filepath.Abs(pkg) // apt-get só trata como arquivo local com caminho
+	if err != nil {
+		return err
+	}
+	out, err := runInstaller(append(append([]string{}, t.Installer...), abs))
+	if err == nil {
+		return nil
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		switch ee.ExitCode() {
+		case 126:
+			return ErrAuthCanceled
+		case 127:
+			return errors.New("autorização negada pelo sistema")
+		}
+	}
+	msg := strings.TrimSpace(string(out))
+	if len(msg) > 600 {
+		msg = "…" + msg[len(msg)-600:]
+	}
+	if msg != "" {
+		return fmt.Errorf("%s: %w\n%s", filepath.Base(t.Installer[1]), err, msg)
+	}
+	return fmt.Errorf("%s: %w", filepath.Base(t.Installer[1]), err)
 }
 
 // Local monta o Env da máquina.
@@ -454,10 +535,14 @@ func PruneDownloads(dir, current, keep string) {
 
 // ---- troca do executável ----
 
-// Install troca o executável pelo pacote baixado. AppImage: o arquivo inteiro.
-// Portable: o etcd-studio.exe de dentro do zip. O antigo vira <exe>.old (no
-// Windows não se apaga um .exe em uso; CleanupOld remove na próxima abertura).
+// Install instala o pacote baixado. DEB/RPM: pelo gerenciador de pacotes
+// (Target.Installer). AppImage: troca o arquivo inteiro. Portable: o
+// etcd-studio.exe de dentro do zip. O antigo vira <exe>.old (no Windows não se
+// apaga um .exe em uso; CleanupOld remove na próxima abertura).
 func Install(t Target, pkg string) error {
+	if len(t.Installer) > 0 && (t.Kind == KindDeb || t.Kind == KindRPM) {
+		return installPackage(t, pkg)
+	}
 	if !t.Kind.Installable() {
 		return fmt.Errorf("instalação %s não troca o executável", t.Kind)
 	}
