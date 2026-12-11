@@ -370,6 +370,8 @@ No app real, DEV → HML com 2 linhas marcadas: "Aplicar" só liberou depois de 
 
 **v0.1.1 (2026-12-07).** Correções depois da 0.1.0: perfil AppArmor para o Ubuntu 23.10+ (PR #1 de um colaborador, ADR 0020 decisão 12) e o campo da árvore passa a filtrar as chaves enquanto se digita (`SearchService.Find`).
 
+**v0.1.2 (2026-12-11).** PR #2 de um colaborador: a versão no rodapé vira um botão que verifica, baixa, confere e instala a atualização (DEB e RPM via `pkexec` e o gerenciador de pacotes, ADR 0020 decisão 9) e a janela passa a usar o id do `.desktop` no Wayland (`Linux.ApplicationID`), sem o segundo ícone genérico na dock do GNOME.
+
 ## 8. Fora do escopo da v0.1.0
 
 API v2 do etcd; gestão de usuários/roles do etcd; sincronização em nuvem; plugins.

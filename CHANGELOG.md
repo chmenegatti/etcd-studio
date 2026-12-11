@@ -5,7 +5,7 @@ Todas as mudanças relevantes do ETCD Studio. Formato baseado em
 [SemVer](https://semver.org/lang/pt-BR/). A seção da versão é o texto da
 release no GitHub (o workflow de release falha se ela faltar).
 
-## [Não lançado]
+## [0.1.2] — 2026-12-11
 
 ### Adicionado
 - A versão no canto inferior direito virou um botão: abre um painel que verifica a última release na hora (mesmo com a verificação automática desligada), mostra as notas e, havendo versão nova, baixa, confere o SHA256, instala e reinicia com um clique.
