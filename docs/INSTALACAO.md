@@ -29,7 +29,7 @@ No Windows (PowerShell): `Get-FileHash .\arquivo.zip -Algorithm SHA256` e compar
 sudo apt install ./etcd-studio_0.1.0_amd64.deb
 ```
 
-O `apt` instala as dependências (`libgtk-4-1`, `libwebkitgtk-6.0-4`). Atualizar: instale o `.deb` novo do mesmo jeito. Remover: `sudo apt remove etcd-studio`.
+O `apt` instala as dependências (`libgtk-4-1`, `libwebkitgtk-6.0-4`). Atualizar: clique na versão no canto inferior direito do app e em "Atualizar para …" (pede a senha de administrador), ou instale o `.deb` novo do mesmo jeito. Remover: `sudo apt remove etcd-studio`.
 
 O pacote também instala o perfil AppArmor `/etc/apparmor.d/etcd-studio` (veja [O app não abre no Ubuntu](#o-app-não-abre-no-ubuntu)).
 

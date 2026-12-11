@@ -173,7 +173,7 @@ func (s *UpdateService) Check(ctx context.Context) (UpdateInfo, error) {
 		if a, ok := rel.Asset(name); ok {
 			info.Asset, info.Size = a.Name, a.Size
 			info.CanDownload = info.Newer && s.d.Target.Kind.Downloadable()
-			info.CanInstall = info.Newer && s.d.Target.Kind.Installable()
+			info.CanInstall = info.Newer && s.d.Target.Installable()
 		}
 	}
 	// pacote já baixado desta mesma versão continua valendo
@@ -232,8 +232,9 @@ func (s *UpdateService) Download(ctx context.Context) (UpdateInfo, error) {
 	return s.info, nil
 }
 
-// Install troca o executável (AppImage, portable) e reabre o app. Com
-// edição não salva devolve confirmation_required (reason unsaved) até force.
+// Install instala a versão baixada (troca o executável no AppImage/portable,
+// gerenciador de pacotes via pkexec no DEB/RPM) e reabre o app. Com edição não
+// salva devolve confirmation_required (reason unsaved) até force.
 func (s *UpdateService) Install(ctx context.Context, force bool) error {
 	s.mu.Lock()
 	info, unsaved := s.info, s.d.Unsaved
@@ -258,6 +259,9 @@ func (s *UpdateService) Install(ctx context.Context, force bool) error {
 		}
 	}
 	if err := update.Install(s.d.Target, info.Downloaded); err != nil {
+		if errors.Is(err, update.ErrAuthCanceled) {
+			return domain.NewError(domain.CodeCanceled, "instalar a atualização: senha de administrador não informada")
+		}
 		return domain.Wrap(domain.CodeInternal, "instalar a atualização", err)
 	}
 	s.d.Log.Info("atualização instalada", "from", s.d.Version, "to", info.Latest)

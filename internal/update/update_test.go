@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -233,5 +235,64 @@ func TestPruneDownloads(t *testing.T) {
 	PruneDownloads(dir, "0.1.0", "v0.3.0") // download: só a versão baixada fica
 	if got := strings.Join(ls(), ","); got != "0.3.0,last-check" {
 		t.Fatalf("download: %s", got)
+	}
+}
+
+func TestInstallerDebRPM(t *testing.T) {
+	has := func(files ...string) func(string) bool {
+		return func(p string) bool {
+			for _, f := range files {
+				if f == p {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	if got := installer(KindDeb, has("/usr/bin/apt-get", "/usr/bin/dpkg")); got != nil {
+		t.Fatalf("sem pkexec não instala: %v", got)
+	}
+	if got := installer(KindDeb, has("/usr/bin/pkexec", "/usr/bin/apt-get", "/usr/bin/dpkg")); len(got) < 3 || got[0] != "/usr/bin/pkexec" || got[1] != "/usr/bin/apt-get" {
+		t.Fatalf("DEB usa apt-get: %v", got)
+	}
+	if got := installer(KindDeb, has("/usr/bin/pkexec", "/usr/bin/dpkg")); got[1] != "/usr/bin/dpkg" || got[len(got)-1] != "-i" {
+		t.Fatalf("DEB sem apt-get usa dpkg -i: %v", got)
+	}
+	if got := installer(KindRPM, has("/usr/bin/pkexec", "/usr/bin/dnf", "/usr/bin/rpm")); got[1] != "/usr/bin/dnf" {
+		t.Fatalf("RPM usa dnf: %v", got)
+	}
+	if got := installer(KindRPM, has("/usr/bin/pkexec", "/usr/bin/rpm")); got[1] != "/usr/bin/rpm" {
+		t.Fatalf("RPM sem dnf usa rpm -U: %v", got)
+	}
+	if got := installer(KindOther, has("/usr/bin/pkexec", "/usr/bin/rpm")); got != nil {
+		t.Fatalf("binário solto não instala: %v", got)
+	}
+	tg := Detect(Env{GOOS: "linux", GOARCH: "amd64", Exe: "/usr/bin/etcd-studio", Version: "0.1.0",
+		Getenv: func(string) string { return "" }, Exists: has("/var/lib/dpkg/info/etcd-studio.list", "/usr/bin/pkexec", "/usr/bin/apt-get")})
+	if tg.Kind != KindDeb || !tg.Installable() {
+		t.Fatalf("DEB com pkexec instala: %+v", tg)
+	}
+
+	var ran []string
+	orig := runInstaller
+	t.Cleanup(func() { runInstaller = orig })
+	runInstaller = func(args []string) ([]byte, error) { ran = args; return nil, nil }
+	if err := Install(tg, "pkg.deb"); err != nil {
+		t.Fatal(err)
+	}
+	if last := ran[len(ran)-1]; !filepath.IsAbs(last) || filepath.Base(last) != "pkg.deb" || ran[0] != "/usr/bin/pkexec" {
+		t.Fatalf("comando: %v", ran)
+	}
+	if runtime.GOOS != "windows" {
+		runInstaller = func([]string) ([]byte, error) { return nil, exec.Command("sh", "-c", "exit 126").Run() }
+		if err := Install(tg, "pkg.deb"); !errors.Is(err, ErrAuthCanceled) {
+			t.Fatalf("janela de senha fechada: %v", err)
+		}
+		runInstaller = func([]string) ([]byte, error) {
+			return []byte("E: dependência quebrada"), exec.Command("sh", "-c", "exit 100").Run()
+		}
+		if err := Install(tg, "pkg.deb"); err == nil || !strings.Contains(err.Error(), "dependência quebrada") {
+			t.Fatalf("saída do apt-get no erro: %v", err)
+		}
 	}
 }

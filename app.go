@@ -403,7 +403,11 @@ func run() error {
 				}
 			},
 		},
-		Linux: application.LinuxOptions{ProgramName: appID},
+		// GTK4 usa o id da GtkApplication como app_id da janela no Wayland:
+		// sem ApplicationID ele seria org.wails.etcd_studio, que não bate com
+		// o .desktop, e o GNOME mostra um segundo ícone na dock. ProgramName
+		// (WM_CLASS no X11) herda o mesmo id.
+		Linux: application.LinuxOptions{ApplicationID: appID},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
